@@ -23,6 +23,7 @@ use super::{
     puzzle_records::PersonalPuzzleLink,
     repertoire_links::PersonalRepertoireLink,
     review_cache::{normalized_game_id, ReviewCache, ReviewCacheError, MAX_GAME_LINK_IDS},
+    studio_help::PersonalStudioLink,
 };
 
 /// The most game links one answer shows, and the most distinct identifiers looked up (D3).
@@ -80,7 +81,7 @@ pub(crate) struct PersonalGameLink {
 
 /// One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
 /// with a board part, unless it starts in a game it names), a link to one of the player's games
-/// (D8), recorded puzzles or repertoire places, or a checked move of the board's game or of a game it names.
+/// (D8), recorded puzzles, repertoire places or places of Studio, or a checked move of the board's game or of a game it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum PersonalSegment {
@@ -113,6 +114,10 @@ pub(crate) enum PersonalSegment {
     /// A file, chapter or position of the player's repertoire (`repertoire_links.rs`).
     Repertoire {
         link: PersonalRepertoireLink,
+    },
+    /// A page, a setting or the feedback form of Studio (`studio_help.rs`).
+    Studio {
+        link: PersonalStudioLink,
     },
     /// A move of a game that its main line confirms (`personal_game_moves.rs`).
     #[serde(rename_all = "camelCase")]
@@ -211,8 +216,8 @@ pub(crate) fn marked_targets<T: PartialEq>(
 }
 
 /// `segments` with the brackets in their prose rewritten by `resolve` (`brackets::split_segments`),
-/// the pass a personal answer's segments go through after its lines are checked: for game, puzzle
-/// and repertoire marks ([`with_links`]), for moves of the board's game
+/// the pass a personal answer's segments go through after its lines are checked: for game, puzzle,
+/// repertoire and Studio marks ([`with_links`]), for moves of the board's game
 /// ([`super::personal_game_moves`]), and last for the brackets nothing resolved, which become their
 /// words (`personal.rs`). Lines and links pass through.
 pub(crate) fn rewrite_marks(
@@ -236,7 +241,7 @@ pub(crate) fn rewrite_marks(
 
 /// `segments` with every mark of `prefix` in their prose replaced: one whose `target` is in
 /// `targets` becomes `segment` of it while the answer holds fewer than `most` of them; every other
-/// bracket of `prefix` is dropped. Any other bracket stays as written. Game and puzzle marks.
+/// bracket of `prefix` is dropped. Any other bracket stays as written.
 pub(crate) fn with_links<K: Eq + Hash, T>(
     segments: Vec<PersonalSegment>,
     prefix: &str,

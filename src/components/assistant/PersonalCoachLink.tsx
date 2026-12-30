@@ -1,9 +1,9 @@
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { openControlProps } from "@/utils/openGesture";
-import classes from "./AssistantTranscript.module.css";
+import classes from "./AnswerLink.module.css";
 
-/** A button in the flow of a Coach answer that opens what the answer names, as an Assistant link. */
+/** A button in the flow of a Coach answer that opens what the answer names. */
 export function PersonalCoachLink({
   icon,
   label,

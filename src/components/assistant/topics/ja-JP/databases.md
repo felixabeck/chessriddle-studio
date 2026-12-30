@@ -2,14 +2,14 @@
 id: databases
 title: データベース、エクスプローラー、局面検索、プレイヤー、大会
 summary: 対局データベースを追加・ダウンロードし、参照データベースを選び、エクスプローラーで局面を検索し、対局、プレイヤー、大会を見ます。
-source: 2511a82314523dab
+source: 31d0d10eaca9bcbc
 ---
 
 データベースは、PGN ファイルと一緒に [[page:library]]（{{label:SideBar.Library}}）にあり、[[setting:databases-directory]] に保存されます。
 
 データベースを追加するには、[[page:library]] を開いて「{{label:Library.AddDatabase}}」をクリックします。
 - {{label:Databases.Add.Web}}: 厳選された対局データベースをカタログからダウンロードします。
-- {{label:Common.Local}}: ローカルの PGN ファイル（`.pgn.zst` と `.pgn.bz2` を含む）、ChessBase のデータベースまたはアーカイブ（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）、SCID データベース（`.si4`、`.si5`）を選び、「{{label:Common.Name}}」と、必要なら「{{label:Common.Description}}」を入力して、「{{label:Databases.Add.Convert}}」をクリックします。
+- {{label:Common.Local}}: ローカルの PGN ファイル（`.pgn.zst` と `.pgn.bz2` を含む）、ChessBase のデータベースまたはアーカイブ（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）、SCID データベース（`.si4`、`.si5`）を選び、「{{label:Common.Name}}」と、必要なら「{{label:Common.Description}}」を入力して、「{{label:Databases.Add.Convert}}」をクリックします。ChessBase のファイルはウィンドウにドロップすることもできますが、ほかの形式はできません。PGN ファイルをドロップすると盤のタブで開き、SCID データベースはドロップできません。
 
 [[page:library]] でデータベースを選ぶと管理できます。
 - 「{{label:Databases.Settings.ReferenceDatabase}}」にチェックを入れると、エクスプローラー、レパートリーの作成、対局レポートの新手、コーチが使う既定の参照データベースになります。

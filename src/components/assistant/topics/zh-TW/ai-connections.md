@@ -1,11 +1,11 @@
 ---
 id: ai-connections
 title: Coach 與 AI 連線
-summary: 連線 AI 供應商或本機模型，以啟用分析棋盤上的 Coach 與 Assistant。
-source: ededaacdf27eaa41
+summary: 連線 AI 供應商或本機模型，以啟用 Coach。
+source: f2694b01cd8bca28
 ---
 
-AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的連線。
+AI 連線驅動 Coach，在每個頁面和棋盤上都可使用。您可以向它詢問自己的棋藝，也可以詢問 Studio 的用法。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的連線。
 
 連線也可以在 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) 中從圖片讀出課程的局面：只傳送圖片，並且每個連線會先顯示一次提示。
 
@@ -14,9 +14,9 @@ AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[setting
 - {{label:Settings.Coach.SignIn.Grok}}：使用裝置代碼登入 Grok（非官方方式）。
 - {{label:Settings.Coach.Connections.Add}}：輸入相容於 OpenAI 的基礎網址及選填的 API 金鑰。內建 OpenAI、Google Gemini、DeepSeek、Qwen、OpenRouter、Ollama 與 LM Studio 的預設組態。教練每次提問都會傳送超過 20,000 個 token，這還不包括你自己的文字。因此 Ollama 或 LM Studio 中的本機模型需要至少 64,000 個 token 的上下文長度，請在該程式中設定。如果更小，提問會失敗，或者模型看不到其中一部分。
 
-金鑰與登入憑證儲存在您電腦的系統鑰匙圈中。一旦儲存了至少一項連線，Assistant 便會出現在 {{label:Menu.Help}} 選單 ({{label:Menu.Help.Assistant}}) 與導覽列 ({{label:Navigation.Assistant}}) 中。
+金鑰與登入憑證儲存在您電腦的系統鑰匙圈中。一旦儲存了至少一項連線，Coach 便會出現在 {{label:Menu.Help}} 選單 ({{label:Navigation.AskCoach}}) 與導覽列 ({{label:Navigation.AskCoach}}) 中。
 
-在 [[setting:coach-model]] ({{label:Settings.Coach.Model}}) 中選擇連線、模型與推理強度。Coach 與 Assistant 皆使用這同一項選擇來回覆。任一面板中 {{label:Coach.Send}} 旁的模型按鈕會顯示目前回覆的模型並變更這同一項選擇；{{label:Coach.NewConversation}} 就在其旁邊。
+在 [[setting:coach-model]] ({{label:Settings.Coach.Model}}) 中選擇連線、模型與推理強度。Coach 使用這項選擇來回覆。{{label:Coach.Send}} 旁的模型按鈕會顯示目前回覆的模型並變更這同一項選擇；{{label:Coach.NewConversation}} 就在其旁邊。
 
 在連線上使用 {{label:Settings.Coach.Connection.Check}} 可驗證連線並列出可用模型，或使用 {{label:Settings.Coach.Connection.Remove}} 將其移除。
 
@@ -30,8 +30,8 @@ AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[setting
 - 您的個人 Coach 了解您的訓練計畫和教材、筆記本、訓練紀錄與回顧以及已覆盤對局，並與您討論訓練、對局與進展。關於您的等級分，它採用所讀取的已覆盤對局中每個網站和每種時限下最新的帶等級分對局，並附上該對局的日期，因此舊的等級分會顯示為舊的。對於每份訓練教材，它知道標題、類型、領域、筆記、來源、系列、狀態以及您記錄的時間，但從不知道其存放位置，也無法開啟教材本身。為資料附加檔案後，Coach 可以在其中搜尋，並讀取問題所需的部分。
 - 每個 AI 連線需接受一次教練說明：你用該連線發送的第一個問題會開啟說明，點擊{{label:PersonalCoach.Notice.Accept}}即發送該問題（在此之前不會傳送任何內容）。你也可以預先透過 [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) 的介紹卡片上的 {{label:PersonalCoach.ShowNotice}} 開啟說明，或在匯入對話框或已開始的操作針對尚未接受該說明的連線提供它時開啟。要為某個連線停用教練，請在 [[settings-category:coach]] ({{label:Settings.AI}}) 下移除該連線。當新的說明文字改變傳送內容時，教練會在你的下一個問題之前再次詢問；介紹卡片和教練面板會說明這一點。
 - 在用連線提出第一個問題前，Studio 會顯示說明，列出會傳送給該連線提供者的內容。同樣的清單在本頁末尾。
-- 點擊頂端列中的 {{label:Navigation.AskCoach}} 可在任何非分析頁面旁以 {{label:PersonalCoach.Title}} 模式開啟側邊欄（頂端的開關可在 {{label:PersonalCoach.Title}} 與 {{label:Assistant.Title}} 之間切換），或開啟 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盤上，{{label:Navigation.AskCoach}} 會開啟棋盤的 {{label:Board.Tabs.Coach}} 面板。在那裡是同一位教練、同一段對話：它也能看到這盤棋，用引擎核對變化，你也可以把它給出的變化插入對局。在棋盤上它需要一個引擎。教練提到這盤棋中的某一步時，點擊它即可讓棋盤跳到這一步。問題和回答都可以選取並複製。對話屬於視窗而不屬於對局。Studio 會把它儲存在這台電腦上，所以重新啟動後它仍會開啟。{{label:Coach.NewConversation}} 旁邊的 {{label:Coach.Conversations}} 依日期列出先前的對話，可以開啟、重新命名或刪除，清單較長時還可以搜尋；開啟的先前對話會讀取目前開啟的對局。
-- 當你第一次以 {{label:PersonalCoach.Title}} 模式開啟側邊欄、而 Coach 還沒有關於你的筆記時，一張卡片會提議讓 Coach 了解你：{{label:PersonalCoach.Setup.Start}} 會開始幾個簡短的問題，關於你的目標、你的時間以及你的訓練方式，每個問題都可以跳過，之後 Coach 可以為你建議一份訓練計畫。{{label:PersonalCoach.Setup.NotNow}} 會收起這張卡片，{{label:PersonalCoach.Setup.Button}} 可以稍後開始這些問題。
+- 點擊頂端列中的 {{label:Navigation.AskCoach}} 可在任何非分析頁面旁開啟帶有 Coach 的側邊欄，或開啟 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盤上，{{label:Navigation.AskCoach}} 會開啟棋盤的 {{label:Board.Tabs.Coach}} 面板。在那裡是同一位教練、同一段對話：它也能看到這盤棋，用引擎核對變化，你也可以把它給出的變化插入對局。要核對變化，它需要一個引擎。教練提到這盤棋中的某一步時，點擊它即可讓棋盤跳到這一步。問題和回答都可以選取並複製。對話屬於視窗而不屬於對局。Studio 會把它儲存在這台電腦上，所以重新啟動後它仍會開啟。{{label:Coach.NewConversation}} 旁邊的 {{label:Coach.Conversations}} 依日期列出先前的對話，可以開啟、重新命名或刪除，清單較長時還可以搜尋；開啟的先前對話會讀取目前開啟的對局。
+- 當你第一次開啟側邊欄、而 Coach 還沒有關於你的筆記時，一張卡片會提議讓 Coach 了解你：{{label:PersonalCoach.Setup.Start}} 會開始幾個簡短的問題，關於你的目標、你的時間以及你的訓練方式，每個問題都可以跳過，之後 Coach 可以為你建議一份訓練計畫。{{label:PersonalCoach.Setup.NotNow}} 會收起這張卡片，{{label:PersonalCoach.Setup.Button}} 可以稍後開始這些問題。
 - 在 [[page:coach]] → {{label:Coach.Section.MyGames}} 中，{{label:Coach.Insights.AskCoach}} 會詢問教練該區塊所顯示的對局（依其時間範圍與篩選條件）中有什麼重複出現；教練接著會讀取每盤一行，最多 100 盤。在 [[page:coach-training]] 中最新的每週回顧和最新的月度回顧上，{{label:Coach.Training.Review.Discuss}} 可以和教練討論這份回顧。兩者都會在存在 AI 連線時出現。
 - 您可以向教練詢問自己下過的對局，例如最近的對局、與某人的對局、某個開局或某段時間的對局：它會在您的已覆盤對局中查找，並讀取問題需要的對局，包括您的註解、覆盤和對局筆記。工作時，它會顯示何時在瀏覽您的對局以及正在讀取哪盤對局。只有已覆盤對局才能被找到：足夠長、不過長並且在覆盤時間範圍內的對局。教練在回答中提到您的某盤對局時，旁邊的按鈕會打開這盤對局及其覆盤。
 - 如果您的某盤對局還沒有覆盤，教練可以告訴您原因，您也可以請教練安排覆盤：一次最多 20 盤，也包括 12 個月以前的對局，關閉自動覆盤時同樣可以。您的引擎會在這台電腦的背景覆盤它們，並排在所有其他對局之前。稍後再問教練，就可以一起看結果。只有您自己下過的對局才能這樣覆盤。
@@ -65,6 +65,7 @@ AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[setting
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}
 - {{label:PersonalCoach.Notice.LookUp.Settings}}
+- {{label:PersonalCoach.Notice.LookUp.StudioHelp}}
 - {{label:PersonalCoach.Notice.LookUp.OwnGames}}
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}

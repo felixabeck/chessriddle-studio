@@ -123,6 +123,7 @@ import { PersonalCoachRepertoireLink } from "./PersonalCoachRepertoireLink";
 import { useAnswerGames } from "./useAnswerGames";
 import { puzzleLinkKey, useOpenRecordedPuzzle } from "./useOpenRecordedPuzzle";
 import { PersonalCoachSetupCard } from "./PersonalCoachSetupCard";
+import { PersonalCoachStudioLink } from "./PersonalCoachStudioLink";
 import { streamedSegments, withoutCoachMarks } from "./personalCoachMarks";
 import {
   BoardCoachRequests,
@@ -476,6 +477,8 @@ function formatRunningActivity(
       return t("PersonalCoach.ReadingOpeningBooks");
     case "readingTrainingOptions":
       return t("PersonalCoach.ReadingTrainingOptions");
+    case "readingHelp":
+      return t("PersonalCoach.ReadingHelp");
     case "checkingAnswer":
       return t("PersonalCoach.CheckingAnswer");
   }
@@ -694,6 +697,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               onOpen={(link, background) => void openLinkedRepertoire(link, { background })}
             />
           );
+        case "studio":
+          return <PersonalCoachStudioLink key={key} link={target.link} />;
         case "game":
           return (
             <PersonalCoachGameLink
@@ -836,13 +841,16 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     [atoms, navigate],
   );
 
+  // Without an engine the Coach does not see the board: a question goes out as from any page.
+  // While the engine list loads (`undefined`) it waits, so none loses its board by accident.
+  const noEngine = board !== undefined && board.engine === null;
   const {
     connectionAccepted,
     ready,
     needsNotice,
     send: sendMessageText,
     wait: waitWithQuestion,
-  } = usePersonalCoachSend(modelSelection, board);
+  } = usePersonalCoachSend(modelSelection, noEngine ? undefined : board);
   // The connection a question was sent for before it accepted the notice: the question goes out
   // once that connection accepted it, and is dropped (kept in the composer) for any other outcome.
   const [sendAfterNotice, setSendAfterNotice] = useState<string | null>(null);
@@ -913,8 +921,6 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     connectionsState.status !== "loading" &&
     modelSelection.modelsSettled;
 
-  // At the board the Coach needs an engine (D12).
-  const noEngine = board !== undefined && board.engine === null;
   const question = draft.trim();
   const asksSomething = question !== "" || attachments.pictures.length > 0;
   const { problem } = modelSelection;
@@ -938,7 +944,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   });
 
   const submit = (boardSend?: PersonalBoardSend) => {
-    if (sending.blocked && !noEngine && !start.starting && asksSomething) {
+    if (sending.blocked && !start.starting && asksSomething) {
       if (sending.waiting) return;
       heldBoard.current = board ? personalBoardSend(atoms, board, false) : null;
       sending.holdOrChoose();
@@ -1047,150 +1053,143 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
       onReload={() => void reloadConnections()}
       onOpenSettings={() => void openSettings()}
     >
-      <ChatDropArea attachments={noEngine ? null : attachments}>
+      <ChatDropArea attachments={attachments}>
         <div
           className={coachClasses.panel}
           data-testid="personal-coach-body"
           onKeyDown={stopOnEscape}
         >
-          {noEngine ? (
-            <Stack className={coachClasses.empty} align="flex-start" gap="sm">
-              <Text>{t("Coach.NoEngine")}</Text>
-              <Button variant="default" onClick={openEngines}>
+          <AiTranscriptFrame
+            conversationId={conversation.id}
+            isEmpty={messages.length === 0 && !shownTurn && !waiting}
+            emptyContent={emptyContent}
+            newestMessageId={messages.at(-1)?.id}
+            asked={waiting?.request.asked ?? shownTurn?.asked}
+            reading={reading}
+          >
+            <PersonalTranscript
+              conversationId={conversation.id}
+              messages={messages}
+              running={shownTurn}
+              waiting={waiting}
+              onSendWaitingNow={sendWaitingNow}
+              onEditWaiting={editWaiting}
+              onRemoveWaiting={removeWaiting}
+              boardStore={board?.tree ?? null}
+              links={links}
+              onOpenChange={handleOpenChange}
+              onChangeUndone={handleChangeUndone}
+              onRetryChanges={handleRetryChanges}
+              onReviewProposal={handleReviewProposal}
+              onShowCalendar={handleShowCalendar}
+            />
+          </AiTranscriptFrame>
+          <RepertoireCheckLine className={coachClasses.readingOffer} />
+          <CoachVoiceOffer className={coachClasses.readingOffer} />
+          {reading && <CoachReadingBar reading={reading} />}
+          {(start.starting || start.notice) && (
+            <Text
+              size="xs"
+              c={start.notice ? "danger" : "dimmed"}
+              px="sm"
+              pt={4}
+              role="status"
+              data-testid="personal-coach-start-status"
+            >
+              {start.notice ?? t("PersonalCoach.Start.Preparing")}
+            </Text>
+          )}
+          {start.notice && blocker === "noticeNotAccepted" && (
+            <Group px="sm" pt={4}>
+              <Button
+                size="xs"
+                variant="default"
+                onClick={() => setNoticeOpen(true)}
+                data-testid="personal-coach-start-notice"
+              >
+                {t("PersonalCoach.ShowNotice")}
+              </Button>
+            </Group>
+          )}
+          {chosen.connection &&
+            !connectionAccepted &&
+            isNoticeChanged(chosen.connection.handle) && (
+              <Text size="xs" c="dimmed" px="sm" pt={4} data-testid="personal-coach-notice-changed">
+                {t("PersonalCoach.Intro.Changed.Body", { provider: chosen.connection.label })}
+              </Text>
+            )}
+          {saveError && (
+            <Text
+              size="xs"
+              c="danger"
+              px="sm"
+              pt={4}
+              role="status"
+              data-testid="personal-coach-save-failed"
+            >
+              {t("PersonalCoach.SaveFailed")}
+            </Text>
+          )}
+          {waitRefusal && (
+            <Text
+              size="xs"
+              c="danger"
+              px="sm"
+              pt={4}
+              role="status"
+              data-testid="personal-coach-waiting-refused"
+            >
+              {waitRefusal === "tooLong"
+                ? t("PersonalCoach.Waiting.TooLong")
+                : t("PersonalCoach.Waiting.TooManyPictures", { max: MAX_CHAT_PICTURES })}
+            </Text>
+          )}
+          {noEngine && (
+            <Group px="sm" pt={4} gap="xs" data-testid="personal-coach-no-engine">
+              <Text size="xs" c="dimmed">
+                {t("Coach.NoEngine")}
+              </Text>
+              <Button size="xs" variant="default" onClick={openEngines}>
                 {t("Coach.OpenEngines")}
               </Button>
-            </Stack>
-          ) : (
-            <>
-              <AiTranscriptFrame
-                conversationId={conversation.id}
-                isEmpty={messages.length === 0 && !shownTurn && !waiting}
-                emptyContent={emptyContent}
-                newestMessageId={messages.at(-1)?.id}
-                asked={waiting?.request.asked ?? shownTurn?.asked}
-                reading={reading}
-              >
-                <PersonalTranscript
-                  conversationId={conversation.id}
-                  messages={messages}
-                  running={shownTurn}
-                  waiting={waiting}
-                  onSendWaitingNow={sendWaitingNow}
-                  onEditWaiting={editWaiting}
-                  onRemoveWaiting={removeWaiting}
-                  boardStore={board?.tree ?? null}
-                  links={links}
-                  onOpenChange={handleOpenChange}
-                  onChangeUndone={handleChangeUndone}
-                  onRetryChanges={handleRetryChanges}
-                  onReviewProposal={handleReviewProposal}
-                  onShowCalendar={handleShowCalendar}
-                />
-              </AiTranscriptFrame>
-              <RepertoireCheckLine className={coachClasses.readingOffer} />
-              <CoachVoiceOffer className={coachClasses.readingOffer} />
-              {reading && <CoachReadingBar reading={reading} />}
-              {(start.starting || start.notice) && (
-                <Text
-                  size="xs"
-                  c={start.notice ? "danger" : "dimmed"}
-                  px="sm"
-                  pt={4}
-                  role="status"
-                  data-testid="personal-coach-start-status"
-                >
-                  {start.notice ?? t("PersonalCoach.Start.Preparing")}
-                </Text>
-              )}
-              {start.notice && blocker === "noticeNotAccepted" && (
-                <Group px="sm" pt={4}>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    onClick={() => setNoticeOpen(true)}
-                    data-testid="personal-coach-start-notice"
-                  >
-                    {t("PersonalCoach.ShowNotice")}
-                  </Button>
-                </Group>
-              )}
-              {chosen.connection &&
-                !connectionAccepted &&
-                isNoticeChanged(chosen.connection.handle) && (
-                  <Text
-                    size="xs"
-                    c="dimmed"
-                    px="sm"
-                    pt={4}
-                    data-testid="personal-coach-notice-changed"
-                  >
-                    {t("PersonalCoach.Intro.Changed.Body", { provider: chosen.connection.label })}
-                  </Text>
-                )}
-              {saveError && (
-                <Text
-                  size="xs"
-                  c="danger"
-                  px="sm"
-                  pt={4}
-                  role="status"
-                  data-testid="personal-coach-save-failed"
-                >
-                  {t("PersonalCoach.SaveFailed")}
-                </Text>
-              )}
-              {waitRefusal && (
-                <Text
-                  size="xs"
-                  c="danger"
-                  px="sm"
-                  pt={4}
-                  role="status"
-                  data-testid="personal-coach-waiting-refused"
-                >
-                  {waitRefusal === "tooLong"
-                    ? t("PersonalCoach.Waiting.TooLong")
-                    : t("PersonalCoach.Waiting.TooManyPictures", { max: MAX_CHAT_PICTURES })}
-                </Text>
-              )}
-              <AiComposer
-                draft={draft}
-                onDraftChange={setDraft}
-                onSubmit={() => submit()}
-                onStop={stopAnswer}
-                running={Boolean(running)}
-                stopping={running?.stopping ?? false}
-                canSend={
-                  (ready || (needsNotice && !running) || sending.blocked) &&
-                  !sending.waiting &&
-                  !start.starting &&
-                  asksSomething
-                }
-                sendWhileRunning
-                onRecall={editWaiting}
-                onSendNow={sendWaitingNow}
-                placeholder={t("PersonalCoach.Ask")}
-                ariaLabel={t("PersonalCoach.Ask")}
-                missingChoice={missingChoice}
-                problem={problem && errors[problem]}
-                connecting={sending.waiting}
-                onReconnect={modelSelection.reconnect}
-                attachments={attachments}
-                voiceInput={voice.control}
-                inputRef={questionInput}
-                controls={
-                  <AiModelControls
-                    state={modelSelection}
-                    errors={errors}
-                    menu={sending.menu}
-                    newConversationDisabled={messages.length === 0 && !running}
-                    onNewConversation={() => startNewPersonalConversation(atoms)}
-                    conversations={<SavedConversationsMenu />}
-                  />
-                }
-              />
-            </>
+            </Group>
           )}
+          <AiComposer
+            draft={draft}
+            onDraftChange={setDraft}
+            onSubmit={() => submit()}
+            onStop={stopAnswer}
+            running={Boolean(running)}
+            stopping={running?.stopping ?? false}
+            canSend={
+              (ready || (needsNotice && !running) || sending.blocked) &&
+              !sending.waiting &&
+              !start.starting &&
+              asksSomething
+            }
+            sendWhileRunning
+            onRecall={editWaiting}
+            onSendNow={sendWaitingNow}
+            placeholder={t("PersonalCoach.Ask")}
+            ariaLabel={t("PersonalCoach.Ask")}
+            missingChoice={missingChoice}
+            problem={problem && errors[problem]}
+            connecting={sending.waiting}
+            onReconnect={modelSelection.reconnect}
+            attachments={attachments}
+            voiceInput={voice.control}
+            inputRef={questionInput}
+            controls={
+              <AiModelControls
+                state={modelSelection}
+                errors={errors}
+                menu={sending.menu}
+                newConversationDisabled={messages.length === 0 && !running}
+                onNewConversation={() => startNewPersonalConversation(atoms)}
+                conversations={<SavedConversationsMenu />}
+              />
+            }
+          />
           {board && (
             <BoardCoachRequests
               board={board}

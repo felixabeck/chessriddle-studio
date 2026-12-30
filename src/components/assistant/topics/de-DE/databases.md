@@ -2,14 +2,14 @@
 id: databases
 title: Datenbanken, Explorer, Stellungssuche, Spieler und Turniere
 summary: Partiedatenbanken hinzufügen oder herunterladen, Referenzdatenbank wählen, Stellungen im Explorer suchen sowie Partien, Spieler und Turniere durchsuchen.
-source: 2511a82314523dab
+source: 31d0d10eaca9bcbc
 ---
 
 Datenbanken befinden sich neben deinen PGN-Dateien in [[page:library]] ({{label:SideBar.Library}}) und werden unter [[setting:databases-directory]] gespeichert.
 
 Um eine Datenbank hinzuzufügen, öffne [[page:library]] und klicke auf {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: Kuratierte Partiedatenbanken aus dem Katalog herunterladen.
-- {{label:Common.Local}}: Eine lokale PGN-Datei (einschließlich `.pgn.zst` oder `.pgn.bz2`), eine ChessBase-Datenbank oder ein ChessBase-Archiv (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) oder eine SCID-Datenbank (`.si4`, `.si5`) auswählen, {{label:Common.Name}} und optional eine {{label:Common.Description}} eingeben und auf {{label:Databases.Add.Convert}} klicken.
+- {{label:Common.Local}}: Eine lokale PGN-Datei (einschließlich `.pgn.zst` oder `.pgn.bz2`), eine ChessBase-Datenbank oder ein ChessBase-Archiv (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) oder eine SCID-Datenbank (`.si4`, `.si5`) auswählen, {{label:Common.Name}} und optional eine {{label:Common.Description}} eingeben und auf {{label:Databases.Add.Convert}} klicken. Eine ChessBase-Datei kannst du auch auf das Fenster ziehen, die anderen nicht: Eine PGN-Datei öffnet sich dort in Brett-Tabs, und eine SCID-Datenbank lässt sich nicht hineinziehen.
 
 Wähle eine Datenbank in [[page:library]] aus, um sie zu verwalten:
 - Aktiviere {{label:Databases.Settings.ReferenceDatabase}}, um sie zur Standard-Referenzdatenbank für den Explorer, den Repertoire-Aufbau, Neuerungen im Partiebericht und den Coach zu machen.

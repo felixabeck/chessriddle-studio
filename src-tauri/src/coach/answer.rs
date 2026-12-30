@@ -18,6 +18,7 @@ use super::{
     personal_game_moves::{move_number, MOVE_MARK_PREFIX},
     puzzle_records::PUZZLE_MARK_PREFIX,
     repertoire_links::REPERTOIRE_MARK_PREFIX,
+    studio_help::STUDIO_MARK_PREFIX,
 };
 
 /// The most lines one answer may carry as lines; further brackets stay prose.
@@ -227,6 +228,7 @@ impl Answer {
                     MOVE_MARK_PREFIX,
                     PUZZLE_MARK_PREFIX,
                     REPERTOIRE_MARK_PREFIX,
+                    STUDIO_MARK_PREFIX,
                 ]
                 .iter()
                 .any(|prefix| written.starts_with(prefix))
@@ -306,6 +308,14 @@ mod tests {
     }
 
     const OTHER: &str = "0123456789ab";
+
+    #[test]
+    fn a_studio_mark_at_the_board_is_no_line() {
+        let written = "Open [[studio:setting:board-image]] first.";
+        let answer = read(written, &turn(), &game(), &other_game());
+        assert!(answer.failed.is_empty(), "{:?}", answer.failed);
+        assert_eq!(answer.segments, [text(written)]);
+    }
 
     #[test]
     fn a_line_starts_in_the_game_it_names_and_not_in_the_boards() {

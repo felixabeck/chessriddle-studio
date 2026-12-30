@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: 탭과 새 탭 페이지
 summary: 탭 열기, 전환, 순서 변경, 이름 바꾸기, 복제, 닫기 및 새 탭 페이지에서 작업 시작하기.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-상단 탐색 줄에는 애플리케이션 메뉴, 고정된 [[page:library]] ({{label:SideBar.Library}}) 링크, 열려 있는 페이지 탭([[page:accounts]], [[page:engines]], [[page:settings]]), 보드 탭, 그리고 {{label:Navigation.Feedback}} 및 {{label:Navigation.Assistant}} 버튼이 있습니다.
+상단 탐색 줄에는 애플리케이션 메뉴, 고정된 [[page:library]] ({{label:SideBar.Library}}) 링크, 열려 있는 페이지 탭([[page:accounts]], [[page:engines]], [[page:settings]]), 보드 탭, 그리고 {{label:Navigation.Feedback}} 및 {{label:Navigation.AskCoach}} 버튼이 있습니다.
 
 새 탭을 열려면 탭 표시줄에서 {{label:Tab.NewTab}}(더하기 버튼)을 클릭하거나, {{label:Menu.File}} -> {{label:Menu.File.NewTab}}을 사용하거나, {{label:Settings.Keybinds.Actions.NEW_TAB}} 단축키를 누르세요. [[page:new-tab]] 페이지로 바로 이동할 수도 있습니다.
 

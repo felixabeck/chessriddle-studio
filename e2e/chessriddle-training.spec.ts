@@ -3953,7 +3953,7 @@ test("Evaluation is answered with the bar or the number and compared with the en
     ]);
 });
 
-test("the evaluation number keeps its size once the Assistant has loaded", async ({
+test("the evaluation number keeps its size once the Coach has loaded", async ({
     page,
     mockScenario,
 }) => {
@@ -3976,9 +3976,9 @@ test("the evaluation number keeps its size once the Assistant has loaded", async
         .getByRole("textbox", { name: t["Training.Evaluation.Value"] });
     await expect(field).toHaveCSS("font-size", "24px");
     // The chat's styles load after the training's, and must not restyle the app's fields.
-    await page.getByRole("button", { name: t["Navigation.Assistant"], exact: true }).click();
+    await page.getByRole("button", { name: t["Navigation.AskCoach"], exact: true }).click();
     await expect(
-        page.getByTestId("assistant-panel").getByText(t["Assistant.NoConnection"]),
+        page.getByTestId("coach-dock").getByText(t["PersonalCoach.NoConnection"]),
     ).toBeVisible();
     await expect(field).toHaveCSS("font-size", "24px");
 });

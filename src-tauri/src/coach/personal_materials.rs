@@ -1347,16 +1347,11 @@ mod tests {
             .iter()
             .map(|t| t.name)
             .collect();
-        let assistant: Vec<&str> = crate::coach::assistant::tool_specs()
-            .iter()
-            .map(|t| t.name)
-            .collect();
         for name in names {
             assert!(
                 !board_turn.contains(&name),
                 "{name} in the board's own turn"
             );
-            assert!(!assistant.contains(&name), "{name} in the Assistant's turn");
         }
     }
 

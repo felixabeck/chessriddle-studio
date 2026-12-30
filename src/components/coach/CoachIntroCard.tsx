@@ -12,7 +12,6 @@ import {
   selectCoachConnection,
 } from "@/state/coach";
 import {
-  assistantDockModeAtom,
   assistantPanelOpenAtom,
   coachConnectionHandlesAtom,
   coachEnabledAtom,
@@ -95,7 +94,6 @@ function CoachIntroCardBody({ cardState }: { cardState: IntroCardState }) {
   const setDismissed = useSetAtom(personalCoachIntroDismissedAtom);
   const setChangedDismissed = useSetAtom(personalCoachChangedCardDismissedAtom);
   const setAccepted = useSetAtom(personalCoachNoticeAcceptedAtom);
-  const setDockMode = useSetAtom(assistantDockModeAtom);
   const setDockOpen = useSetAtom(assistantPanelOpenAtom);
   const [connectionsState, reloadConnections] = useAtom(coachConnectionsAtom);
   const [selection, setSelection] = useAtom(coachSelectionAtom);
@@ -184,7 +182,6 @@ function CoachIntroCardBody({ cardState }: { cardState: IntroCardState }) {
               );
               if (!chosenConnection) setSelection(selectCoachConnection(cardConnection.handle));
               setNoticeOpen(false);
-              setDockMode("coach");
               setDockOpen(true);
             }}
           />

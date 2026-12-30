@@ -685,8 +685,10 @@ describe("links into the repertoire", () => {
         const room = MAX_TOOL_ANSWER_BYTES - size([first, link("bbbb", "")]);
         const full = [first, link("bbbb", "x".repeat(room))];
         expect(size(full)).toBe(MAX_TOOL_ANSWER_BYTES);
-        expect(fittingLinks(full)).toEqual(full);
-        expect(fittingLinks([first, link("bbbb", "x".repeat(room + 1))])).toEqual([first]);
+        expect(fittingLinks("repertoire", full)).toEqual(full);
+        expect(fittingLinks("repertoire", [first, link("bbbb", "x".repeat(room + 1))])).toEqual([
+            first,
+        ]);
     });
 
     test("without a library or a settled index nothing is resolved", async () => {

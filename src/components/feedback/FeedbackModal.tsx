@@ -20,11 +20,11 @@ import { emojiOf } from "@/components/common/iconCatalog";
 import { IconAction } from "@/components/common/IconAction";
 import { wrappingButton } from "@/components/common/wrappingButton";
 import classes from "./FeedbackModal.module.css";
+import { FEEDBACK_MAX_MESSAGE, FEEDBACK_MIN_MESSAGE } from "./openFeedbackContext";
 import { normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import { charCount } from "@/utils/coach/charCount";
 
-const FEEDBACK_MIN_MESSAGE = 10;
-const FEEDBACK_MAX_MESSAGE = 5000;
 const FEEDBACK_MIN_EMAIL = 3;
 const FEEDBACK_MAX_EMAIL = 254;
 // Mirrors MAX_EMAIL_LOCAL_PART_CHARS in src-tauri/src/feedback.rs.
@@ -165,7 +165,7 @@ export default function FeedbackModal({
 
   const trimmedMessage = trimLikeNative(message);
   const trimmedEmail = trimLikeNative(email);
-  const messageLength = [...trimmedMessage].length;
+  const messageLength = charCount(trimmedMessage);
   const emailError =
     trimmedEmail.length > 0 && !isPlausibleEmail(trimmedEmail) ? t("Feedback.EmailInvalid") : "";
   const canSubmit =

@@ -11,6 +11,7 @@ import type {
   PersonalPuzzleLink,
   PersonalRepertoireLink,
   PersonalSegment,
+  PersonalStudioLink,
 } from "@/bindings";
 import { personalGameLinkLabel } from "@/components/assistant/PersonalCoachGameLink";
 import type { TreeStore } from "@/state/store/tree";
@@ -35,11 +36,12 @@ export type CoachGameMove = Extract<PersonalSegment, { type: "gameMove" }>;
 /** A checked line of an answer, with the position it starts from when that is not the board's. */
 export type CoachAnswerLine = Extract<PersonalSegment, { type: "line" }>;
 
-/** A link of an answer: a game of the player, a recorded puzzle, or a place of the repertoire. */
+/** A link of an answer: a game of the player, a recorded puzzle, a place of the repertoire or of Studio. */
 export type CoachAnswerLink =
   | { type: "game"; game: PersonalGameLink }
   | { type: "puzzle"; puzzle: PersonalPuzzleLink }
-  | { type: "repertoire"; link: PersonalRepertoireLink };
+  | { type: "repertoire"; link: PersonalRepertoireLink }
+  | { type: "studio"; link: PersonalStudioLink };
 
 const NO_MOVES: string[] = [];
 
@@ -217,7 +219,7 @@ const NOTHING_SPOKEN: readonly SpokenRange[] = [];
  * An answer's prose and checked lines. Each line and each move of the board's game previews. Beside
  * a game a line is offered for insertion where `insertTarget` gives it a target and shown with an
  * unavailable button otherwise; `standalone` (no game around) shows no button. An answer links to
- * the player's games (step 9), recorded puzzles and repertoire: `renderLink` shows such a link. A move of the
+ * the player's games (step 9), recorded puzzles, repertoire and places of Studio: `renderLink` shows such a link. A move of the
  * board's game goes to the target `moveTarget` gives it. A move or line of a game the board does
  * not show opens that game (`games`) and never acts on the board's.
  */
@@ -287,6 +289,7 @@ export function CoachSegments({
           case "game":
           case "puzzle":
           case "repertoire":
+          case "studio":
             return (
               <span
                 key={index}

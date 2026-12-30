@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Pestañas y la página Nueva pestaña
 summary: Abre, cambia, reordena, renombra, duplica y cierra pestañas, y empieza a trabajar desde la página Nueva pestaña.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-La fila de navegación superior contiene el menú de la aplicación, un enlace fijado a [[page:library]] ({{label:SideBar.Library}}), las pestañas de página abiertas ([[page:accounts]], [[page:engines]], [[page:settings]]), tus pestañas de tablero y los botones {{label:Navigation.Feedback}} y {{label:Navigation.Assistant}}.
+La fila de navegación superior contiene el menú de la aplicación, un enlace fijado a [[page:library]] ({{label:SideBar.Library}}), las pestañas de página abiertas ([[page:accounts]], [[page:engines]], [[page:settings]]), tus pestañas de tablero y los botones {{label:Navigation.Feedback}} y {{label:Navigation.AskCoach}}.
 
 Para abrir una pestaña nueva, haz clic en {{label:Tab.NewTab}} (el botón más en la barra de pestañas), usa {{label:Menu.File}} -> {{label:Menu.File.NewTab}} o pulsa el atajo {{label:Settings.Keybinds.Actions.NEW_TAB}}. También puedes ir directamente a [[page:new-tab]].
 

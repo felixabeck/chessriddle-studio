@@ -22,13 +22,13 @@ export function questionLength(draft: string): number {
 }
 
 /**
- * Shared question composer for the Coach and the Assistant: one framed box with the auto-sizing
+ * Shared question composer of the Coach: one framed box with the auto-sizing
  * question field across its full width, and below it a toolbar holding the panel's own controls
  * (model button, new conversation) on the left and the Send/Stop action on the right. Enter sends;
  * the missing-selection hint sits under the box, a connection that failed above it. Nothing typed
  * or pasted is ever cut: near the limit a counter shows, and over it the composer refuses to send on every path (button, form
  * submit, Enter) and says by how much the text is too long. With `attachments` (the personal
- * Coach and the Assistant) the composer also takes pictures: a paperclip in the toolbar, a picture
+ * Coach) the composer also takes pictures: a paperclip in the toolbar, a picture
  * pasted into the field, and photo files dropped on the chat (`ChatDropArea`), shown as removable
  * previews; Send waits while one is being read. With `sendWhileRunning` (the personal Coach) Send stays beside Stop
  * while an answer runs, and the panel lets the question wait for that answer; `onRecall` is ↑ in

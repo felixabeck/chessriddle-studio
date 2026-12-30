@@ -43,6 +43,7 @@ use super::{
     puzzle_records::{self, MAX_ANSWER_PUZZLE_LINKS, PUZZLE_MARK_PREFIX},
     repertoire_links::{self, MAX_ANSWER_REPERTOIRE_LINKS, REPERTOIRE_MARK_PREFIX},
     review_cache::ReviewCache,
+    studio_help::{self, PersonalFeedbackDraft, MAX_ANSWER_STUDIO_LINKS, STUDIO_MARK_PREFIX},
 };
 
 /// A mark of the running answer and what it becomes.
@@ -89,7 +90,7 @@ pub(crate) fn checked_segments(
     )
 }
 
-/// Where the game, puzzle and repertoire marks of a turn's answer are looked up.
+/// Where the game, puzzle, repertoire and Studio marks of a turn's answer are looked up.
 pub(crate) struct AnswerLinks<'a> {
     pub review_cache: &'a Arc<ReviewCache>,
     pub rules_version: u32,
@@ -102,10 +103,12 @@ pub(crate) struct AnswerLinks<'a> {
 }
 
 impl AnswerLinks<'_> {
-    /// `segments` with their game, puzzle and repertoire marks as links.
+    /// `segments` with their game, puzzle, repertoire and Studio marks as links. A finished answer
+    /// carries the `draft` its turn prepared.
     pub(crate) async fn link(
         &self,
         segments: Vec<PersonalSegment>,
+        draft: Option<PersonalFeedbackDraft>,
     ) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
         let turn_games = personal_game_links::snapshot_resolved_games(self.resolved_games);
         let segments = personal_game_links::link_games(
@@ -125,8 +128,21 @@ impl AnswerLinks<'_> {
             self.cancellation,
         )
         .await?;
-        repertoire_links::link_repertoire(segments, self.bridge, self.turn_id, self.cancellation)
-            .await
+        let segments = repertoire_links::link_repertoire(
+            segments,
+            self.bridge,
+            self.turn_id,
+            self.cancellation,
+        )
+        .await?;
+        studio_help::link_studio(
+            segments,
+            draft,
+            self.bridge,
+            self.turn_id,
+            self.cancellation,
+        )
+        .await
     }
 }
 
@@ -139,6 +155,7 @@ enum MarkKind {
     Game,
     Puzzle,
     Repertoire,
+    Studio,
 }
 
 impl MarkKind {
@@ -148,6 +165,7 @@ impl MarkKind {
             (GAME_MARK_PREFIX, Self::Game),
             (PUZZLE_MARK_PREFIX, Self::Puzzle),
             (REPERTOIRE_MARK_PREFIX, Self::Repertoire),
+            (STUDIO_MARK_PREFIX, Self::Studio),
         ]
         .into_iter()
         .find_map(|(prefix, kind)| written.starts_with(prefix).then_some(kind))
@@ -161,13 +179,14 @@ impl MarkKind {
             Self::Game => MAX_ANSWER_GAME_LINKS,
             Self::Puzzle => MAX_ANSWER_PUZZLE_LINKS,
             Self::Repertoire => MAX_ANSWER_REPERTOIRE_LINKS,
+            Self::Studio => MAX_ANSWER_STUDIO_LINKS,
         }
     }
 
     /// Whether resolving `written`, a mark of this kind, needs something to be read.
     fn is_looked_up(self, written: &str) -> bool {
         match self {
-            Self::Game | Self::Puzzle | Self::Repertoire => true,
+            Self::Game | Self::Puzzle | Self::Repertoire | Self::Studio => true,
             Self::Line | Self::Move => [MOVE_MARK_PREFIX, START_PREFIX]
                 .iter()
                 .find_map(|prefix| written.strip_prefix(prefix))
@@ -298,11 +317,16 @@ impl LiveLinker<'_> {
 
     /// `None` also when the turn was cancelled: the turn itself ends for that.
     async fn look_up(&mut self, written: &str) -> Option<PersonalSegment> {
+        // Only the finished answer knows whether this link carries a draft: without it the form
+        // would open empty.
+        if studio_help::is_feedback_mark(written) {
+            return None;
+        }
         let text = alone(written);
         self.games.load(&text).await.ok()?;
         let answer = Answer::parse(&text, self.board, &self.games);
         let segments = checked_segments(answer, self.board, &self.games);
-        resolved(self.links.link(segments).await.ok()?)
+        resolved(self.links.link(segments, None).await.ok()?)
     }
 
     async fn board_game(&mut self) -> Option<PersonalAnswerGame> {
@@ -486,6 +510,7 @@ mod tests {
                 "at:0123456789ab:2... c5",
                 "puzzle:s:1",
                 "rep:k3f9",
+                "studio:page:library",
             ];
             for mark in marks {
                 sink.text(&alone(mark));
@@ -501,16 +526,18 @@ mod tests {
     #[test]
     fn no_more_marks_of_a_kind_are_resolved_than_a_finished_answer_shows() {
         at_board(|sink, _, left| {
-            for index in 0..=MAX_ANSWER_REPERTOIRE_LINKS {
-                sink.text(&format!("[[rep:k{index}]]"));
+            for (prefix, most) in [
+                ("rep:k", MAX_ANSWER_REPERTOIRE_LINKS),
+                ("studio:setting:s", MAX_ANSWER_STUDIO_LINKS),
+            ] {
+                for index in 0..=most {
+                    sink.text(&format!("[[{prefix}{index}]]"));
+                }
+                let asked: Vec<_> = std::iter::from_fn(|| left.try_recv().ok()).collect();
+                assert_eq!(asked.len(), most, "{prefix}");
             }
             sink.text("[[puzzle:s:1]]");
-            let mut asked = Vec::new();
-            while let Ok(mark) = left.try_recv() {
-                asked.push(mark);
-            }
-            assert_eq!(asked.len(), MAX_ANSWER_REPERTOIRE_LINKS + 1);
-            assert_eq!(asked.last().unwrap(), &LookUp::Mark("puzzle:s:1".into()));
+            assert_eq!(left.try_recv().unwrap(), LookUp::Mark("puzzle:s:1".into()));
         });
     }
 

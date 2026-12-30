@@ -22,7 +22,6 @@ vi.mock("react-i18next", () => ({
 }));
 
 const { AssistantTargetLink } = await import("./AssistantTargetLink");
-const { AssistantTranscript } = await import("./AssistantTranscript");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -98,7 +97,7 @@ test("AssistantTargetLink reports rejected open via notifyUnlessCancelled with n
   }
 });
 
-test("AssistantTranscript link ignores Cancellation and reports non-cancellation rejection", async () => {
+test("a link ignores Cancellation and reports non-cancellation rejection", async () => {
   const unhandled: unknown[] = [];
   const onUnhandled = (event: PromiseRejectionEvent) => {
     unhandled.push(event.reason);
@@ -116,23 +115,7 @@ test("AssistantTranscript link ignores Cancellation and reports non-cancellation
     await act(async () =>
       root.render(
         <MantineProvider env="test">
-          <AssistantTranscript
-            messages={[
-              {
-                id: "m1",
-                role: "assistant",
-                state: "completed",
-                segments: [
-                  { type: "text", text: "Open " },
-                  { type: "link", target: "page:engines" },
-                ],
-                feedbackDraft: null,
-              },
-            ]}
-            running={null}
-            targets={targets}
-            targetActions={actions}
-          />
+          <AssistantTargetLink entry={targets.get("page:engines")!} actions={actions} />
         </MantineProvider>,
       ),
     );

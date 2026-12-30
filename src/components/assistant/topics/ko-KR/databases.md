@@ -2,14 +2,14 @@
 id: databases
 title: 데이터베이스, 탐색기, 포지션 검색, 선수 및 토너먼트
 summary: 기보 데이터베이스 추가 또는 다운로드, 참조 데이터베이스 지정, 탐색기에서 포지션 검색, 대국·선수·토너먼트 탐색하기.
-source: 2511a82314523dab
+source: 31d0d10eaca9bcbc
 ---
 
 데이터베이스는 PGN 파일과 함께 [[page:library]] ({{label:SideBar.Library}})에 표시되며 [[setting:databases-directory]]에 저장됩니다.
 
 데이터베이스를 추가하려면 [[page:library]]를 열고 {{label:Library.AddDatabase}}을(를) 클릭하세요:
 - {{label:Databases.Add.Web}}: 카탈로그에서 엄선된 기보 데이터베이스를 다운로드합니다.
-- {{label:Common.Local}}: 로컬 PGN 파일(`.pgn.zst` 또는 `.pgn.bz2` 포함), ChessBase 데이터베이스 또는 압축 파일(`.cbh`, `.2cbh`, `.cbv`, `.cbz`), SCID 데이터베이스(`.si4`, `.si5`) 중 하나를 선택하고 {{label:Common.Name}}과 선택 사항인 {{label:Common.Description}}을 입력한 뒤 {{label:Databases.Add.Convert}}을(를) 클릭합니다.
+- {{label:Common.Local}}: 로컬 PGN 파일(`.pgn.zst` 또는 `.pgn.bz2` 포함), ChessBase 데이터베이스 또는 압축 파일(`.cbh`, `.2cbh`, `.cbv`, `.cbz`), SCID 데이터베이스(`.si4`, `.si5`) 중 하나를 선택하고 {{label:Common.Name}}과 선택 사항인 {{label:Common.Description}}을 입력한 뒤 {{label:Databases.Add.Convert}}을(를) 클릭합니다. ChessBase 파일은 창에 끌어다 놓을 수도 있지만 다른 파일은 그렇지 않습니다. PGN 파일을 놓으면 보드 탭으로 열리고, SCID 데이터베이스는 끌어다 놓을 수 없습니다.
 
 [[page:library]]에서 데이터베이스를 선택해 관리하세요:
 - 탐색기, 레퍼토리 빌더, 게임 보고서의 새로운 수(노벨티), Coach에서 기본 참조 데이터베이스로 사용하려면 {{label:Databases.Settings.ReferenceDatabase}}을(를) 선택하세요.

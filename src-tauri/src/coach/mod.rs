@@ -8,7 +8,6 @@ pub(crate) mod accounts;
 pub(crate) mod address;
 pub(crate) mod answer;
 pub(crate) mod answer_games;
-pub(crate) mod assistant;
 pub(crate) mod backend;
 pub(crate) mod book_moves;
 pub(crate) mod brackets;
@@ -85,6 +84,7 @@ pub(crate) mod search_text;
 pub(crate) mod sqlite_store;
 pub(crate) mod sse;
 pub(crate) mod stats;
+pub(crate) mod studio_help;
 pub(crate) mod studio_tools;
 #[cfg(test)]
 mod studio_tools_tests;
@@ -106,7 +106,6 @@ use std::{
 
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
 pub(crate) use self::game_note_import::{GameNoteReadInput, MAX_GAME_NOTE_IMPORT_CALLS};
 pub(crate) use self::game_note_proposal::PersonalGameNoteProposal;
 pub(crate) use self::material_file::MaterialFileStore;
@@ -134,7 +133,6 @@ pub(crate) use self::scoresheet_photo_sweep::ScoresheetPhotoSweep;
 use self::{
     accounts::{Accounts, ConnectionBearer, HeldSignIn, SignInProvider},
     address::Address,
-    assistant::AssistantTurnParts,
     backend::{Message, ModelBackend},
     chat_completions::ChatCompletions,
     chatgpt::ChatGpt,
@@ -143,7 +141,7 @@ use self::{
         Secret,
     },
     conversation::ConversationStore,
-    driver::{PERSONAL_TURN_DEADLINE, TURN_DEADLINE},
+    driver::PERSONAL_TURN_DEADLINE,
     engine::{Analyst, EngineAnalyst},
     error::CoachError,
     grok::{Grok, GrokCode, PendingSignIn},
@@ -177,26 +175,6 @@ pub(crate) const MAX_EFFORT_CHARS: usize = 32;
 const MAX_TURN_PLIES: usize = 2000;
 const MAX_TAB_CHARS: usize = 128;
 
-/// Assistant turns that may run at the same time (at most one per window).
-pub(crate) const MAX_ASSISTANT_TURNS: usize = 4;
-pub(crate) const MAX_ASSISTANT_TURN_ID_CHARS: usize = 128;
-pub(crate) const MAX_ASSISTANT_TOPICS: usize = 64;
-pub(crate) const MAX_ASSISTANT_TOPIC_BODY_BYTES: usize = 32 * 1024;
-pub(crate) const MAX_ASSISTANT_TOPICS_TOTAL_BYTES: usize = 512 * 1024;
-pub(crate) const MAX_ASSISTANT_SETTINGS: usize = 256;
-pub(crate) const MAX_ASSISTANT_SETTINGS_TOTAL_BYTES: usize = 128 * 1024;
-pub(crate) const MAX_ASSISTANT_TARGETS: usize = 512;
-pub(crate) const MAX_ASSISTANT_ENGINES: usize = 64;
-pub(crate) const MAX_ASSISTANT_ID_CHARS: usize = 128;
-pub(crate) const MAX_ASSISTANT_TITLE_CHARS: usize = 200;
-pub(crate) const MAX_ASSISTANT_SUMMARY_CHARS: usize = 400;
-pub(crate) const MAX_ASSISTANT_DESCRIPTION_CHARS: usize = 400;
-pub(crate) const MAX_ASSISTANT_PAGE_CHARS: usize = 128;
-pub(crate) const MAX_ASSISTANT_TAB_KIND_CHARS: usize = 64;
-pub(crate) const MAX_ASSISTANT_LANGUAGE_CHARS: usize = 32;
-pub(crate) const MAX_ASSISTANT_ENGINE_NAME_CHARS: usize = 128;
-pub(crate) const MAX_ASSISTANT_TOPICS_PER_CALL: usize = 4;
-
 /// Kill switch for the Coach in release builds. Felix released it on 2026-11-24; setting it
 /// false in a patch release hides the Coach again. `.dev` builds always have it.
 pub(crate) const RELEASE_AVAILABLE: bool = true;
@@ -211,7 +189,6 @@ pub(crate) struct Coach {
     credentials: Arc<CoachCredentials>,
     http: HttpClients,
     turns: Arc<TurnSlots>,
-    assistant_turns: Arc<TurnSlots<String, MAX_ASSISTANT_TURNS>>,
     personal_turns: Arc<TurnSlots<String, MAX_PERSONAL_TURNS>>,
     scoresheet_reads: Arc<TurnSlots<String, MAX_SCORESHEET_READS>>,
     /// Position readings from a board picture: one per window, two overall.
@@ -308,13 +285,6 @@ pub(crate) fn effort_is_plain(effort: Option<&str>) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     })
-}
-
-/// One prior turn message that can be bounded and converted into a provider [`Message`].
-pub(crate) trait HistoryEntry {
-    fn is_user(&self) -> bool;
-    fn text_len(&self) -> usize;
-    fn into_text(self) -> String;
 }
 
 const PICTURE_NOTE_ONE: &str = "\n\n(The player attached 1 picture to this question.)";
@@ -462,16 +432,16 @@ pub(crate) fn question_message(text: String, pictures: &[String]) -> Message {
 
 /// The newest history messages that fit the bounds, oldest first. Older ones are left out rather
 /// than refused: a long conversation stays usable.
-pub(crate) fn bounded_history<M: HistoryEntry>(history: Vec<M>) -> Vec<Message> {
+pub(crate) fn bounded_history(history: Vec<personal::PersonalHistoryMessage>) -> Vec<Message> {
     let mut kept = Vec::new();
     let mut bytes = 0;
     for message in history.into_iter().rev() {
-        bytes += message.text_len();
+        bytes += message.noted_text().len();
         if kept.len() == MAX_HISTORY_MESSAGES || bytes > MAX_HISTORY_BYTES {
             break;
         }
         let is_user = message.is_user();
-        let text = message.into_text();
+        let text = message.noted_text().into_owned();
         kept.push(if is_user {
             Message::User(text)
         } else {
@@ -517,7 +487,6 @@ impl Coach {
             credentials,
             http,
             turns: Arc::default(),
-            assistant_turns: Arc::default(),
             personal_turns: Arc::default(),
             scoresheet_reads: Arc::default(),
             position_reads: Arc::default(),
@@ -996,7 +965,7 @@ pub(crate) async fn coach_choose_picture(
     scoresheet_photo::pick_picture(app, &state).await
 }
 
-/// Up to three pictures for a Coach or Assistant question from a multi-file picker (JPEG, PNG or
+/// Up to three pictures for a Coach question from a multi-file picker (JPEG, PNG or
 /// WebP), at most 2,048 px on their long edge; the rest are counted as skipped. A dismissed picker
 /// is `cancelled`.
 #[tauri::command]
@@ -1194,65 +1163,6 @@ pub(crate) async fn coach_models(
     state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ModelList, CoachError> {
     coach(&state)?.models(handle).await
-}
-
-/// Runs one Assistant turn under a window-owned native read reservation. `id` is the renderer's
-/// turn id carried on every `AssistantTurnEvent`; `ticket` is the read reservation reserved with
-/// `prepare_native_read`. One Assistant turn may run per window, separate from the Coach's turn
-/// slots. Returns the same terminal update the last event carried; an `Err` means the turn never
-/// started and no event follows.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn assistant_turn(
-    id: String,
-    ticket: String,
-    turn: AssistantTurnInput,
-    state: tauri::State<'_, crate::StudioState>,
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-) -> Result<AssistantTurnUpdate, CoachError> {
-    start_assistant_turn(id, ticket, turn, state.inner(), app, window.label()).await
-}
-
-async fn start_assistant_turn<R: tauri::Runtime>(
-    id: String,
-    ticket: String,
-    turn: AssistantTurnInput,
-    state: &crate::StudioState,
-    app: tauri::AppHandle<R>,
-    window: &str,
-) -> Result<AssistantTurnUpdate, CoachError> {
-    let coach = coach(state)?;
-    if !plain(&id, MAX_ASSISTANT_TURN_ID_CHARS) {
-        return Err(CoachError::InvalidInput);
-    }
-    let AssistantTurnParts {
-        connection,
-        request,
-    } = turn.into_parts()?;
-    let slot = coach.assistant_turns.take_key(window.to_owned())?;
-    let operation = state
-        .operations
-        .claim_read(&ticket, window, &format!("assistant_turn {id}"))
-        .map_err(|_| CoachError::Busy)?;
-    let backend = coach.backend(connection).await?;
-    let cancellation = operation.token();
-    let workflow = async move {
-        let _slot = slot;
-        let end = assistant::drive_turn(
-            &app,
-            &id,
-            backend.as_ref(),
-            &request,
-            &cancellation,
-            TURN_DEADLINE,
-        )
-        .await;
-        Ok(end)
-    };
-    crate::infra::operations::run_native_operation(operation, "assistant_turn", workflow)
-        .await
-        .map_err(|_| CoachError::ProviderFailure)
 }
 
 /// Waits for a migration of the reference database reserved under the analysis reservation
@@ -2628,10 +2538,6 @@ mod tests {
 
     const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-    fn some_handle() -> CoachConnectionHandle {
-        CoachConnectionHandle(uuid::Uuid::new_v4().to_string())
-    }
-
     #[test]
     fn a_tab_runs_one_turn_and_four_run_overall() {
         let slots = Arc::new(TurnSlots::default());
@@ -2652,15 +2558,17 @@ mod tests {
 
     #[test]
     fn history_keeps_the_newest_messages_that_fit() {
-        let message = |role, text: String| assistant::AssistantHistoryMessage {
+        let message = |role, text: String| personal::PersonalHistoryMessage {
             role,
             text,
             pictures: None,
+            stopped: None,
+            failed: None,
         };
         let many: Vec<_> = (0..MAX_HISTORY_MESSAGES + 5)
             .map(|index| {
                 message(
-                    assistant::AssistantHistoryRole::User,
+                    personal::PersonalHistoryRole::User,
                     format!("question {index}"),
                 )
             })
@@ -2678,9 +2586,9 @@ mod tests {
 
         let big = "x".repeat(MAX_HISTORY_BYTES / 2);
         let kept = bounded_history(vec![
-            message(assistant::AssistantHistoryRole::User, big.clone()),
-            message(assistant::AssistantHistoryRole::Assistant, big.clone()),
-            message(assistant::AssistantHistoryRole::User, "newest".into()),
+            message(personal::PersonalHistoryRole::User, big.clone()),
+            message(personal::PersonalHistoryRole::Assistant, big.clone()),
+            message(personal::PersonalHistoryRole::User, "newest".into()),
         ]);
         assert_eq!(kept.len(), 2, "the oldest message no longer fits");
         assert!(matches!(&kept[0], Message::Assistant { text, .. } if *text == big));
@@ -2690,10 +2598,10 @@ mod tests {
         let question = "ü".repeat(32_000);
         let answer = "a".repeat(16 * 1024);
         let kept = bounded_history(vec![
-            message(assistant::AssistantHistoryRole::User, question.clone()),
-            message(assistant::AssistantHistoryRole::Assistant, answer.clone()),
-            message(assistant::AssistantHistoryRole::User, question.clone()),
-            message(assistant::AssistantHistoryRole::Assistant, answer.clone()),
+            message(personal::PersonalHistoryRole::User, question.clone()),
+            message(personal::PersonalHistoryRole::Assistant, answer.clone()),
+            message(personal::PersonalHistoryRole::User, question.clone()),
+            message(personal::PersonalHistoryRole::Assistant, answer.clone()),
         ]);
         assert_eq!(kept.len(), 4);
     }
@@ -3212,12 +3120,12 @@ mod tests {
             .is_ok());
     }
 
-    /// Step 19, D: the personal turn runs under its own, longer deadline; the Assistant's keeps
-    /// `TURN_DEADLINE`. Pinned on the function bodies, as a time-paused turn
+    /// Step 19, D: the personal turn runs under its own, longer deadline, never
+    /// under `TURN_DEADLINE`. Pinned on the function body, as a time-paused turn
     /// cannot tell the two deadlines apart without a provider that stays open past the stream's
     /// silence timeout.
     #[test]
-    fn only_the_personal_turn_runs_under_the_personal_deadline() {
+    fn the_personal_turn_runs_under_the_personal_deadline() {
         const SOURCE: &str = include_str!("mod.rs");
         let body = |name: &str| {
             let start = SOURCE
@@ -3233,11 +3141,8 @@ mod tests {
         let personal = body("start_personal_turn");
         assert!(personal.contains("PERSONAL_TURN_DEADLINE,"));
         assert!(!personal.contains(" TURN_DEADLINE,"));
-        let assistant = body("start_assistant_turn");
-        assert!(assistant.contains(" TURN_DEADLINE,"));
-        assert!(!assistant.contains("PERSONAL_TURN_DEADLINE"));
         assert_eq!(PERSONAL_TURN_DEADLINE, Duration::from_secs(600));
-        assert_eq!(TURN_DEADLINE, Duration::from_secs(300));
+        assert_eq!(super::driver::TURN_DEADLINE, Duration::from_secs(300));
     }
 
     #[tokio::test]
@@ -3409,294 +3314,6 @@ mod tests {
                 })
             );
         }
-    }
-
-    #[tokio::test]
-    async fn assistant_turn_refuses_switch_off_bounds_unclaimable_ticket_and_second_turn() {
-        use tauri::Listener;
-        let app = tauri::test::mock_app();
-        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
-            .events(tauri_specta::collect_events!(AssistantTurnEvent))
-            .mount_events(&app);
-        let events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
-        let sink = events.clone();
-        app.listen_any(AssistantTurnEvent::NAME, move |event| {
-            let value = serde_json::from_str(event.payload()).expect("JSON event");
-            sink.lock().unwrap().push(value);
-        });
-
-        // Switch off / uninitialized -> Unavailable.
-        for coach in [None, Some(test_coach(false))] {
-            let state = crate::StudioState::default();
-            let _dir = coach.map(|(coach, dir)| {
-                assert!(state.coach.set(coach).is_ok());
-                dir
-            });
-            assert_eq!(
-                start_assistant_turn(
-                    "turn-1".into(),
-                    "ticket".into(),
-                    assistant::tests::sample_input(some_handle()),
-                    &state,
-                    app.handle().clone(),
-                    "main",
-                )
-                .await,
-                Err(CoachError::Unavailable)
-            );
-        }
-
-        let (coach, _dir) = test_coach(true);
-        let connection = local_connection(&coach, "http://127.0.0.1:9/v1", None).await;
-        let state = crate::StudioState::default();
-        assert!(state.coach.set(coach).is_ok());
-
-        // Bounds refused before connection or ticket is checked (unknown connection + unknown ticket).
-        let mut bad = assistant::tests::sample_input(some_handle());
-        bad.message = "   ".into();
-        assert_eq!(
-            start_assistant_turn(
-                "turn-1".into(),
-                "no-ticket".into(),
-                bad,
-                &state,
-                app.handle().clone(),
-                "main",
-            )
-            .await,
-            Err(CoachError::InvalidInput)
-        );
-        // Empty turn id is InvalidInput.
-        assert_eq!(
-            start_assistant_turn(
-                String::new(),
-                "no-ticket".into(),
-                assistant::tests::sample_input(some_handle()),
-                &state,
-                app.handle().clone(),
-                "main",
-            )
-            .await,
-            Err(CoachError::InvalidInput)
-        );
-
-        // Unclaimable tickets (unknown, foreign window, cancelled, already claimed, sealed) -> Busy.
-        assert_eq!(
-            start_assistant_turn(
-                "turn-1".into(),
-                "unknown-ticket".into(),
-                assistant::tests::sample_input(connection.clone()),
-                &state,
-                app.handle().clone(),
-                "main",
-            )
-            .await,
-            Err(CoachError::Busy)
-        );
-        let foreign_ticket = state.operations.prepare_read("other-window").unwrap();
-        assert_eq!(
-            start_assistant_turn(
-                "turn-1".into(),
-                foreign_ticket,
-                assistant::tests::sample_input(connection.clone()),
-                &state,
-                app.handle().clone(),
-                "main",
-            )
-            .await,
-            Err(CoachError::Busy)
-        );
-        let cancelled_ticket = state.operations.prepare_read("main").unwrap();
-        state
-            .operations
-            .cancel_read(&cancelled_ticket, "main")
-            .unwrap();
-        assert_eq!(
-            start_assistant_turn(
-                "turn-1".into(),
-                cancelled_ticket,
-                assistant::tests::sample_input(connection.clone()),
-                &state,
-                app.handle().clone(),
-                "main",
-            )
-            .await,
-            Err(CoachError::Busy)
-        );
-        let claimed_ticket = state.operations.prepare_read("main").unwrap();
-        let _active_read = state
-            .operations
-            .claim_read(&claimed_ticket, "main", "already")
-            .unwrap();
-        assert_eq!(
-            start_assistant_turn(
-                "turn-1".into(),
-                claimed_ticket,
-                assistant::tests::sample_input(connection.clone()),
-                &state,
-                app.handle().clone(),
-                "main",
-            )
-            .await,
-            Err(CoachError::Busy)
-        );
-        drop(_active_read);
-
-        // Second turn in the same window -> Busy; Coach's TurnSlots is independent.
-        let coach_slot = state
-            .coach
-            .get()
-            .unwrap()
-            .turns
-            .take("main", "tab-0")
-            .unwrap();
-        let held_assistant = state
-            .coach
-            .get()
-            .unwrap()
-            .assistant_turns
-            .take_key("main".to_owned())
-            .unwrap();
-        let valid_ticket = state.operations.prepare_read("main").unwrap();
-        assert_eq!(
-            start_assistant_turn(
-                "turn-2".into(),
-                valid_ticket.clone(),
-                assistant::tests::sample_input(connection.clone()),
-                &state,
-                app.handle().clone(),
-                "main",
-            )
-            .await,
-            Err(CoachError::Busy)
-        );
-        drop(held_assistant);
-        drop(coach_slot);
-
-        // Sealed registry -> Busy.
-        state.operations.seal_and_request_cancellation().unwrap();
-        assert_eq!(
-            start_assistant_turn(
-                "turn-3".into(),
-                valid_ticket,
-                assistant::tests::sample_input(connection),
-                &state,
-                app.handle().clone(),
-                "main",
-            )
-            .await,
-            Err(CoachError::Busy)
-        );
-
-        // None of the refusals emitted an event or leaked a window slot.
-        assert!(events.lock().unwrap().is_empty());
-        assert!(state
-            .coach
-            .get()
-            .unwrap()
-            .assistant_turns
-            .0
-            .lock()
-            .unwrap()
-            .is_empty());
-    }
-
-    #[tokio::test]
-    async fn cancelling_read_reservation_stops_assistant_turn_and_frees_window_place() {
-        use axum::{body::StreamBody, routing::post};
-        use tauri::Listener;
-        use tokio::sync::Notify;
-
-        let started_stream = Arc::new(Notify::new());
-        let notify_server = started_stream.clone();
-        let server = test_server::serve(Router::new().route(
-            "/v1/chat/completions",
-            post(move || {
-                let notify = notify_server.clone();
-                async move {
-                    notify.notify_one();
-                    let first = futures_util::stream::iter([Ok::<_, std::convert::Infallible>(
-                        "data: {\"choices\":[{\"delta\":{\"content\":\"Halfway\"}}]}\n\n",
-                    )]);
-                    let silent = futures_util::stream::pending();
-                    (
-                        [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
-                        StreamBody::new(futures_util::StreamExt::chain(first, silent)),
-                    )
-                }
-            }),
-        ));
-
-        let app = tauri::test::mock_app();
-        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
-            .events(tauri_specta::collect_events!(AssistantTurnEvent))
-            .mount_events(&app);
-        let events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
-        let sink = events.clone();
-        app.listen_any(AssistantTurnEvent::NAME, move |event| {
-            let value = serde_json::from_str(event.payload()).expect("JSON event");
-            sink.lock().unwrap().push(value);
-        });
-
-        let (coach, _dir) = test_coach(true);
-        let connection = local_connection(&coach, &server.url("/v1"), None).await;
-        let state = crate::StudioState::default();
-        assert!(state.coach.set(coach).is_ok());
-        let ticket = state.operations.prepare_read("main").unwrap();
-
-        let state_for_cancel = state.clone();
-        let ticket_for_cancel = ticket.clone();
-        let cancel_task = tokio::spawn(async move {
-            started_stream.notified().await;
-            // Let the SSE chunk arrive and be processed before cancelling.
-            tokio::time::sleep(Duration::from_millis(30)).await;
-            state_for_cancel
-                .operations
-                .cancel_read(&ticket_for_cancel, "main")
-                .unwrap();
-        });
-
-        let result = start_assistant_turn(
-            "turn-cancel".into(),
-            ticket.clone(),
-            assistant::tests::sample_input(connection),
-            &state,
-            app.handle().clone(),
-            "main",
-        )
-        .await;
-        cancel_task.await.unwrap();
-
-        let expected = AssistantTurnUpdate::Cancelled {
-            text: "Halfway".into(),
-        };
-        assert_eq!(result, Ok(expected.clone()));
-        let seen = events.lock().unwrap().clone();
-        let terminal: Vec<_> = seen
-            .iter()
-            .filter(|e| {
-                matches!(
-                    e["update"]["type"].as_str(),
-                    Some("completed" | "cancelled" | "failed")
-                )
-            })
-            .collect();
-        assert_eq!(terminal.len(), 1);
-        assert_eq!(terminal[0]["turn"], "turn-cancel");
-        assert_eq!(
-            terminal[0]["update"],
-            serde_json::to_value(&expected).unwrap()
-        );
-        // The window's place is free again.
-        assert!(state
-            .coach
-            .get()
-            .unwrap()
-            .assistant_turns
-            .0
-            .lock()
-            .unwrap()
-            .is_empty());
     }
 
     #[tokio::test]

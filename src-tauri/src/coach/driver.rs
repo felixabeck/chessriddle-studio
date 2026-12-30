@@ -9,10 +9,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::{error::CoachError, model_loop::ProgressSink};
 
-/// The longest a turn may take from its first step to its last word.
+/// The longest a model call outside a conversation may take (`model_call.rs`).
 pub(crate) const TURN_DEADLINE: Duration = Duration::from_secs(300);
-/// The same for a personal Coach turn (step 19, D): it defaults to high effort and may answer a
-/// plan or assessment in full, so it has twice as long.
+/// The longest a Coach turn may take from its first step to its last word (step 19, D): it
+/// defaults to high effort and may answer a plan or assessment in full, so it has twice as long.
 pub(crate) const PERSONAL_TURN_DEADLINE: Duration = Duration::from_secs(600);
 /// Streamed text is passed on at most this often, so a fast stream does not flood the renderer.
 const TEXT_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
@@ -43,7 +43,7 @@ pub(crate) trait UpdateEmitter: Sync {
     fn emit(&self, update: Self::Update);
 }
 
-/// One turn body executed under [`drive`].
+/// One turn body executed under [`drive_to_end`].
 #[async_trait]
 pub(crate) trait DrivenTurn<T: Send, A: Send>: Send {
     async fn run(self, sink: &mut dyn ProgressSink<T>) -> TurnOutcome<A>;
@@ -105,23 +105,6 @@ impl<E: UpdateEmitter> ProgressSink<E::Tool> for BufferedSink<'_, E> {
     }
 }
 
-/// Runs a turn to its end under `deadline` and reports it: progress while it runs, then exactly
-/// one terminal update that is both emitted and returned.
-pub(crate) async fn drive<E, T>(
-    emitter: &E,
-    turn: T,
-    cancellation: &CancellationToken,
-    deadline: Duration,
-) -> E::Update
-where
-    E: UpdateEmitter,
-    T: DrivenTurn<E::Tool, E::Answer>,
-{
-    drive_with_flush(emitter, turn, cancellation, deadline, TEXT_FLUSH_INTERVAL)
-        .await
-        .update
-}
-
 /// The terminal update of a driven turn, and whether the driver ended it at its deadline.
 pub(crate) struct DrivenEnd<U> {
     pub update: U,
@@ -130,7 +113,8 @@ pub(crate) struct DrivenEnd<U> {
     pub past_deadline: bool,
 }
 
-/// [`drive`], also telling whether the deadline ended the turn.
+/// Runs a turn to its end under `deadline` and reports it: progress while it runs, then exactly
+/// one terminal update that is both emitted and returned.
 pub(crate) async fn drive_to_end<E, T>(
     emitter: &E,
     turn: T,
@@ -296,13 +280,14 @@ mod tests {
     async fn deadline_cancels_token_and_keeps_text_so_far() {
         let emitter = RecordingEmitter::default();
         let cancellation = CancellationToken::new();
-        let returned = drive(
+        let returned = drive_to_end(
             &emitter,
             StalledTurn,
             &cancellation,
             Duration::from_millis(30),
         )
-        .await;
+        .await
+        .update;
 
         let expected = Update::Failed(CoachError::LimitExceeded, "So far".into());
         assert_eq!(returned, expected);
@@ -323,13 +308,14 @@ mod tests {
         }
 
         let deadline = Duration::from_secs(600);
-        let returned = drive(
+        let returned = drive_to_end(
             &RecordingEmitter::default(),
             AsksForTheEnd(TokioInstant::now() + deadline),
             &CancellationToken::new(),
             deadline,
         )
-        .await;
+        .await
+        .update;
         assert_eq!(returned, Update::Completed("Asked".into()));
     }
 
@@ -359,13 +345,14 @@ mod tests {
                     self.0
                 }
             }
-            let returned = drive(
+            let returned = drive_to_end(
                 &emitter,
                 Immediate(outcome),
                 &CancellationToken::new(),
                 Duration::from_secs(5),
             )
-            .await;
+            .await
+            .update;
             assert_eq!(returned, expected);
             assert_eq!(emitter.seen(), [expected]);
         }

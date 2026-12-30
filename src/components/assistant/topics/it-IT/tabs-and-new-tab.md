@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Schede e pagina Nuova scheda
 summary: Apri, cambia, riordina, rinomina, duplica e chiudi le schede e avvia le attività dalla pagina Nuova scheda.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-La riga di navigazione in alto contiene il menu dell’applicazione, un collegamento fissato a [[page:library]] ({{label:SideBar.Library}}), le eventuali schede di pagina aperte ([[page:accounts]], [[page:engines]], [[page:settings]]), le tue schede scacchiera e i pulsanti {{label:Navigation.Feedback}} e {{label:Navigation.Assistant}}.
+La riga di navigazione in alto contiene il menu dell’applicazione, un collegamento fissato a [[page:library]] ({{label:SideBar.Library}}), le eventuali schede di pagina aperte ([[page:accounts]], [[page:engines]], [[page:settings]]), le tue schede scacchiera e i pulsanti {{label:Navigation.Feedback}} e {{label:Navigation.AskCoach}}.
 
 Per aprire una nuova scheda, fai clic su {{label:Tab.NewTab}} (il pulsante più nella barra delle schede), usa {{label:Menu.File}} -> {{label:Menu.File.NewTab}}, oppure premi la scorciatoia {{label:Settings.Keybinds.Actions.NEW_TAB}}. Puoi anche passare direttamente a [[page:new-tab]].
 

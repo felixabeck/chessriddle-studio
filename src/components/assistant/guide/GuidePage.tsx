@@ -3,7 +3,6 @@ import { useAtomValue } from "jotai";
 import { ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AssistantTopic } from "@/bindings";
 import {
   GroupedSidebarTabs,
   type GroupedSidebarGroup,
@@ -12,7 +11,7 @@ import {
 import { emojiOf } from "@/components/common/iconCatalog";
 import shellClasses from "@/components/common/SidebarTabsPage.module.css";
 import { wrappingButton } from "@/components/common/wrappingButton";
-import { useTabCommands } from "@/components/tabs/TabCommands";
+import { settingsBuildFacts } from "@/components/settings/settingsDescription";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import { resolveSupportedLocale } from "@/i18n";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
@@ -20,11 +19,12 @@ import { coachEnabledAtom } from "@/state/coach";
 import { buildAssistantTargets } from "../targets";
 import {
   HELP_TOPIC_GROUPS,
+  type HelpTopic,
   loadHelpTopics,
   type HelpTopicAccent,
   type HelpTopicGroupId,
 } from "../topics";
-import { useAssistantTargetActions } from "../useAssistantTargetActions";
+import { useTabTargetActions } from "../useTabTargetActions";
 import classes from "./GuidePage.module.css";
 import { GuideTopicBody } from "./GuideTopicBody";
 
@@ -63,7 +63,7 @@ function groupTitle(t: (key: string) => string, groupId: HelpTopicGroupId): stri
 type GuideLoadState =
   | { status: "loading" }
   | { status: "error" }
-  | { status: "loaded"; topics: AssistantTopic[] };
+  | { status: "loaded"; topics: HelpTopic[] };
 
 /**
  * In-app Guide page available to every user from the Help menu without requiring an AI connection.
@@ -72,7 +72,6 @@ type GuideLoadState =
  */
 export default function GuidePage() {
   const { t, i18n } = useTranslation();
-  const { newTab, showPageTab } = useTabCommands();
   const compact = useScaledMaxWidth(COMPACT_GUIDE_WIDTH_EM);
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const resolvedLocale = resolveSupportedLocale(i18n.resolvedLanguage || i18n.language);
@@ -117,25 +116,12 @@ export default function GuidePage() {
     };
   }, [resolvedLocale, retryCount]);
 
-  const platform = import.meta.env.VITE_PLATFORM as string | undefined;
   const targets = useMemo(
-    () => buildAssistantTargets(t, { platform, coachEnabled }),
-    [coachEnabled, platform, t],
+    () => buildAssistantTargets(t, settingsBuildFacts(coachEnabled)),
+    [coachEnabled, t],
   );
-  const fallbackTargets = useMemo(
-    () => buildAssistantTargets(t, { platform, coachEnabled: true }),
-    [platform, t],
-  );
-
-  const openAccounts = useCallback(() => showPageTab("accounts"), [showPageTab]);
-  const openEngines = useCallback(() => showPageTab("engines"), [showPageTab]);
-  const openSettings = useCallback(() => showPageTab("settings"), [showPageTab]);
-  const targetActions = useAssistantTargetActions({
-    createNewTab: newTab,
-    openAccounts,
-    openEngines,
-    openSettings,
-  });
+  const fallbackTargets = useMemo(() => buildAssistantTargets(t, settingsBuildFacts(true)), [t]);
+  const targetActions = useTabTargetActions();
 
   const topics = useMemo(
     () => (loadState.status === "loaded" ? loadState.topics : []),
@@ -149,7 +135,7 @@ export default function GuidePage() {
       group,
       items: group.topics
         .map(({ id }) => byId.get(id))
-        .filter((topic): topic is AssistantTopic => topic !== undefined),
+        .filter((topic): topic is HelpTopic => topic !== undefined),
     })).filter(({ items }) => items.length > 0);
   }, [topics]);
 

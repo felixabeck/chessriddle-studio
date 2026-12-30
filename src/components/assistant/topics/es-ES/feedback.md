@@ -2,7 +2,7 @@
 id: feedback
 title: Comentarios, registros, borrar datos guardados y actualizaciones
 summary: Envía comentarios, abre los registros de la aplicación, recarga o borra los datos guardados, consulta la versión e instala actualizaciones.
-source: 8b0ca5aebb70e04f
+source: 6407c5ac04a8511e
 ---
 
 Usa [[feedback]] ({{label:Menu.Help.SendFeedback}}) para informar de un error, sugerir una función, enviar un elogio o compartir otros comentarios directamente con el desarrollador.
@@ -11,7 +11,7 @@ Puedes abrir el formulario de comentarios en cualquier momento desde el botón {
 
 En el formulario de comentarios puedes elegir un tipo ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} o {{label:Feedback.Type.Other}}), escribir un mensaje (de 10 a 5.000 caracteres), indicar opcionalmente una dirección de correo electrónico para recibir respuesta y adjuntar de forma opcional una captura de pantalla ({{label:Feedback.TakeScreenshot}}) o una imagen ({{label:Feedback.ChooseImage}}). La versión de la aplicación y el sistema operativo se envían junto con el mensaje.
 
-Cuando el Assistant prepara un borrador de comentario para ti, al hacer clic en [[feedback]] se abre el formulario rellenado con ese borrador. No se envía nada hasta que revises el texto y hagas clic en {{label:Feedback.Submit}}.
+Cuando el Coach prepara un borrador de comentario para ti, al hacer clic en [[feedback]] se abre el formulario rellenado con ese borrador. No se envía nada hasta que revises el texto y hagas clic en {{label:Feedback.Submit}}.
 
 Las herramientas de diagnóstico están en [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Registros**: abre [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) para abrir la carpeta que contiene los archivos de registro de la aplicación.

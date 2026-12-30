@@ -2,7 +2,7 @@
 id: feedback
 title: 피드백, 로그, 저장된 데이터 지우기 및 업데이트
 summary: 피드백 보내기, 애플리케이션 로그 열기, 저장된 데이터 다시 불러오기 또는 지우기, 앱 버전 확인 및 업데이트 설치하기.
-source: 8b0ca5aebb70e04f
+source: 6407c5ac04a8511e
 ---
 
 버그를 신고하거나, 기능을 제안하거나, 칭찬을 남기거나, 기타 의견을 개발자에게 직접 전달하려면 [[feedback]] ({{label:Menu.Help.SendFeedback}})을(를) 사용하세요.
@@ -11,7 +11,7 @@ source: 8b0ca5aebb70e04f
 
 피드백 양식에서는 유형({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} 또는 {{label:Feedback.Type.Other}})을 선택하고, 메시지(10~5,000자)를 작성하며, 원할 경우 회신을 받을 이메일 주소를 입력하고, 스크린샷({{label:Feedback.TakeScreenshot}})이나 이미지({{label:Feedback.ChooseImage}})를 첨부할 수 있습니다. 앱 버전과 운영 체제 정보도 메시지와 함께 전송됩니다.
 
-Assistant가 피드백 초안을 작성해 주면 [[feedback]]을(를) 클릭할 때 해당 초안이 미리 채워진 상태로 양식이 열립니다. 내용을 검토한 뒤 {{label:Feedback.Submit}}을(를) 클릭하기 전까지는 아무것도 전송되지 않습니다.
+Coach가 피드백 초안을 작성해 주면 [[feedback]]을(를) 클릭할 때 해당 초안이 미리 채워진 상태로 양식이 열립니다. 내용을 검토한 뒤 {{label:Feedback.Submit}}을(를) 클릭하기 전까지는 아무것도 전송되지 않습니다.
 
 문제 해결 도구는 [[settings-category:advanced]] ({{label:Settings.Advanced}})에 있습니다:
 - **로그**: [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}})을(를) 열어 애플리케이션 로그 파일이 들어 있는 폴더를 엽니다.

@@ -1,5 +1,5 @@
 /**
- * Closed list of page kinds shared by the Assistant context and the personal Coach turn (C3b).
+ * Closed list of page kinds of a personal Coach turn (C3b).
  */
 export type PageKind =
     | "board"
@@ -12,7 +12,7 @@ export type PageKind =
     | "other";
 
 /**
- * A database tab counts as "library" here: the Assistant and the Coach describe what the page
+ * A database tab counts as "library" here: the Coach describes what the page
  * shows. Navigation (`isLibraryFamilyPath` in `boardTabDom.ts`) keeps database tabs apart from
  * the Library, because each one is its own tab there.
  */

@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     personal_bridge::{
-        BridgeFailure, PersonalColor, PersonalToolBridge, PersonalToolCall, PersonalToolOutcome,
+        resolve_links, PersonalColor, PersonalToolBridge, PersonalToolCall, PersonalToolOutcome,
     },
     personal_game_links::{marked_targets, with_links, LinkingCancelled, PersonalSegment},
 };
@@ -91,38 +91,26 @@ pub(crate) async fn link_repertoire(
     cancellation: &CancellationToken,
 ) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
     let codes = marked_targets(&segments, MAX_ANSWER_REPERTOIRE_LINKS, marked_code);
-    let mut targets = HashMap::new();
-    if !codes.is_empty() {
-        let outcome = match bridge {
-            Some(bridge) => {
-                bridge
-                    .ask(PersonalToolCall::RepertoireLinks { codes }, cancellation)
-                    .await
-            }
-            None => Err(BridgeFailure::Unavailable),
-        };
-        match outcome {
-            Ok(PersonalToolOutcome::RepertoireLinks { links }) => {
-                targets.extend(links.into_iter().map(|found| (found.code, found.link)));
-            }
-            Err(BridgeFailure::Cancelled) => return Err(LinkingCancelled),
-            Ok(PersonalToolOutcome::Error { code }) => log::warn!(
-                "personal_coach: repertoire links not resolved (turn_id={turn_id}): {code:?}"
-            ),
-            Ok(
-                PersonalToolOutcome::Ok { .. }
-                | PersonalToolOutcome::TrainingPauses { .. }
-                | PersonalToolOutcome::RepertoireMoveLosses { .. }
-                | PersonalToolOutcome::BusyGames { .. },
-            ) => log::warn!(
-                "personal_coach: repertoire links not resolved (turn_id={turn_id}): the window \
-                 answered another call"
-            ),
-            Err(failure) => log::warn!(
-                "personal_coach: repertoire links not resolved (turn_id={turn_id}): {failure:?}"
-            ),
-        }
-    }
+    let found = if codes.is_empty() {
+        Vec::new()
+    } else {
+        resolve_links(
+            bridge,
+            PersonalToolCall::RepertoireLinks { codes },
+            |outcome| match outcome {
+                PersonalToolOutcome::RepertoireLinks { links } => Some(links),
+                _ => None,
+            },
+            "repertoire links",
+            turn_id,
+            cancellation,
+        )
+        .await?
+    };
+    let targets: HashMap<_, _> = found
+        .into_iter()
+        .map(|found| (found.code, found.link))
+        .collect();
     Ok(with_links(
         segments,
         REPERTOIRE_MARK_PREFIX,
@@ -138,7 +126,7 @@ mod tests {
     use async_trait::async_trait;
 
     use super::*;
-    use crate::coach::personal_bridge::PersonalToolErrorCode;
+    use crate::coach::personal_bridge::{BridgeFailure, PersonalToolErrorCode};
 
     /// Answers every call with `outcome`; the codes asked for must be `expected`.
     struct Window {

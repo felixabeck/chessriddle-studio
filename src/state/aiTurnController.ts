@@ -33,7 +33,7 @@ export type AiUserMessage = {
     pictures?: (string | null)[];
 };
 
-/** What the controller itself keeps on a running turn, the same for every assistant. */
+/** What the controller itself keeps on a running turn, the same for every kind of turn. */
 export type AiRunningTurnIdentity = {
     /** The ids its question and answer are saved under: a reader's place in them outlives the end. */
     questionId: string;
@@ -169,7 +169,7 @@ export function keptAiHistory<TAnswer extends { role: "assistant" }, THistoryIte
     conversation: AiConversation<AiUserMessage | TAnswer>,
     isKeptAnswer: (message: AiUserMessage | TAnswer) => message is TAnswer,
     toUserItem: (user: AiUserMessage) => THistoryItem,
-    toAssistantItem: (answer: TAnswer) => THistoryItem,
+    toAnswerItem: (answer: TAnswer) => THistoryItem,
 ): THistoryItem[] {
     const history: THistoryItem[] = [];
     const { messages } = conversation;
@@ -178,7 +178,7 @@ export function keptAiHistory<TAnswer extends { role: "assistant" }, THistoryIte
         const answer = messages[index + 1];
         if (question.role === "user" && isKeptAnswer(answer)) {
             history.push(toUserItem(question));
-            history.push(toAssistantItem(answer));
+            history.push(toAnswerItem(answer));
             index++;
         }
     }
@@ -218,15 +218,11 @@ export type AiTurnControllerConfig<
     prepare?: (atoms: Atoms, request: TRequest) => Promise<TPrepared>;
     /** Optional check for whether `prepare`'s resolved value means the turn was cancelled. */
     isPrepareCancelled?: (prepared: TPrepared) => boolean;
-    /** Called if `prepare` throws; returns an answer message to append. */
-    onPrepareError?: (atoms: Atoms, active: ActiveAiTurn, cause: unknown) => Omit<TAnswer, "id">;
     /** Invokes the native turn command and resolves with its terminal update. */
     invokeCommand: (
         atoms: Atoms,
         args: { turnId: string; ticket: string; request: TRequest; prepared: TPrepared },
     ) => Promise<TTerminal>;
-    /** Whether a terminal event ends the turn immediately (`true` for Assistant, `false` for personal Coach). */
-    endOnTerminalEvent: boolean;
     isTerminalUpdate: (update: TUpdate) => update is TTerminal;
     applyRunningEvent: (turn: TRunning, update: Exclude<TUpdate, TTerminal>) => TRunning;
     /**
@@ -236,7 +232,7 @@ export type AiTurnControllerConfig<
     answerOf: (update: TTerminal, request: TRequest, turn: TRunning | null) => Omit<TAnswer, "id">;
     /**
      * The answer a running turn leaves in its conversation when that is left: the text so far, as
-     * stopped. Absent when a left conversation is discarded (the Assistant's).
+     * stopped. Absent when a left conversation is discarded.
      */
     leftAnswerOf?: (turn: TRunning, turnId: string) => Omit<TAnswer, "id">;
     cancelledUpdate: (text: string) => TTerminal;
@@ -400,20 +396,6 @@ export function createAiTurnController<
                 prepared = await config.prepare(atoms, request);
             } catch (cause) {
                 if (activeTurn !== active) return;
-                if (config.onPrepareError) {
-                    const answer = {
-                        ...config.onPrepareError(atoms, active, cause),
-                        id: active.answerId,
-                    } as TAnswer;
-                    activeTurn = null;
-                    activeRequest = null;
-                    publish(atoms, () => null);
-                    outcomes.set(active, {
-                        answer,
-                        appended: appendExchange(atoms, active, answer),
-                    });
-                    return;
-                }
                 const primaryFailure = safeFailureContext(cause);
                 void logFailureSafely(
                     `${config.label} preparation failed: ${primaryFailure.message}`,
@@ -494,12 +476,8 @@ export function createAiTurnController<
     function applyEvent(atoms: Atoms, turnId: string, update: TUpdate) {
         const active = activeTurn;
         if (!active || active.turnId !== turnId) return;
-        if (config.isTerminalUpdate(update)) {
-            if (config.endOnTerminalEvent) {
-                finish(atoms, active, update);
-            }
-            return;
-        }
+        // The turn ends when its command settles, never by an event.
+        if (config.isTerminalUpdate(update)) return;
         publish(
             atoms,
             (turn) => turn && config.applyRunningEvent(turn, update as Exclude<TUpdate, TTerminal>),

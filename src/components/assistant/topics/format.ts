@@ -1,11 +1,11 @@
-import type { AssistantTopic } from "@/bindings";
-
-export type RawHelpTopic = {
+/** A help topic; `RawHelpTopic` is one whose label references are not resolved yet. */
+export type HelpTopic = {
     readonly id: string;
     readonly title: string;
     readonly summary: string;
     readonly body: string;
 };
+export type RawHelpTopic = HelpTopic;
 
 /** Reference to a translation key inside a help topic, resolved in the active interface language. */
 export const LABEL_REF_PATTERN = /\{\{label:([A-Za-z0-9._-]+)\}\}/g;
@@ -75,7 +75,7 @@ function replaceLabelRefs(text: string, t: (key: string) => string): string {
 }
 
 /** Resolves all `{{label:...}}` references in a topic using the current interface translator. */
-export function resolveHelpTopic(raw: RawHelpTopic, t: (key: string) => string): AssistantTopic {
+export function resolveHelpTopic(raw: RawHelpTopic, t: (key: string) => string): HelpTopic {
     return {
         id: raw.id,
         title: replaceLabelRefs(raw.title, t),

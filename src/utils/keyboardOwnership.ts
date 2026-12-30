@@ -55,7 +55,7 @@ const KEY_HANDLING_WIDGETS: {
     { selector: '[role="slider"]', keys: [...ARROW_KEYS, "Home", "End"] },
     // an evaluation puzzle's answer bar (EvaluationBar.tsx) also moves by a whole pawn
     { selector: "[data-evaluation-slider]", keys: ["PageUp", "PageDown"] },
-    // the Assistant dock's width handle (AssistantPanelHost.tsx)
+    // the Coach dock's width handle (CoachDock.tsx)
     { selector: '[role="separator"]', keys: ["ArrowLeft", "ArrowRight"] },
     // a named position's drag grip (NamedPositionList.tsx): Space lifts and drops, the arrows
     // move, Escape cancels

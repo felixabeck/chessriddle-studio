@@ -2,14 +2,14 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: 2511a82314523dab
+source: 31d0d10eaca9bcbc
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
 
 For å legge til en database åpner du [[page:library]] og klikker {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: last ned utvalgte partidatabaser fra katalogen.
-- {{label:Common.Local}}: velg en lokal PGN-fil (inkludert `.pgn.zst` eller `.pgn.bz2`), en ChessBase-database eller et ChessBase-arkiv (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) eller en SCID-database (`.si4`, `.si5`), skriv inn et {{label:Common.Name}} og en valgfri {{label:Common.Description}}, og klikk {{label:Databases.Add.Convert}}.
+- {{label:Common.Local}}: velg en lokal PGN-fil (inkludert `.pgn.zst` eller `.pgn.bz2`), en ChessBase-database eller et ChessBase-arkiv (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) eller en SCID-database (`.si4`, `.si5`), skriv inn et {{label:Common.Name}} og en valgfri {{label:Common.Description}}, og klikk {{label:Databases.Add.Convert}}. En ChessBase-fil kan du også slippe på vinduet, men ikke de andre: En PGN-fil som slippes der, åpnes i brettfaner, og en SCID-database kan ikke slippes.
 
 Velg en database i [[page:library]] for å administrere den:
 - Kryss av for {{label:Databases.Settings.ReferenceDatabase}} for å gjøre den til standard referansedatabase for utforskeren, repertoarbyggeren, nyheter i partirapporten og Coach.

@@ -487,8 +487,6 @@ const controller = createAiTurnController<
             ),
         );
     },
-    // C5: A personal turn ends ONLY when the command settles; terminal events end nothing.
-    endOnTerminalEvent: false,
     isTerminalUpdate,
     applyRunningEvent: (turn, update) => {
         switch (update.type) {

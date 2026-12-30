@@ -1,5 +1,5 @@
 import type { createStore } from "jotai";
-import type { AssistantFeedbackDraft, AssistantLinkTarget, AssistantSetting } from "@/bindings";
+import type { PersonalFeedbackDraft } from "@/bindings";
 import type { FeedbackDraft } from "@/components/feedback/openFeedbackContext";
 import {
     describeSettings,
@@ -8,11 +8,7 @@ import {
     type SettingsBuildFacts,
     type SettingsTranslator,
 } from "@/components/settings/settingsDescription";
-import {
-    assistantDockModeAtom,
-    assistantPanelOpenAtom,
-    assistantAvailableAtom,
-} from "@/state/coachAvailability";
+import { assistantPanelOpenAtom, assistantAvailableAtom } from "@/state/coachAvailability";
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
 
 export type AssistantTargetActions = {
@@ -33,12 +29,12 @@ export type AssistantTargetEntry = {
     readonly label: string;
     readonly open: (
         actions: AssistantTargetActions,
-        draft?: AssistantFeedbackDraft | null,
+        draft?: PersonalFeedbackDraft | null,
     ) => void | Promise<unknown>;
 };
 
 /**
- * Closed registry of every navigation target the Assistant may link to in this build.
+ * Closed registry of every navigation target the Guide and the Coach may link to in this build.
  * Labels always come from the app's translations, never from the model.
  */
 export function buildAssistantTargets(
@@ -71,7 +67,6 @@ export function buildAssistantTargets(
             label: t("PersonalCoach.Intro.Title"),
             open: (actions) => {
                 if (actions.store.get(assistantAvailableAtom)) {
-                    actions.store.set(assistantDockModeAtom, "coach");
                     actions.store.set(assistantPanelOpenAtom, true);
                 }
                 return actions.openCoach();
@@ -139,26 +134,4 @@ export function buildAssistantTargets(
     }
 
     return targets;
-}
-
-/** Link target list sent in an Assistant turn input. */
-export function assistantLinkTargets(
-    targets: ReadonlyMap<string, AssistantTargetEntry>,
-): AssistantLinkTarget[] {
-    return [...targets.values()].map(({ id, label }) => ({ id, label }));
-}
-
-/** Settings catalogue sent in an Assistant turn input, in the active interface language. */
-export function assistantSettingsPayload(
-    t: SettingsTranslator,
-    facts: SettingsBuildFacts,
-): AssistantSetting[] {
-    return describeSettings(t, facts)
-        .filter((setting) => setting.shown)
-        .map((setting) => ({
-            targetId: `setting:${setting.id}`,
-            category: settingCategoryTitle(t, setting.category),
-            title: setting.title,
-            description: setting.description,
-        }));
 }

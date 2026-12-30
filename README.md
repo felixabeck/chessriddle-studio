@@ -28,8 +28,7 @@ ChessRiddle Studio is an open-source, cross-platform chess GUI that aims to be p
 
 ## Features
 
-- **Coach:** ask an AI about the position on the board. It checks its answers with your own engine and can draw on your reference database and your repertoire. Sign in with ChatGPT or Grok, use an API key, or run a local model.
-- **Assistant:** an AI helper that explains Studio, takes you to the right setting and helps you write feedback.
+- **Coach:** ask an AI about the position on the board. It checks its answers with your own engine and can draw on your reference database and your repertoire. It also explains Studio, takes you to the right setting and helps you write feedback. Sign in with ChatGPT or Grok, use an API key, or run a local model.
 - **Analysis:** run several UCI engines side by side, get game reports, and undo or redo every edit on the board.
 - **Notation:** open variations are marked and counted, transpositions into other chapters are marked, and ChessBase diagram markers are shown.
 - **Databases:** store and search your games, with absolute or partial position search, side-by-side database comparison and an opening tree that merges several sources.

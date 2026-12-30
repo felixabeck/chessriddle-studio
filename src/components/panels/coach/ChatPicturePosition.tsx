@@ -15,7 +15,7 @@ import { defaultTree } from "@/utils/treeReducer";
 const EMPTY_BOARD = "8/8/8/8/8/8/8/8";
 
 /**
- * "Read the position" of a picture attached to a Coach or Assistant question: the shared picture
+ * "Read the position" of a picture attached to a Coach question: the shared picture
  * position dialog, starting from an empty board, with the chat picture's own notice and the
  * picture error messages. "Analyze on a new board" opens an analysis tab at the confirmed
  * position (its tree built from that FEN, so the side to move and the move number are its own)

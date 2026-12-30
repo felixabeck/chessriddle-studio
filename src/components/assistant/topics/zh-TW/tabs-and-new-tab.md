@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: 分頁與新分頁頁面
 summary: 開啟、切換、重新排序、重新命名、複製與關閉分頁，並從新分頁頁面開始工作。
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-頂部導覽列包含應用程式選單、釘選至 [[page:library]] ({{label:SideBar.Library}}) 的連結、已開啟的頁面分頁（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、棋盤分頁，以及 {{label:Navigation.Feedback}} 與 {{label:Navigation.Assistant}} 按鈕。
+頂部導覽列包含應用程式選單、釘選至 [[page:library]] ({{label:SideBar.Library}}) 的連結、已開啟的頁面分頁（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、棋盤分頁，以及 {{label:Navigation.Feedback}} 與 {{label:Navigation.AskCoach}} 按鈕。
 
 若要開啟新分頁，請點擊分頁列上的 {{label:Tab.NewTab}}（加號按鈕）、使用 {{label:Menu.File}} -> {{label:Menu.File.NewTab}}，或按下 {{label:Settings.Keybinds.Actions.NEW_TAB}} 快捷鍵。您也可以直接前往 [[page:new-tab]]。
 

@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Вкладки и страница новой вкладки
 summary: Открытие, переключение, изменение порядка, переименование, дублирование и закрытие вкладок, а также начало работы со страницы новой вкладки.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-Верхняя панель навигации содержит меню приложения, закреплённую ссылку на [[page:library]] ({{label:SideBar.Library}}), открытые вкладки страниц ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки досок, а также кнопки {{label:Navigation.Feedback}} и {{label:Navigation.Assistant}}.
+Верхняя панель навигации содержит меню приложения, закреплённую ссылку на [[page:library]] ({{label:SideBar.Library}}), открытые вкладки страниц ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки досок, а также кнопки {{label:Navigation.Feedback}} и {{label:Navigation.AskCoach}}.
 
 Чтобы открыть новую вкладку, нажмите {{label:Tab.NewTab}} (кнопку с плюсом на панели вкладок), выберите {{label:Menu.File}} -> {{label:Menu.File.NewTab}} или нажмите горячую клавишу {{label:Settings.Keybinds.Actions.NEW_TAB}}. Вы также можете перейти на [[page:new-tab]].
 

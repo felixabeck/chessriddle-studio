@@ -30,7 +30,7 @@ vi.mock("@/state/coachAvailability", async (importOriginal) => ({
 }));
 
 const { TrainingPlanSetupCard } = await import("./TrainingPlanSetupCard");
-const { assistantDockModeAtom, assistantPanelOpenAtom } = await import("@/state/coachAvailability");
+const { assistantPanelOpenAtom } = await import("@/state/coachAvailability");
 const { personalDraftAtom, personalRunningTurnAtom, personalStartRequestAtom } =
   await import("@/state/personalCoach");
 
@@ -97,7 +97,6 @@ describe("TrainingPlanSetupCard", () => {
 
     await act(async () => byTestId("training-setup-plan-with-coach")!.click());
 
-    expect(store.get(assistantDockModeAtom)).toBe("coach");
     expect(store.get(assistantPanelOpenAtom)).toBe(true);
     // The start procedure in the dock takes the request: it asks before it replaces a
     // conversation, and it fills only an empty composer when the Coach cannot send yet.

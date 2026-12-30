@@ -219,9 +219,6 @@ async function renderRow({
   showWindowControls = true,
   menuActions,
   onSendFeedback = () => undefined,
-  showAssistant = false,
-  assistantOpened = false,
-  onToggleAssistant,
   showPersonalCoach,
   personalCoachOpened,
   onTogglePersonalCoach,
@@ -230,9 +227,6 @@ async function renderRow({
   showWindowControls?: boolean;
   menuActions?: InAppMenuEntry[];
   onSendFeedback?: () => void;
-  showAssistant?: boolean;
-  assistantOpened?: boolean;
-  onToggleAssistant?: () => void;
   showPersonalCoach?: boolean;
   personalCoachOpened?: boolean;
   onTogglePersonalCoach?: () => void;
@@ -287,9 +281,6 @@ async function renderRow({
         menuActions={actions}
         showWindowControls={showWindowControls}
         onSendFeedback={onSendFeedback}
-        showAssistant={showAssistant}
-        assistantOpened={assistantOpened}
-        onToggleAssistant={onToggleAssistant}
         {...(showPersonalCoach !== undefined ? { showPersonalCoach } : {})}
         {...(personalCoachOpened !== undefined ? { personalCoachOpened } : {})}
         {...(onTogglePersonalCoach !== undefined ? { onTogglePersonalCoach } : {})}
@@ -1087,27 +1078,6 @@ test("opens feedback without navigating", async () => {
   expect(router.state.location.pathname).toBe("/library");
 });
 
-test("shows the Assistant button beside Feedback only when showAssistant is true", async () => {
-  const onToggleAssistant = vi.fn();
-  await renderRow({ showAssistant: false, onToggleAssistant });
-  expect(host!.querySelector('[aria-label="Navigation.Assistant"]')).toBeNull();
-
-  await renderRow({ showAssistant: true, assistantOpened: true, onToggleAssistant });
-  const assistantButton = host!.querySelector<HTMLButtonElement>(
-    '[aria-label="Navigation.Assistant"]',
-  )!;
-  const feedbackButton = host!.querySelector<HTMLButtonElement>(
-    '[aria-label="Navigation.Feedback"]',
-  )!;
-  expect(assistantButton).not.toBeNull();
-  expect(assistantButton.getAttribute("aria-pressed")).toBe("true");
-  expect(following(assistantButton, feedbackButton)).toBe(true);
-  await act(async () => {
-    assistantButton.click();
-  });
-  expect(onToggleAssistant).toHaveBeenCalledOnce();
-});
-
 const TAB_A = "8b0c8f0e-5f3a-4f0e-9d3e-aaaaaaaaaaaa";
 const TAB_B = "8b0c8f0e-5f3a-4f0e-9d3e-bbbbbbbbbbbb";
 
@@ -1410,7 +1380,7 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
   const actions = buildInAppMenuItems({
     t: (key) => key,
     isMacOS: false,
-    showAssistant: true,
+    showCoach: true,
     showBoardLayouts: true,
     showBoardTabsItem: true,
     showPhotoGame: true,
@@ -1425,7 +1395,7 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
       about: () => undefined,
       sendFeedback: () => undefined,
       openGuide: () => undefined,
-      openAssistant: () => undefined,
+      askCoach: () => undefined,
       createNewTab: () => undefined,
       newAnalysis: () => undefined,
       openPhotoGame: () => undefined,
@@ -1495,7 +1465,7 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
     view: "lucide-app-window",
     help: "lucide-circle-question-mark",
     guide: "lucide-info",
-    assistant: "lucide-messages-square",
+    ask_coach: "lucide-messages-square",
     send_feedback: "lucide-message-square-plus",
     about: "lucide-castle",
     exit: "lucide-log-out",
@@ -1546,14 +1516,10 @@ test("pinned Coach link shows quiet activity mark only while background reviewer
 
 test("Ask the Coach button reflects showPersonalCoach and personalCoachOpened state (C6, C10)", async () => {
   const onTogglePersonalCoach = vi.fn();
-  const onToggleAssistant = vi.fn();
 
   // Closed state: visible with aria-pressed="false" and no data-active.
   await renderRow({
     path: "/coach",
-    showAssistant: true,
-    assistantOpened: false,
-    onToggleAssistant,
     showPersonalCoach: true,
     personalCoachOpened: false,
     onTogglePersonalCoach,
@@ -1574,9 +1540,6 @@ test("Ask the Coach button reflects showPersonalCoach and personalCoachOpened st
   // Opened state: aria-pressed="true" and data-active="true".
   await renderRow({
     path: "/coach",
-    showAssistant: true,
-    assistantOpened: false,
-    onToggleAssistant,
     showPersonalCoach: true,
     personalCoachOpened: true,
     onTogglePersonalCoach,
@@ -1592,9 +1555,6 @@ test("Ask the Coach button reflects showPersonalCoach and personalCoachOpened st
   // Absent when showPersonalCoach is false.
   await renderRow({
     path: "/coach",
-    showAssistant: true,
-    assistantOpened: false,
-    onToggleAssistant,
     showPersonalCoach: false,
     personalCoachOpened: true,
     onTogglePersonalCoach,
@@ -1604,22 +1564,13 @@ test("Ask the Coach button reflects showPersonalCoach and personalCoachOpened st
 });
 
 test("header renders identically with showPersonalCoach false vs personal-coach props omitted (C10)", async () => {
-  const onToggleAssistant = vi.fn();
   const normalizeMantineIds = (html: string) => html.replace(/mantine-[a-z0-9]+/g, "mantine-id");
 
-  await renderRow({
-    path: "/coach",
-    showAssistant: true,
-    assistantOpened: false,
-    onToggleAssistant,
-  });
+  await renderRow({ path: "/coach" });
   const htmlWithoutProps = normalizeMantineIds(host!.innerHTML);
 
   await renderRow({
     path: "/coach",
-    showAssistant: true,
-    assistantOpened: false,
-    onToggleAssistant,
     showPersonalCoach: false,
     personalCoachOpened: false,
     onTogglePersonalCoach: vi.fn(),

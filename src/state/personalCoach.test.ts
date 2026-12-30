@@ -58,6 +58,7 @@ const {
     personalRunningTurnAtom,
     personalSetupCheckAtom,
     personalWaitingQuestionAtom,
+    MAX_PERSONAL_SEGMENTS,
 } = await import("./personalCoach");
 const {
     activePersonalTurnCount,
@@ -413,8 +414,10 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
         expect(bounded.messages.at(-1)?.id).toBe("a-9");
     });
 
+    const OVER_THE_BOUND = MAX_PERSONAL_SEGMENTS + 1;
+
     test("an answer over the segment bound keeps its words, and a game link adds none", () => {
-        const segments: PersonalSegment[] = Array.from({ length: 501 }, (_, index) =>
+        const segments: PersonalSegment[] = Array.from({ length: OVER_THE_BOUND + 1 }, (_, index) =>
             index % 3 === 0
                 ? { type: "text", text: "a " }
                 : index % 3 === 1
@@ -438,19 +441,23 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
         expect(shown).toHaveLength(1);
         expect(shown?.[0]).toEqual({
             type: "text",
-            // 167 texts and lines alternate with as many links, which add nothing.
-            text: "a Nf3 Nc6".repeat(167),
+            // The texts and lines alternate with as many links, which add nothing.
+            text: "a Nf3 Nc6".repeat((OVER_THE_BOUND + 1) / 3),
         });
     });
 
+    const studio: PersonalSegment = {
+        type: "studio",
+        link: { target: "page:library", label: "Library" },
+    };
     const repertoire: PersonalSegment = {
         type: "repertoire",
         link: { fileKey: "f", fileName: "Dutch", chapter: null },
     };
 
     test("an answer with every mark the native side allows keeps its parts", () => {
-        // 80 lines, 80 moves of the game, 60 game, 12 puzzle and 12 repertoire links, with prose
-        // before, between and after.
+        // 80 lines, 80 moves of the game, 60 game, 12 puzzle and 12 repertoire links, 12
+        // links to Studio and the feedback form, with prose before, between and after.
         const marks: PersonalSegment[] = [
             ...Array<PersonalSegment>(80).fill({
                 type: "line",
@@ -471,6 +478,7 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
                 puzzle: { session: "s", attempt: 1, puzzleId: 1 },
             }),
             ...Array<PersonalSegment>(12).fill(repertoire),
+            ...Array<PersonalSegment>(13).fill(studio),
         ];
         const prose: PersonalSegment = { type: "text", text: " " };
         const segments = [prose, ...marks.flatMap((mark) => [mark, prose])];
@@ -481,8 +489,22 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
         expect(kept).toMatchObject({ segments });
     });
 
+    test("an answer over the segment bound keeps the names of the places of Studio it links", () => {
+        const segments: PersonalSegment[] = Array.from({ length: OVER_THE_BOUND }, (_, index) =>
+            index % 2 === 0 ? { type: "text", text: "in " } : studio,
+        );
+        const [fitted] = boundPersonalConversation({
+            id: "c",
+            messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
+        }).messages;
+        const shown = fitted.role === "assistant" ? fitted.segments : undefined;
+        expect(shown).toEqual([
+            { type: "text", text: `${"in Library".repeat((OVER_THE_BOUND - 1) / 2)}in ` },
+        ]);
+    });
+
     test("an answer over the segment bound loses its repertoire links and adds no words for them", () => {
-        const segments: PersonalSegment[] = Array.from({ length: 501 }, (_, index) =>
+        const segments: PersonalSegment[] = Array.from({ length: OVER_THE_BOUND }, (_, index) =>
             index % 2 === 0 ? { type: "text", text: "a" } : repertoire,
         );
         const [fitted] = boundPersonalConversation({
@@ -490,11 +512,11 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
             messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
         }).messages;
         const shown = fitted.role === "assistant" ? fitted.segments : undefined;
-        expect(shown).toEqual([{ type: "text", text: "a".repeat(251) }]);
+        expect(shown).toEqual([{ type: "text", text: "a".repeat((OVER_THE_BOUND + 1) / 2) }]);
     });
 
     test("an answer over the segment bound keeps a move of the game as its number and move", () => {
-        const segments: PersonalSegment[] = Array.from({ length: 501 }, (_, index) =>
+        const segments: PersonalSegment[] = Array.from({ length: OVER_THE_BOUND }, (_, index) =>
             index % 2 === 0
                 ? { type: "text", text: " " }
                 : {
@@ -510,11 +532,13 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
             messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
         }).messages;
         const shown = fitted.role === "assistant" ? fitted.segments : undefined;
-        expect(shown).toEqual([{ type: "text", text: `${" 19...hxg5".repeat(250)} ` }]);
+        expect(shown).toEqual([
+            { type: "text", text: `${" 19...hxg5".repeat((OVER_THE_BOUND - 1) / 2)} ` },
+        ]);
     });
 
     test("an answer over the segment bound keeps where a line of another moment starts", () => {
-        const segments: PersonalSegment[] = Array.from({ length: 501 }, (_, index) =>
+        const segments: PersonalSegment[] = Array.from({ length: OVER_THE_BOUND }, (_, index) =>
             index % 2 === 0
                 ? { type: "text", text: " " }
                 : {
@@ -529,7 +553,9 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
             messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
         }).messages;
         const shown = fitted.role === "assistant" ? fitted.segments : undefined;
-        expect(shown).toEqual([{ type: "text", text: `${" 25...Kb2 Kg2".repeat(250)} ` }]);
+        expect(shown).toEqual([
+            { type: "text", text: `${" 25...Kb2 Kg2".repeat((OVER_THE_BOUND - 1) / 2)} ` },
+        ]);
     });
 });
 
@@ -1044,7 +1070,6 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
                 throw new Error("boom in prepare");
             },
             invokeCommand: async () => ({ type: "done", text: "ok" }),
-            endOnTerminalEvent: false,
             isTerminalUpdate: (
                 _u,
             ): _u is { type: "done" | "failed" | "cancelled"; text: string; error?: string } =>

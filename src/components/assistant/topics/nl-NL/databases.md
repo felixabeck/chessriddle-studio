@@ -2,14 +2,14 @@
 id: databases
 title: Databases, verkenner, zoeken op stelling, spelers en toernooien
 summary: Voeg partijdatabases toe of download ze, kies een referentiedatabase, zoek stellingen in de verkenner en blader door partijen, spelers en toernooien.
-source: 2511a82314523dab
+source: 31d0d10eaca9bcbc
 ---
 
 Databases staan in [[page:library]] ({{label:SideBar.Library}}) naast je PGN-bestanden en worden bewaard in [[setting:databases-directory]].
 
 Open [[page:library]] en klik op {{label:Library.AddDatabase}} om een database toe te voegen:
 - {{label:Databases.Add.Web}}: download zorgvuldig gekozen partijdatabases uit de catalogus.
-- {{label:Common.Local}}: kies een lokaal PGN-bestand (ook `.pgn.zst` of `.pgn.bz2`), een ChessBase-database of -archief (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) of een SCID-database (`.si4`, `.si5`), voer een {{label:Common.Name}} en eventueel een {{label:Common.Description}} in en klik op {{label:Databases.Add.Convert}}.
+- {{label:Common.Local}}: kies een lokaal PGN-bestand (ook `.pgn.zst` of `.pgn.bz2`), een ChessBase-database of -archief (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) of een SCID-database (`.si4`, `.si5`), voer een {{label:Common.Name}} en eventueel een {{label:Common.Description}} in en klik op {{label:Databases.Add.Convert}}. Een ChessBase-bestand kun je ook op het venster slepen, de andere niet: een PGN-bestand opent daar in bordtabbladen, en een SCID-database kun je niet slepen.
 
 Selecteer een database in [[page:library]] om haar te beheren:
 - Vink {{label:Databases.Settings.ReferenceDatabase}} aan om haar de standaardreferentiedatabase te maken voor de verkenner, het opbouwen van repertoires, nieuwtjes in het partijrapport en de Coach.

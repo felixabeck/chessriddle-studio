@@ -1372,15 +1372,14 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
     // The same conversation in the dock on the Coach page lists the same change.
     await page.getByRole("navigation").getByRole("link", { name: "Coach", exact: true }).click();
     await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
-    const dock = page.getByTestId("assistant-panel");
-    await expect(dock).toHaveAttribute("data-mode", "coach");
+    const dock = page.getByTestId("coach-dock");
     await expect(dock.getByTestId("coach-change-line-change-1")).toBeVisible();
 });
 
 /** The notice and the chosen connection and model of a Coach that was set up before. */
 async function acceptCoachBefore(page: Page) {
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v29", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v30", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),

@@ -28,8 +28,6 @@ import { coachModelCatalog, type ModelCatalog, type ModelNote } from "./modelCat
 
 /** The effort selector's entry for "send no effort level". */
 const PROVIDER_DEFAULT = "provider-default";
-/** Its entry for "none chosen" where the Coach and the Assistant then use different levels. */
-const PANEL_DEFAULTS = "panel-defaults";
 
 export type AiModelSelectionState = {
   connectionsState: CoachConnectionsState;
@@ -59,8 +57,6 @@ export type AiModelSelectionState = {
   /** The recommended models among them, best first; empty while the list is not loaded. */
   recommended: ModelCatalog["recommended"];
   chosen: EffectiveCoachSelection;
-  /** The effort in effect in a panel that prefers this level when the user chose none. */
-  effortPreferring: (level: string) => string | null;
   selection: CoachSelection;
   setSelection: (next: CoachSelection) => void;
 };
@@ -113,13 +109,12 @@ function useResolvedAiSelection(
     storedProblem,
     catalog,
     chosen: choosePreferring(defaultEffort),
-    effortPreferring: (level: string) => choosePreferring(level).effort,
   };
 }
 
 /**
- * Shared connection, model and effort selection for the Coach and the Assistant.
- * Both panels read and write the same persisted `coachSelectionAtom`. `defaultEffort` is the level
+ * Shared connection, model and effort selection of the Coach, Settings and the picture readings.
+ * All read and write the same persisted `coachSelectionAtom`. `defaultEffort` is the level
  * the panel uses when the user chose none (the personal Coach prefers `high`), unless the connection
  * has its own (`startingEffort`: ChatGPT and Gemini start at medium everywhere); the effort shown and the
  * effort sent both come from `chosen`.
@@ -130,8 +125,12 @@ export function useAiModelSelection({
   const [connectionsState, reloadConnections] = useAtom(coachConnectionsAtom);
   const [modelsState, loadModels] = useAtom(coachModelsAtom);
   const [selection, setSelection] = useAtom(coachSelectionAtom);
-  const { connections, connection, storedProblem, catalog, chosen, effortPreferring } =
-    useResolvedAiSelection(connectionsState, modelsState, selection, defaultEffort);
+  const { connections, connection, storedProblem, catalog, chosen } = useResolvedAiSelection(
+    connectionsState,
+    modelsState,
+    selection,
+    defaultEffort,
+  );
   const models = catalog?.models ?? null;
   const modelsError =
     connection !== null && modelsState.status === "failed" && modelsState.connection === connection
@@ -201,7 +200,6 @@ export function useAiModelSelection({
     models,
     recommended: catalog?.recommended ?? [],
     chosen,
-    effortPreferring,
     selection,
     setSelection,
   };
@@ -259,7 +257,7 @@ export function AiModelSwitch({
 }
 
 /**
- * Handles the connection-availability gates shared by the Coach and the Assistant:
+ * Handles the connection-availability gates of the Coach:
  * loading, failed list, keyring unavailable, an ended or damaged connection, and none at all.
  */
 export function AiConnectionGate({
@@ -481,23 +479,16 @@ function useModelOptions({
 
 /**
  * Connection, model and effort selectors. Settings → AI shows them as the place where the choice
- * is made; the Coach and the Assistant show them in the popover of their model button. Both write
- * the one persisted `coachSelectionAtom`.
+ * is made; the Coach shows them in the popover of its model button. Both write the one persisted
+ * `coachSelectionAtom`.
  */
 export function AiModelFields({
   state,
   errors,
   inPopover = false,
-  coachDefaultEffort,
 }: {
   state: AiModelSelectionState;
   errors: Record<CoachError, string>;
-  /**
-   * Settings only, which speaks for both panels: the level the Coach prefers when none is chosen.
-   * While the Coach then uses another one than `state`, the effort names both, so that every level
-   * can still be chosen.
-   */
-  coachDefaultEffort?: string;
   /** Keeps the option lists inside the popover, so choosing an option does not close it. */
   inPopover?: boolean;
 }) {
@@ -519,15 +510,7 @@ export function AiModelFields({
   const keepModelListOpen = useRef(false);
 
   const reportsEffort = (chosen.model?.effortLevels.length ?? 0) > 0;
-  const coachEffort =
-    coachDefaultEffort === undefined ? chosen.effort : state.effortPreferring(coachDefaultEffort);
-  // They differ only while no effort is stored: a stored one is in effect in both.
-  const panelDefaults =
-    coachEffort !== null && chosen.effort !== null && coachEffort !== chosen.effort
-      ? `${t("PersonalCoach.Title")}: ${effortLabel(coachEffort)} · ${t("Assistant.Title")}: ${effortLabel(chosen.effort)}`
-      : null;
   const effortOptions = [
-    ...(panelDefaults ? [{ value: PANEL_DEFAULTS, label: panelDefaults }] : []),
     ...(reportsEffort ? [] : [{ value: PROVIDER_DEFAULT, label: t("Coach.Effort.Default") }]),
     ...(chosen.model ? coachEffortLevels(chosen.model) : COACH_EFFORT_LEVELS).map((level) => ({
       value: level,
@@ -605,11 +588,7 @@ export function AiModelFields({
         label={t("Coach.Effort")}
         comboboxProps={comboboxProps}
         data={effortOptions}
-        value={
-          panelDefaults
-            ? PANEL_DEFAULTS
-            : (chosen.effort ?? (reportsEffort ? null : PROVIDER_DEFAULT))
-        }
+        value={chosen.effort ?? (reportsEffort ? null : PROVIDER_DEFAULT)}
         allowDeselect={false}
         disabled={!chosen.model}
         onChange={(level) =>
@@ -618,7 +597,7 @@ export function AiModelFields({
           setSelection({
             connection,
             model: chosen.model?.id ?? null,
-            effort: level === PROVIDER_DEFAULT || level === PANEL_DEFAULTS ? null : level,
+            effort: level === PROVIDER_DEFAULT ? null : level,
           })
         }
       />
@@ -630,7 +609,7 @@ export type AiModelMenu = { opened: boolean; onChange: (opened: boolean) => void
 
 /**
  * The shared model selector button and its popover (connection, model, effort, and ChatGPT plan
- * notice). Used by the Coach, the Assistant, and the scoresheet photo import pane.
+ * notice). Used by the Coach and the scoresheet photo import pane.
  */
 export function AiModelButton({
   state,

@@ -48,10 +48,9 @@ import {
   coachEnabledAtom,
   refreshAssistantAvailabilityAtom,
 } from "@/state/coachAvailability";
-import { useShellDockMode } from "@/state/dockMode";
+import { useShellCoachDock } from "@/state/dockMode";
 import { useMoveToSecondWindow } from "@/secondWindow/useMoveToSecondWindow";
-import { AssistantPanelHost } from "@/components/assistant/AssistantPanelHost";
-import { AssistantTurnListener } from "@/components/assistant/AssistantTurnListener";
+import { CoachDock } from "@/components/assistant/CoachDock";
 import { PersonalCoachTurnListener } from "@/components/assistant/PersonalCoachTurnListener";
 import { SavedConversationsHost } from "@/components/assistant/SavedConversationsHost";
 import {
@@ -167,14 +166,11 @@ function RootShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const {
     onAnalysisTab: showBoardLayouts,
-    dockMode,
-    setDockMode,
-    dockFrame,
-    openAssistant,
-    toggleAssistant,
+    dockVisible,
+    showPersonalCoach,
     togglePersonalCoach,
-    closeAssistant,
-  } = useShellDockMode(pathname);
+    closeDock,
+  } = useShellCoachDock(pathname);
   const showBoardTabsItem = useAtomValue(currentBoardTabsHiddenAtom);
 
   useEffect(() => {
@@ -387,7 +383,7 @@ function RootShell() {
         about: () => setAboutOpened(true),
         sendFeedback: () => openFeedback(),
         openGuide,
-        openAssistant,
+        askCoach: showPersonalCoach,
         createNewTab: newTab,
         newAnalysis,
         openPhotoGame,
@@ -416,7 +412,7 @@ function RootShell() {
       newAnalysis,
       newTab,
       openAccounts,
-      openAssistant,
+      showPersonalCoach,
       openCoach,
       openEngines,
       openFeedback,
@@ -473,7 +469,7 @@ function RootShell() {
         ? buildAppMenuTree({
             t,
             isMacOS,
-            showAssistant: assistantAvailable,
+            showCoach: assistantAvailable,
             showPhotoGame: coachEnabled,
             showBoardLayouts,
             showBoardTabsItem,
@@ -509,7 +505,7 @@ function RootShell() {
       buildInAppMenuItems({
         t,
         isMacOS,
-        showAssistant: assistantAvailable,
+        showCoach: assistantAvailable,
         showPhotoGame: coachEnabled,
         showBoardLayouts,
         showBoardTabsItem,
@@ -605,7 +601,6 @@ function RootShell() {
           },
         }}
       >
-        {coachEnabled && <AssistantTurnListener />}
         {coachEnabled && <PersonalCoachTurnListener />}
         {coachEnabled && <SavedConversationsHost />}
         <BackgroundReviewHost jotaiStore={jotaiStore} />
@@ -654,11 +649,8 @@ function RootShell() {
             menuActions={inAppMenuActions}
             showWindowControls={showWindowControls}
             onSendFeedback={menuCallbacks.sendFeedback}
-            showAssistant={assistantAvailable}
-            assistantOpened={dockFrame.assistantButtonOpened}
-            onToggleAssistant={toggleAssistant}
-            showPersonalCoach={dockFrame.showPersonalCoachButton}
-            personalCoachOpened={dockFrame.personalCoachButtonOpened}
+            showPersonalCoach={assistantAvailable}
+            personalCoachOpened={dockVisible}
             onTogglePersonalCoach={togglePersonalCoach}
           />
         </AppShell.Header>
@@ -668,16 +660,10 @@ function RootShell() {
             <div style={{ flex: "1 1 0", minWidth: 0, height: "100%", overflow: "auto" }}>
               <Outlet />
             </div>
-            <AssistantPanelHost
-              opened={dockFrame.dockVisible}
-              mode={dockMode}
-              onModeChange={setDockMode}
-              showModeSwitch={dockFrame.showModeSwitch}
-              onClose={closeAssistant}
+            <CoachDock
+              opened={dockVisible}
+              onClose={closeDock}
               onMoveCoach={() => moveToSecondWindow("coach")}
-              createNewTab={newTab}
-              openAccounts={openAccounts}
-              openEngines={openEngines}
               openSettings={openSettings}
             />
           </div>

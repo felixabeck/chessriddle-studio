@@ -2,7 +2,7 @@
 id: feedback
 title: フィードバック、ログ、保存データの消去、アップデート
 summary: フィードバックの送信、アプリのログの表示、再読み込み、保存データの消去、バージョンの確認、アップデートのインストールを行います。
-source: 8b0ca5aebb70e04f
+source: 6407c5ac04a8511e
 ---
 
 [[feedback]]（{{label:Menu.Help.SendFeedback}}）を使うと、不具合の報告、機能の提案、良かった点、その他の意見を開発者に直接送れます。
@@ -11,7 +11,7 @@ source: 8b0ca5aebb70e04f
 
 フォームでは、種類（{{label:Feedback.Type.Bug}}、{{label:Feedback.Type.Suggestion}}、{{label:Feedback.Type.Praise}}、{{label:Feedback.Type.Other}}）を選び、メッセージ（10～5,000 文字）を書きます。必要に応じて、返信用のメールアドレスを入力し、スクリーンショット（{{label:Feedback.TakeScreenshot}}）や画像（{{label:Feedback.ChooseImage}}）を添付できます。アプリのバージョンとオペレーティングシステムもメッセージと一緒に送られます。
 
-アシスタントがフィードバックの下書きを用意したときは、[[feedback]] をクリックすると、その下書きが入力された状態でフォームが開きます。文章を確認して「{{label:Feedback.Submit}}」をクリックするまで、何も送信されません。
+コーチがフィードバックの下書きを用意したときは、[[feedback]] をクリックすると、その下書きが入力された状態でフォームが開きます。文章を確認して「{{label:Feedback.Submit}}」をクリックするまで、何も送信されません。
 
 トラブルシューティングの機能は [[settings-category:advanced]]（{{label:Settings.Advanced}}）にあります。
 - **ログ**: [[setting:open-logs]]（{{label:Menu.Help.OpenLogs}}）で、アプリのログファイルがあるフォルダーを開きます。

@@ -168,7 +168,7 @@ const IN_APP_MENU_ICONS: Record<string, typeof SettingsIcon> = {
   view: AppWindow,
   help: CircleQuestionMark,
   guide: GuideIcon,
-  assistant: AiChatIcon,
+  ask_coach: AiChatIcon,
   send_feedback: FeedbackIcon,
   about: Castle,
   exit: LogOut,
@@ -342,9 +342,6 @@ export default function NavigationRow({
   menuActions,
   showWindowControls = true,
   onSendFeedback,
-  showAssistant = false,
-  assistantOpened = false,
-  onToggleAssistant,
   showPersonalCoach = false,
   personalCoachOpened = false,
   onTogglePersonalCoach,
@@ -352,9 +349,6 @@ export default function NavigationRow({
   menuActions: InAppMenuEntry[];
   showWindowControls?: boolean;
   onSendFeedback: () => void;
-  showAssistant?: boolean;
-  assistantOpened?: boolean;
-  onToggleAssistant?: () => void;
   showPersonalCoach?: boolean;
   personalCoachOpened?: boolean;
   onTogglePersonalCoach?: () => void;
@@ -802,26 +796,6 @@ export default function NavigationRow({
             >
               <AiChatIcon size="0.875rem" aria-hidden />
               <span className={classes.compactLabel}>{t("Navigation.AskCoach")}</span>
-            </button>
-          </Tooltip>
-        )}
-        {showAssistant && onToggleAssistant && (
-          <Tooltip
-            label={t("Navigation.Assistant")}
-            disabled={!compact}
-            position="bottom"
-            openDelay={400}
-          >
-            <button
-              type="button"
-              className={classes.barAction}
-              aria-label={t("Navigation.Assistant")}
-              aria-pressed={assistantOpened}
-              data-active={assistantOpened || undefined}
-              onClick={onToggleAssistant}
-            >
-              <AiChatIcon size="0.875rem" aria-hidden />
-              <span className={classes.compactLabel}>{t("Navigation.Assistant")}</span>
             </button>
           </Tooltip>
         )}

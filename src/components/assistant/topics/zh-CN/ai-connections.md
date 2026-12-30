@@ -1,11 +1,11 @@
 ---
 id: ai-connections
 title: Coach 与 AI 连接
-summary: 连接 AI 提供商或本地模型，以启用分析棋盘上的 Coach 和 Assistant。
-source: ededaacdf27eaa41
+summary: 连接 AI 提供商或本地模型，以启用 Coach。
+source: f2694b01cd8bca28
 ---
 
-AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的连接。
+AI 连接为 Coach 提供支持，在每个页面和棋盘上都可使用。您可以向它询问自己的棋艺，也可以询问 Studio 的用法。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的连接。
 
 连接也可以在 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) 中从图片读出课程的局面：只发送图片，并且每个连接会先显示一次提示。
 
@@ -14,9 +14,9 @@ AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[
 - {{label:Settings.Coach.SignIn.Grok}}：使用设备码登录 Grok（非官方方式）。
 - {{label:Settings.Coach.Connections.Add}}：输入兼容 OpenAI 的基础地址和可选 API 密钥。内置 OpenAI、Google Gemini、DeepSeek、Qwen、OpenRouter、Ollama 和 LM Studio 的预设。教练每次提问都会发送超过 20,000 个 token，这还不包括你自己的文字。因此 Ollama 或 LM Studio 中的本地模型需要至少 64,000 个 token 的上下文长度，请在该程序中设置。如果更小，提问会失败，或者模型看不到其中一部分。
 
-密钥和登录凭据保存在您电脑的系统钥匙串中。保存至少一个连接后，Assistant 就会出现在 {{label:Menu.Help}} 菜单 ({{label:Menu.Help.Assistant}}) 和顶部导航栏 ({{label:Navigation.Assistant}}) 中。
+密钥和登录凭据保存在您电脑的系统钥匙串中。保存至少一个连接后，Coach 就会出现在 {{label:Menu.Help}} 菜单 ({{label:Navigation.AskCoach}}) 和顶部导航栏 ({{label:Navigation.AskCoach}}) 中。
 
-在 [[setting:coach-model]] ({{label:Settings.Coach.Model}}) 中选择连接、模型和推理强度。Coach 和 Assistant 都使用这同一项选择进行回答。任一面板中 {{label:Coach.Send}} 旁的模型按钮都会显示当前回答的模型并修改这同一选择；{{label:Coach.NewConversation}} 就在其旁边。
+在 [[setting:coach-model]] ({{label:Settings.Coach.Model}}) 中选择连接、模型和推理强度。Coach 使用这项选择进行回答。{{label:Coach.Send}} 旁的模型按钮都会显示当前回答的模型并修改这同一选择；{{label:Coach.NewConversation}} 就在其旁边。
 
 使用连接上的 {{label:Settings.Coach.Connection.Check}} 验证连接并列出可用模型，或使用 {{label:Settings.Coach.Connection.Remove}} 将其移除。
 
@@ -30,8 +30,8 @@ AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[
 - 您的个人 Coach 了解您的训练计划和资料、笔记本、训练日志与回顾以及已复盘对局，并与您交流训练、对局和进展。关于您的等级分，它采用所读取的已复盘对局中每个网站和每种时限下最新的带等级分对局，并附上该对局的日期，因此旧的等级分会显示为旧的。对于每份训练资料，它知道标题、类型、领域、笔记、来源、系列、状态以及您记录的时间，但从不知道其存放位置，也无法打开资料本身。为资料附加文件后，Coach 可以在其中搜索，并读取问题所需的部分。
 - 每个 AI 连接需接受一次教练说明：你用该连接发送的第一个问题会打开说明，点击{{label:PersonalCoach.Notice.Accept}}即发送该问题（在此之前不会发送任何内容）。你也可以预先通过 [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) 的介绍卡片上的 {{label:PersonalCoach.ShowNotice}} 打开说明，或在导入对话框或已开始的操作针对尚未接受该说明的连接提供它时打开。要为某个连接停用教练，请在 [[settings-category:coach]] ({{label:Settings.AI}}) 下移除该连接。当新的说明文本改变了发送内容时，教练会在你的下一个问题之前再次询问；介绍卡片和教练面板会说明这一点。
 - 在用连接提出第一个问题前，Studio 会显示说明，列出会发送给该连接提供方的内容。同样的列表在本页末尾。
-- 点击顶部栏中的 {{label:Navigation.AskCoach}} 可在任何非分析页面旁以 {{label:PersonalCoach.Title}} 模式打开侧栏（顶部的开关可在 {{label:PersonalCoach.Title}} 与 {{label:Assistant.Title}} 之间切换），或打开 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盘上，{{label:Navigation.AskCoach}} 会打开棋盘的 {{label:Board.Tabs.Coach}} 面板。在那里是同一位教练、同一段对话：它还能看到这盘棋，用引擎核对变化，你也可以把它给出的变化插入对局。在棋盘上它需要一个引擎。教练提到这盘棋中的某一步时，点击它即可让棋盘跳到这一步。问题和回答都可以选中并复制。对话属于窗口而不属于对局。Studio 会把它保存在这台电脑上，所以重启后它仍会打开。{{label:Coach.NewConversation}} 旁边的 {{label:Coach.Conversations}} 按日期列出以前的对话，可以打开、重命名或删除，列表较长时还可以搜索；打开的以前对话会读取当前打开的对局。
-- 当你第一次以 {{label:PersonalCoach.Title}} 模式打开侧边栏、而 Coach 还没有关于你的笔记时，一张卡片会提议让 Coach 了解你：{{label:PersonalCoach.Setup.Start}} 会开始几个简短的问题，关于你的目标、你的时间以及你的训练方式，每个问题都可以跳过，之后 Coach 可以为你建议一份训练计划。{{label:PersonalCoach.Setup.NotNow}} 会收起这张卡片，{{label:PersonalCoach.Setup.Button}} 可以稍后开始这些问题。
+- 点击顶部栏中的 {{label:Navigation.AskCoach}} 可在任何非分析页面旁打开带有 Coach 的侧栏，或打开 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盘上，{{label:Navigation.AskCoach}} 会打开棋盘的 {{label:Board.Tabs.Coach}} 面板。在那里是同一位教练、同一段对话：它还能看到这盘棋，用引擎核对变化，你也可以把它给出的变化插入对局。要核对变化，它需要一个引擎。教练提到这盘棋中的某一步时，点击它即可让棋盘跳到这一步。问题和回答都可以选中并复制。对话属于窗口而不属于对局。Studio 会把它保存在这台电脑上，所以重启后它仍会打开。{{label:Coach.NewConversation}} 旁边的 {{label:Coach.Conversations}} 按日期列出以前的对话，可以打开、重命名或删除，列表较长时还可以搜索；打开的以前对话会读取当前打开的对局。
+- 当你第一次打开侧边栏、而 Coach 还没有关于你的笔记时，一张卡片会提议让 Coach 了解你：{{label:PersonalCoach.Setup.Start}} 会开始几个简短的问题，关于你的目标、你的时间以及你的训练方式，每个问题都可以跳过，之后 Coach 可以为你建议一份训练计划。{{label:PersonalCoach.Setup.NotNow}} 会收起这张卡片，{{label:PersonalCoach.Setup.Button}} 可以稍后开始这些问题。
 - 在 [[page:coach]] → {{label:Coach.Section.MyGames}} 中，{{label:Coach.Insights.AskCoach}} 会询问教练该区块所显示的对局（按其时间范围和筛选条件）中有什么反复出现；教练随后会读取每盘一行，最多 100 盘。在 [[page:coach-training]] 中最新的每周回顾和最新的月度回顾上，{{label:Coach.Training.Review.Discuss}} 可以和教练讨论这份回顾。两者都会在存在 AI 连接时出现。
 - 您可以向教练询问自己下过的对局，例如最近的对局、与某人的对局、某个开局或某段时间的对局：它会在您的已复盘对局中查找，并读取问题需要的对局，包括您的注释、复盘和对局笔记。工作时，它会显示何时在浏览您的对局以及正在读取哪盘对局。只有已复盘对局才能被找到：足够长、不过长并且在复盘时间范围内的对局。教练在回答中提到您的某盘对局时，旁边的按钮会打开这盘对局及其复盘。
 - 如果您的某盘对局还没有复盘，教练可以告诉您原因，您也可以请教练安排复盘：一次最多 20 盘，也包括 12 个月以前的对局，关闭自动复盘时同样可以。您的引擎会在这台电脑的后台复盘它们，并排在所有其他对局之前。稍后再问教练，就可以一起看结果。只有您自己下过的对局才能这样复盘。
@@ -65,6 +65,7 @@ AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}
 - {{label:PersonalCoach.Notice.LookUp.Settings}}
+- {{label:PersonalCoach.Notice.LookUp.StudioHelp}}
 - {{label:PersonalCoach.Notice.LookUp.OwnGames}}
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}

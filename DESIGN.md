@@ -225,7 +225,7 @@ and meaning. Entries marked closest by meaning have no exact reference slot.
 | Next and previous database record, return to practice position | `ArrowRight`, `ArrowLeft` | `web/src/components/puzzle/ReviewActionDock.tsx:22`, `web/src/components/entityEditor/EntityEditorHeader.tsx:113` |
 | Rename and edit metadata | `Pencil` | `web/src/components/profile/ProfileHeader.tsx:71` |
 | Repertoire file and review | `BookBookmark` | Closest by meaning (ChessRiddle's `BookOpen` is homework) |
-| Coach panel and Assistant (both AI chats) | `MessagesSquare` | Closest by meaning |
+| Coach (the AI chat) | `MessagesSquare` | Closest by meaning |
 | Start a new Coach conversation | `MessageSquarePlus` | Closest by meaning |
 | Insert a Coach line as a variation | `ListPlus` | Closest by meaning |
 | Upload engine portrait | `ImagePlus` | `web/src/components/feedback/FeedbackModal.tsx:396` |
@@ -236,7 +236,7 @@ and meaning. Entries marked closest by meaning have no exact reference slot.
 | More actions | `Ellipsis` | `web/src/components/profile/ProfileActionsMenu.tsx:71` |
 | Engine drag and resize handles | `GripVertical` | `web/src/components/entityEditor/SortableReorderList.tsx:20` |
 | Application menu button (beside the ChessRiddle logo) and the all-tabs list | `ChevronDown` | Closest by meaning |
-| Application menu items (new tab, open file, save, save to database, accounts, engines, settings, View, Help, fullscreen, guide, assistant, send feedback, about, exit) | `Plus`, `FolderOpen`, `Save`, `Database`, `User`, `Brain`, `Settings`, `AppWindow`, `CircleQuestionMark`, `Maximize`, `Info`, `MessagesSquare`, `MessageSquarePlus`, `Castle`, `LogOut` | Reuses each action's slot icon in this table; the View and Help submenus `AppWindow` and `CircleQuestionMark` closest by meaning, with `ChevronRight` at the right; About `Castle` and Fullscreen `Maximize` closest by meaning, Exit `LogOut` is `shared/icon-catalog.json:711` (`signOut`) |
+| Application menu items (new tab, open file, save, save to database, accounts, engines, settings, View, Help, fullscreen, guide, ask the Coach, send feedback, about, exit) | `Plus`, `FolderOpen`, `Save`, `Database`, `User`, `Brain`, `Settings`, `AppWindow`, `CircleQuestionMark`, `Maximize`, `Info`, `MessagesSquare`, `MessageSquarePlus`, `Castle`, `LogOut` | Reuses each action's slot icon in this table; the View and Help submenus `AppWindow` and `CircleQuestionMark` closest by meaning, with `ChevronRight` at the right; About `Castle` and Fullscreen `Maximize` closest by meaning, Exit `LogOut` is `shared/icon-catalog.json:711` (`signOut`) |
 | Guide page tab and Guide menu item | `Info` | `shared/icon-catalog.json:714` (`guide`) |
 | Send feedback (Feedback button at the right end of the navigation row, and its menu entry) | `MessageSquarePlus` | `web/src/components/feedback/FeedbackButton.tsx:47` (`UI_ICONS.feedback`) |
 | Add an account | `UserPlus` | `shared/icon-catalog.json:700` |

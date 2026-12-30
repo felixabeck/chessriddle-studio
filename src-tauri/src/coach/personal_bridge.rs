@@ -32,8 +32,9 @@ use super::{
     game_comments::{BusyGameInput, MAX_BUSY_GAMES},
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{resolve_position, LookupFailure, LookupList},
+    personal_game_links::LinkingCancelled,
     personal_games::{date_key, search_text, DEFAULT_FOUND_GAMES},
-    plain,
+    plain, prompt,
     repertoire_links::ResolvedRepertoireLink,
     review_cache::{normalized_game_id, GAME_ID_LENGTH, MAX_FOUND_GAMES},
     tool_result::{bound_tool_result, coded_error_result, invalid_arguments, tool_arguments},
@@ -52,6 +53,9 @@ pub(crate) const OPENING_BOOKS: &str = "opening_books";
 pub(crate) const TOOL_ANSWER_DEADLINE: Duration = Duration::from_secs(25);
 /// Most bytes of an answer's text or links; must match `MAX_TOOL_ANSWER_BYTES` in the renderer.
 pub(crate) const MAX_TOOL_ANSWER_BYTES: usize = 24 * 1024;
+/// Most bytes of an answer of help, whose largest topic is over [`MAX_TOOL_ANSWER_BYTES`]; must
+/// match `MAX_HELP_ANSWER_BYTES` in the renderer.
+pub(crate) const MAX_HELP_ANSWER_BYTES: usize = 64 * 1024;
 /// Most bytes of the chapters in [`PersonalToolOutcome::TrainingPauses`], as JSON; must match
 /// `MAX_PAUSE_CHAPTERS_BYTES` in the renderer. The model never reads them.
 pub(crate) const MAX_PAUSE_CHAPTERS_BYTES: usize = 1024 * 1024;
@@ -137,6 +141,20 @@ pub(crate) enum PersonalToolCall {
     /// turn itself, never by the model.
     #[serde(rename_all = "camelCase")]
     RepertoireLinks { codes: Vec<String> },
+    /// The setup facts with `build` (version and system; the window puts it into its text, so that
+    /// an error stays an error), the help topics and, with `settings`, the list of settings and
+    /// pages (`studio_help.rs`);
+    /// answered with [`PersonalToolOutcome::StudioHelp`].
+    #[serde(rename_all = "camelCase")]
+    StudioHelp {
+        build: String,
+        topics: Vec<String>,
+        settings: bool,
+    },
+    /// What the Studio targets of an answer are called (`studio_help.rs`). Asked by the
+    /// turn itself, never by the model.
+    #[serde(rename_all = "camelCase")]
+    StudioLinks { targets: Vec<String> },
     /// Shows something in Studio (`d-20261220-20`).
     #[serde(rename_all = "camelCase")]
     OpenInStudio {
@@ -308,6 +326,15 @@ pub(crate) enum PersonalToolOutcome {
     RepertoireLinks {
         links: Vec<ResolvedRepertoireLink>,
     },
+    /// The answer to [`PersonalToolCall::StudioHelp`]: whole topics, within
+    /// [`MAX_HELP_ANSWER_BYTES`].
+    StudioHelp {
+        text: String,
+    },
+    /// The answer to [`PersonalToolCall::StudioLinks`]; an unknown target is left out.
+    StudioLinks {
+        links: Vec<super::studio_help::ResolvedStudioLink>,
+    },
     /// The answer to [`TrainOneMoveRequest::Apply`]: what was decided, for the model, and the
     /// marks per chapter in the order to write them. Nothing is written yet.
     TrainingPauses {
@@ -330,7 +357,7 @@ pub(crate) enum PersonalToolOutcome {
 
 impl PersonalToolOutcome {
     /// Whether the answer keeps its bounds: [`MAX_TOOL_ANSWER_BYTES`] for its text or its links as
-    /// JSON, [`MAX_PAUSE_CHAPTERS_BYTES`] for chapters as JSON, [`MAX_BUSY_GAMES`] games.
+    /// JSON, [`MAX_HELP_ANSWER_BYTES`] for help, [`MAX_PAUSE_CHAPTERS_BYTES`] for chapters as JSON, [`MAX_BUSY_GAMES`] games.
     pub(super) fn fits(&self) -> bool {
         fn json_len<T: Serialize>(value: &T) -> usize {
             serde_json::to_string(value).map_or(usize::MAX, |json| json.len())
@@ -338,6 +365,8 @@ impl PersonalToolOutcome {
         match self {
             Self::Ok { text } => text.len() <= MAX_TOOL_ANSWER_BYTES,
             Self::RepertoireLinks { links } => json_len(links) <= MAX_TOOL_ANSWER_BYTES,
+            Self::StudioHelp { text } => text.len() <= MAX_HELP_ANSWER_BYTES,
+            Self::StudioLinks { links } => json_len(links) <= MAX_TOOL_ANSWER_BYTES,
             Self::TrainingPauses { text, chapters } => {
                 text.len() <= MAX_TOOL_ANSWER_BYTES
                     && json_len(chapters) <= MAX_PAUSE_CHAPTERS_BYTES
@@ -445,8 +474,8 @@ impl ToolRequests {
         if !outcome.fits() {
             log::warn!(
                 "personal_coach: the answer to tool call {call} of turn {turn} was refused: over \
-                 {MAX_TOOL_ANSWER_BYTES} bytes of text or links, {MAX_PAUSE_CHAPTERS_BYTES} of \
-                 chapters, or {MAX_BUSY_GAMES} games"
+                 {MAX_TOOL_ANSWER_BYTES} bytes of text or links, {MAX_HELP_ANSWER_BYTES} of help, \
+                 {MAX_PAUSE_CHAPTERS_BYTES} of chapters, or {MAX_BUSY_GAMES} games"
             );
             let _ = entry.answer.send(PersonalToolOutcome::Error {
                 code: PersonalToolErrorCode::Unavailable,
@@ -1094,12 +1123,19 @@ pub(super) async fn ask_window(
         return Ok(error_code_result(PersonalToolErrorCode::Unavailable));
     };
     on_activity(activity_of(&request));
+    let asks_help = matches!(request, PersonalToolCall::StudioHelp { .. });
     match bridge.ask(request, cancellation).await {
-        Ok(PersonalToolOutcome::Ok { text }) => Ok(bound_tool_result(tag, &text)),
+        Ok(PersonalToolOutcome::Ok { text }) if !asks_help => Ok(bound_tool_result(tag, &text)),
+        // Built of whole parts within its own bound, so it is not cut again.
+        Ok(PersonalToolOutcome::StudioHelp { text }) if asks_help => Ok(prompt::fenced(tag, &text)),
         Ok(PersonalToolOutcome::Error { code }) => Ok(error_code_result(code)),
-        // No tool asked this way is answered with links, chapters, losses or games.
+        // No tool asked this way is answered with links, chapters, losses or games, and only help
+        // with help.
         Ok(
-            PersonalToolOutcome::RepertoireLinks { .. }
+            PersonalToolOutcome::Ok { .. }
+            | PersonalToolOutcome::StudioHelp { .. }
+            | PersonalToolOutcome::RepertoireLinks { .. }
+            | PersonalToolOutcome::StudioLinks { .. }
             | PersonalToolOutcome::TrainingPauses { .. }
             | PersonalToolOutcome::RepertoireMoveLosses { .. }
             | PersonalToolOutcome::BusyGames { .. },
@@ -1112,6 +1148,34 @@ pub(super) async fn ask_window(
         Err(BridgeFailure::TooSlow) => Ok(error_code_result(slow)),
         Err(BridgeFailure::Cancelled) => Err(CoachError::Cancelled),
     }
+}
+
+/// What the marks of an answer name, asked of the window that started the turn; `links`
+/// takes them out of the answer that `call` expects. Without a window, or when it cannot answer,
+/// there are none and that is logged once; only a cancellation ends the turn.
+pub(super) async fn resolve_links<T>(
+    bridge: Option<&Arc<dyn PersonalToolBridge>>,
+    call: PersonalToolCall,
+    links: impl FnOnce(PersonalToolOutcome) -> Option<Vec<T>>,
+    what: &str,
+    turn_id: &str,
+    cancellation: &CancellationToken,
+) -> Result<Vec<T>, LinkingCancelled> {
+    let outcome = match bridge {
+        Some(bridge) => bridge.ask(call, cancellation).await,
+        None => Err(BridgeFailure::Unavailable),
+    };
+    let why = match outcome {
+        Err(BridgeFailure::Cancelled) => return Err(LinkingCancelled),
+        Err(failure) => format!("{failure:?}"),
+        Ok(PersonalToolOutcome::Error { code }) => format!("{code:?}"),
+        Ok(outcome) => match links(outcome) {
+            Some(found) => return Ok(found),
+            None => "the window answered another call".to_owned(),
+        },
+    };
+    log::warn!("personal_coach: {what} not resolved (turn_id={turn_id}): {why}");
+    Ok(Vec::new())
 }
 
 pub(super) fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
@@ -1135,7 +1199,11 @@ pub(super) fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
         PersonalToolCall::CreateRepertoire { .. } | PersonalToolCall::TrainOneMove { .. } => {
             PersonalActivity::with_text(PersonalActivitySource::WritingRepertoire, None)
         }
-        PersonalToolCall::OpenInStudio { .. }
+        PersonalToolCall::StudioHelp { .. } => {
+            PersonalActivity::with_text(PersonalActivitySource::ReadingHelp, None)
+        }
+        PersonalToolCall::StudioLinks { .. }
+        | PersonalToolCall::OpenInStudio { .. }
         | PersonalToolCall::StudioSettings { .. }
         | PersonalToolCall::OwnGames { .. } => {
             PersonalActivity::with_text(PersonalActivitySource::Studio, None)

@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Укладкі і старонка новай укладкі
 summary: Адкрыццё, пераключэнне, змяненне парадку, перайменаванне, дубляванне і закрыццё ўкладак, а таксама пачатак працы са старонкі новай укладкі.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-Верхні радок навігацыі змяшчае меню праграмы, замацаваную спасылку на [[page:library]] ({{label:SideBar.Library}}), адкрытыя ўкладкі старонак ([[page:accounts]], [[page:engines]], [[page:settings]]), укладкі дошак, а таксама кнопкі {{label:Navigation.Feedback}} і {{label:Navigation.Assistant}}.
+Верхні радок навігацыі змяшчае меню праграмы, замацаваную спасылку на [[page:library]] ({{label:SideBar.Library}}), адкрытыя ўкладкі старонак ([[page:accounts]], [[page:engines]], [[page:settings]]), укладкі дошак, а таксама кнопкі {{label:Navigation.Feedback}} і {{label:Navigation.AskCoach}}.
 
 Каб адкрыць новую ўкладку, націсніце {{label:Tab.NewTab}} (кнопку з плюсам на панэлі ўкладак), скарыстайцеся {{label:Menu.File}} -> {{label:Menu.File.NewTab}} або націсніце спалучэнне клавіш {{label:Settings.Keybinds.Actions.NEW_TAB}}. Вы таксама можаце перайсці на [[page:new-tab]].
 

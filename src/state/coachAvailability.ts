@@ -52,24 +52,20 @@ export const refreshAssistantAvailabilityAtom = atom(null, async (get, set) => {
         }
         const primaryFailure = safeFailureContext(cause);
         void logFailureSafely(
-            `Assistant availability check failed: ${primaryFailure.message}`,
-            { operation: "assistant-availability", primaryFailure },
-            "assistant-availability",
+            `Coach availability check failed: ${primaryFailure.message}`,
+            { operation: "coach-availability", primaryFailure },
+            "coach-availability",
         );
     }
 });
 
 /**
  * `true` only when the Coach is available and at least one connection has been confirmed: the
- * Coach and the Assistant can be used. A connection still asks its notice before its first question.
+ * Coach can be used. A connection still asks its notice before its first question.
  */
 export const assistantAvailableAtom = atom(
     (get) => get(coachEnabledAtom) && (get(coachConnectionHandlesAtom)?.length ?? 0) > 0,
 );
 
-/** Which mode the shared right dock displays in this window (in memory only, never stored). */
-export type AssistantDockMode = "assistant" | "coach";
-export const assistantDockModeAtom = atom<AssistantDockMode>("assistant");
-
-/** Whether the docked Assistant/Coach panel is open in this window (in memory only). */
+/** Whether the Coach's dock is open in this window (in memory only). */
 export const assistantPanelOpenAtom = atom(false);

@@ -336,21 +336,21 @@ test("macOS tree has Application/Edit, no File Exit, no Help About", () => {
     expect(option(groups, "Menu.View", "toggle_fullscreen").shortcut).toBe("Ctrl+Cmd+F");
 });
 
-test("Help menu and in-app menu always show Guide first and include Assistant only when showAssistant is true", () => {
-    let openedAssistant = 0;
+test("Help menu and in-app menu always show Guide first and include Ask the Coach only when showCoach is true", () => {
+    let askedCoach = 0;
     let openedGuide = 0;
     const actions = callbacks({
         openGuide: () => {
             openedGuide += 1;
         },
-        openAssistant: () => {
-            openedAssistant += 1;
+        askCoach: () => {
+            askedCoach += 1;
         },
     });
     const hiddenTree = buildAppMenuTree({
         t,
         isMacOS: true,
-        showAssistant: false,
+        showCoach: false,
         newTabShortcut: "Cmd+T",
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
@@ -367,7 +367,7 @@ test("Help menu and in-app menu always show Guide first and include Assistant on
     const shownTree = buildAppMenuTree({
         t,
         isMacOS: true,
-        showAssistant: true,
+        showCoach: true,
         newTabShortcut: "Cmd+T",
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
@@ -376,15 +376,15 @@ test("Help menu and in-app menu always show Guide first and include Assistant on
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
-    expect(idsOf(shownTree, "Menu.Help")).toEqual(["guide", "assistant", "send_feedback"]);
+    expect(idsOf(shownTree, "Menu.Help")).toEqual(["guide", "ask_coach", "send_feedback"]);
     expect(option(shownTree, "Menu.Help", "guide").action).toBe(actions.openGuide);
-    option(shownTree, "Menu.Help", "assistant").action?.();
-    expect(openedAssistant).toBe(1);
+    option(shownTree, "Menu.Help", "ask_coach").action?.();
+    expect(askedCoach).toBe(1);
 
     const hiddenItems = buildInAppMenuItems({
         t,
         isMacOS: false,
-        showAssistant: false,
+        showCoach: false,
         newTabShortcut: "Ctrl+T",
         newAnalysisShortcut: "Ctrl+N",
         openFileShortcut: "Ctrl+O",
@@ -400,7 +400,7 @@ test("Help menu and in-app menu always show Guide first and include Assistant on
     const shownItems = buildInAppMenuItems({
         t,
         isMacOS: false,
-        showAssistant: true,
+        showCoach: true,
         newTabShortcut: "Ctrl+T",
         newAnalysisShortcut: "Ctrl+N",
         openFileShortcut: "Ctrl+O",
@@ -410,10 +410,10 @@ test("Help menu and in-app menu always show Guide first and include Assistant on
         callbacks: actions,
     });
     const shownHelpSlice = idsOfItems(shownItems).slice(idsOfItems(shownItems).indexOf("guide"));
-    expect(shownHelpSlice).toEqual(["guide", "assistant", "send_feedback", "about", "exit"]);
+    expect(shownHelpSlice).toEqual(["guide", "ask_coach", "send_feedback", "about", "exit"]);
     expect(item(shownItems, "guide").action).toBe(actions.openGuide);
-    item(shownItems, "assistant").action?.();
-    expect(openedAssistant).toBe(2);
+    item(shownItems, "ask_coach").action?.();
+    expect(askedCoach).toBe(2);
     item(shownItems, "guide").action?.();
     expect(openedGuide).toBe(2);
 });

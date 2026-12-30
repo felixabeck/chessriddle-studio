@@ -117,7 +117,7 @@ test("Settings → AI offers the ChatGPT sign-in link to copy while the browser 
     await expect(waiting).toHaveScreenshot("settings-ai-chatgpt-sign-in-link.png");
 });
 
-test("Settings → AI holds the model the Coach and the Assistant answer with", async ({
+test("Settings → AI holds the model the Coach answers with", async ({
     page,
     mockScenario,
     assertAccessible,
@@ -127,7 +127,7 @@ test("Settings → AI holds the model the Coach and the Assistant answer with", 
     await page.getByRole("tab", { name: "AI", exact: true }).click();
 
     const row = page.locator('[data-setting-id="coach-model"]');
-    await expect(row).toContainText("The Coach and the Assistant answer with this model");
+    await expect(row).toContainText("The Coach answers with this model");
     await expect(row.getByRole("textbox", { name: "Connection" })).toHaveValue("Local model");
     await row.getByRole("textbox", { name: "Model" }).click();
     await page.getByRole("option", { name: "Coach model" }).click();

@@ -91,6 +91,31 @@ fn an_oversized_answer_ends_the_call_as_unavailable_and_the_bound_refuses_more()
     assert_eq!(requests.answer("main", "t", &call, links(10)), Ok(()));
     assert_eq!(receiver.try_recv().unwrap(), links(10));
 
+    // Studio's links have the same bound, help a larger one of its own.
+    let studio_links = |label: usize| PersonalToolOutcome::StudioLinks {
+        links: vec![crate::coach::studio_help::ResolvedStudioLink {
+            target: "page:library".into(),
+            label: "x".repeat(label),
+        }],
+    };
+    // The links are bounded as the JSON they are, so what stands around the label counts.
+    let PersonalToolOutcome::StudioLinks { links: empty } = studio_links(0) else {
+        unreachable!()
+    };
+    let room = MAX_TOOL_ANSWER_BYTES - serde_json::to_string(&empty).unwrap().len();
+    let help = |bytes: usize| PersonalToolOutcome::StudioHelp {
+        text: "x".repeat(bytes),
+    };
+    for (outcome, fits) in [
+        (studio_links(room), true),
+        (studio_links(room + 1), false),
+        (help(MAX_HELP_ANSWER_BYTES), true),
+        (help(MAX_HELP_ANSWER_BYTES + 1), false),
+    ] {
+        let (call, _receiver, _guard) = requests.register("main", "t").unwrap();
+        assert_eq!(requests.answer("main", "t", &call, outcome).is_ok(), fits);
+    }
+
     // Chapters never reach the model: they have a bound of their own, beside the text's.
     let pauses = |text: usize, stamp: usize| PersonalToolOutcome::TrainingPauses {
         text: "x".repeat(text),

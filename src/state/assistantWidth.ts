@@ -6,7 +6,7 @@ export const DEFAULT_ASSISTANT_DOCK_WIDTH_REM = 24;
 export const MIN_ASSISTANT_DOCK_WIDTH_REM = 20;
 const MAX_ASSISTANT_DOCK_VIEWPORT_FRACTION = 0.42;
 
-/** Remembered width of the docked Assistant panel in rem. */
+/** Remembered width of the docked Coach in rem. The key keeps its first name, so set widths stay. */
 export const assistantDockWidthAtom = atomWithStorage<number>(
     ASSISTANT_DOCK_WIDTH_KEY,
     DEFAULT_ASSISTANT_DOCK_WIDTH_REM,

@@ -28,10 +28,10 @@ test("Help menu opens the Guide without an AI connection, switches topics, and f
     }
 
     // No AI connection or Coach availability is needed to reach the Guide.
-    await expect(page.getByRole("button", { name: "Assistant", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Ask the Coach", exact: true })).toHaveCount(0);
 
     await openApplicationSubmenu(page, "Help");
-    await expect(page.getByRole("menuitem", { name: "Assistant", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Ask the Coach", exact: true })).toHaveCount(0);
 
     const guideItem = page.getByRole("menuitem", { name: "Guide", exact: true });
     await expect(guideItem).toBeVisible();

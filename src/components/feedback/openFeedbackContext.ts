@@ -1,6 +1,10 @@
 import { createContext, useContext } from "react";
 import type { FeedbackType } from "@/bindings";
 
+/** The length of a message in characters (`MIN_MESSAGE_CHARS`, `MAX_MESSAGE_CHARS` in `feedback.rs`). */
+export const FEEDBACK_MIN_MESSAGE = 10;
+export const FEEDBACK_MAX_MESSAGE = 5000;
+
 export type FeedbackDraft = {
     type?: FeedbackType;
     message?: string;

@@ -1,12 +1,12 @@
 import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { AssistantFeedbackDraft } from "@/bindings";
+import type { PersonalFeedbackDraft } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import classes from "./AssistantTranscript.module.css";
+import classes from "./AnswerLink.module.css";
 import type { AssistantTargetActions, AssistantTargetEntry } from "./targets";
 
 /**
- * Navigation button for a closed-registry Assistant/Guide target.
+ * Navigation button for a closed-registry target of the Guide or of a Coach answer.
  * Synchronous throws and rejected `open` promises are reported through `notifyUnlessCancelled`.
  */
 export function AssistantTargetLink({
@@ -16,7 +16,7 @@ export function AssistantTargetLink({
 }: {
   entry: AssistantTargetEntry;
   actions: AssistantTargetActions;
-  feedbackDraft?: AssistantFeedbackDraft | null;
+  feedbackDraft?: PersonalFeedbackDraft | null;
 }) {
   const { t } = useTranslation();
 

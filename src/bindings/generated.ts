@@ -448,21 +448,6 @@ async coachModels(handle: CoachConnectionHandle) : Promise<Result<ModelList, Coa
 }
 },
 /**
- * Runs one Assistant turn under a window-owned native read reservation. `id` is the renderer's
- * turn id carried on every `AssistantTurnEvent`; `ticket` is the read reservation reserved with
- * `prepare_native_read`. One Assistant turn may run per window, separate from the Coach's turn
- * slots. Returns the same terminal update the last event carried; an `Err` means the turn never
- * started and no event follows.
- */
-async assistantTurn(id: string, ticket: string, turn: AssistantTurnInput) : Promise<Result<AssistantTurnUpdate, CoachError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("assistant_turn", { id, ticket, turn }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Runs one personal Coach turn. `id` is the renderer's turn id carried on every
  * `PersonalTurnEvent` and keying the turn's notebook changes; `ticket` is the turn's one
  * reservation: a window-owned read reservation reserved with `prepare_native_read`, or, for a
@@ -613,7 +598,7 @@ async coachChoosePicture() : Promise<Result<ScoresheetPhoto, CoachError>> {
 }
 },
 /**
- * Up to three pictures for a Coach or Assistant question from a multi-file picker (JPEG, PNG or
+ * Up to three pictures for a Coach question from a multi-file picker (JPEG, PNG or
  * WebP), at most 2,048 px on their long edge; the rest are counted as skipped. A dismissed picker
  * is `cancelled`.
  */
@@ -3764,7 +3749,6 @@ async notebookAddProposedTasks(tasks: AddProposedTaskInput[]) : Promise<Result<T
 
 
 export const events = __makeEvents__<{
-assistantTurnEvent: AssistantTurnEvent,
 bestMovesPayload: BestMovesPayload,
 clockUpdateEvent: ClockUpdateEvent,
 coachGameChanged: CoachGameChanged,
@@ -3787,7 +3771,6 @@ signInLink: SignInLink,
 speechPlayback: SpeechPlayback,
 voiceInput: VoiceInput
 }>({
-assistantTurnEvent: "assistant-turn-event",
 bestMovesPayload: "best-moves-payload",
 clockUpdateEvent: "clock-update-event",
 coachGameChanged: "coach-game-changed",
@@ -3928,79 +3911,6 @@ export type ArtifactIntegrity = { sha256: string; signature: string }
  * reported without asking callers to retry a mutation that may already have committed.
  */
 export type ArtifactPublication = { handle: FileWorkspaceHandle; durability: CommitDurability }
-/**
- * Setup facts held by the renderer when the question is sent.
- */
-export type AssistantContext = { page: string; boardTabKind?: string | null; language: string; 
-/**
- * `None` when the installed engine list is not known yet.
- */
-installedEngines?: string[] | null; 
-/**
- * `Some(true)` yes, `Some(false)` no, `None` not known.
- */
-referenceDatabase?: boolean | null }
-/**
- * A feedback draft prepared by the Assistant for the user to review and send.
- */
-export type AssistantFeedbackDraft = { feedbackType: FeedbackType; message: string }
-export type AssistantHistoryMessage = { role: AssistantHistoryRole; text: string; 
-/**
- * How many pictures came with the question; noted in its text, never sent again.
- */
-pictures?: number | null }
-export type AssistantHistoryRole = "user" | "assistant"
-/**
- * One navigation target the Assistant may link to in this turn.
- */
-export type AssistantLinkTarget = { id: string; label: string }
-/**
- * One segment of a completed Assistant answer.
- */
-export type AssistantSegment = { type: "text"; text: string } | { type: "link"; target: string }
-/**
- * One setting shown in this build, in the interface language.
- */
-export type AssistantSetting = { targetId: string; category: string; title: string; description: string }
-/**
- * One help topic resolved to the interface language by the renderer.
- */
-export type AssistantTopic = { id: string; title: string; summary: string; body: string }
-/**
- * Broadcast to every window; the receiver keeps only the turn it is waiting for.
- */
-export type AssistantTurnEvent = { 
-/**
- * The turn's id, supplied by the renderer.
- */
-turn: string; update: AssistantTurnUpdate }
-/**
- * Everything the renderer supplies for one Assistant turn. All counts and sizes are bounded
- * before the connection is read.
- */
-export type AssistantTurnInput = { connection: CoachConnectionHandle; model: string; effort?: string | null; 
-/**
- * Earlier user and assistant messages of this window's conversation, oldest first.
- */
-history: AssistantHistoryMessage[]; message: string; 
-/**
- * The question's pictures: at most three JPEG data URLs from the picture intake, sent with
- * this question only.
- */
-pictures?: string[] | null; context: AssistantContext; topics: AssistantTopic[]; settings: AssistantSetting[]; targets: AssistantLinkTarget[] }
-/**
- * What a running Assistant turn tells the renderer. Every turn ends with exactly one of
- * `Completed`, `Cancelled` and `Failed`.
- */
-export type AssistantTurnUpdate = { type: "text"; delta: string } | 
-/**
- * The text streamed so far is superseded by what follows.
- */
-{ type: "reset" } | 
-/**
- * The Assistant is reading these help topics (topic ids).
- */
-{ type: "readingTopics"; topics: string[] } | { type: "completed"; segments: AssistantSegment[]; feedbackDraft: AssistantFeedbackDraft | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 /**
  * Why a sign-in failed, as far as the user can do something about it. `AccountMismatch`: the
  * account approved in the browser is not the one that was typed. `Cancelled` needs no message.
@@ -6126,6 +6036,10 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  */
 "readingTrainingOptions" | 
 /**
+ * The Coach reads Studio's help topics or its list of settings (`studio_help`).
+ */
+"readingHelp" | 
+/**
  * Studio asks for the answer again because a line in it is not legal; the
  * answer shown so far stays until the checked one replaces it.
  */
@@ -6198,6 +6112,10 @@ noteGame?: BoardNoteGameInput | null;
  */
 storedGame?: BoardStoredGameInput | null }
 export type PersonalColor = "white" | "black"
+/**
+ * A draft for the feedback form, which the player reviews and sends.
+ */
+export type PersonalFeedbackDraft = { feedbackType: FeedbackType; message: string }
 /**
  * A game an answer links to (step 9): a reviewed game of the player's own source, or a game this
  * turn listed or read in a look-up database. Nothing is formatted here: the renderer labels it
@@ -6343,7 +6261,7 @@ orientation: PersonalColor }
 /**
  * One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
  * with a board part, unless it starts in a game it names), a link to one of the player's games
- * (D8), recorded puzzles or repertoire places, or a checked move of the board's game or of a game it names.
+ * (D8), recorded puzzles, repertoire places or places of Studio, or a checked move of the board's game or of a game it names.
  */
 export type PersonalSegment = { type: "text"; text: string } | 
 /**
@@ -6359,9 +6277,25 @@ export type PersonalSegment = { type: "text"; text: string } |
  */
 { type: "repertoire"; link: PersonalRepertoireLink } | 
 /**
+ * A page, a setting or the feedback form of Studio (`studio_help.rs`).
+ */
+{ type: "studio"; link: PersonalStudioLink } | 
+/**
  * A move of a game that its main line confirms (`personal_game_moves.rs`).
  */
 { type: "gameMove"; halfMoves: number; san: string; startFen: string | null; fen: string; game?: PersonalAnswerGame | null }
+/**
+ * A page, a setting or the feedback form an answer links to.
+ */
+export type PersonalStudioLink = { target: string; 
+/**
+ * The target's name when the answer was given; empty when the window could not say it.
+ */
+label: string; 
+/**
+ * What the feedback form opens with; only for the feedback form.
+ */
+draft?: PersonalFeedbackDraft | null }
 /**
  * Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
  * [`PersonalTurnUpdate::Completed`], where the player adds the tasks they keep from a card.
@@ -6408,6 +6342,18 @@ export type PersonalToolCall =
  * turn itself, never by the model.
  */
 { kind: "repertoireLinks"; codes: string[] } | 
+/**
+ * The setup facts with `build` (version and system; the window puts it into its text, so that
+ * an error stays an error), the help topics and, with `settings`, the list of settings and
+ * pages (`studio_help.rs`);
+ * answered with [`PersonalToolOutcome::StudioHelp`].
+ */
+{ kind: "studioHelp"; build: string; topics: string[]; settings: boolean } | 
+/**
+ * What the Studio targets of an answer are called (`studio_help.rs`). Asked by the
+ * turn itself, never by the model.
+ */
+{ kind: "studioLinks"; targets: string[] } | 
 /**
  * Shows something in Studio (`d-20261220-20`).
  */
@@ -6517,6 +6463,15 @@ export type PersonalToolOutcome = { kind: "ok"; text: string } |
  * The answer to [`PersonalToolCall::RepertoireLinks`]; a code that names nothing is left out.
  */
 { kind: "repertoireLinks"; links: ResolvedRepertoireLink[] } | 
+/**
+ * The answer to [`PersonalToolCall::StudioHelp`]: whole topics, within
+ * [`MAX_HELP_ANSWER_BYTES`].
+ */
+{ kind: "studioHelp"; text: string } | 
+/**
+ * The answer to [`PersonalToolCall::StudioLinks`]; an unknown target is left out.
+ */
+{ kind: "studioLinks"; links: ResolvedStudioLink[] } | 
 /**
  * The answer to [`TrainOneMoveRequest::Apply`]: what was decided, for the model, and the
  * marks per chapter in the order to write them. Nothing is written yet.
@@ -6671,7 +6626,7 @@ export type PgnBatchResult = { revision: string | null; stamps: string[] | null 
  * Sent to the main window only, whose renderer also owns what the second window shows. A drag over
  * the second window never carries PGN: only its pictures have a receiver there. `Over` and `Leave` are sent for every drag; the receiver
  * ignores them unless the current drag's `Enter` carried the files it takes: PGN, or the pictures
- * a Coach or Assistant chat shows its drop area for. A drop with no `.pgn` path is
+ * the Coach's chat shows its drop area for. A drop with no `.pgn` path is
  * reported as `Leave`.
  * A drop with `.pgn` paths is reported as `Dropping`, sent at once on release, and later as
  * `Drop`; both carry the same `drop` id, which increases with every such drop of the process.
@@ -7408,6 +7363,10 @@ written: string; segment: PersonalSegment }
  * What one code names.
  */
 export type ResolvedRepertoireLink = { code: string; link: PersonalRepertoireLink }
+/**
+ * What one target is called in the window that started the turn.
+ */
+export type ResolvedStudioLink = { target: string; label: string }
 export type RestoreOutcome = "restored" | 
 /**
  * The current state could not be saved as a version first; nothing changed. The renderer

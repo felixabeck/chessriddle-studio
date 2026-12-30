@@ -245,6 +245,20 @@ describe("the stored projection", () => {
                     link: { fileKey: "file-1", fileName: "Dutch", chapter: null },
                 },
                 {
+                    type: "studio",
+                    link: { target: "setting:board-image", label: "Board" },
+                },
+                // The window could not name it, and its message is at the bound in characters,
+                // which are two UTF-16 units each.
+                {
+                    type: "studio",
+                    link: {
+                        target: "feedback",
+                        label: "",
+                        draft: { feedbackType: "bug", message: "😀".repeat(5000) },
+                    },
+                },
+                {
                     type: "gameMove",
                     halfMoves: 45,
                     san: "Qb6",
@@ -311,6 +325,34 @@ describe("the stored projection", () => {
             ],
         };
         expect(readStoredConversation(storedBody(full) as string)).toEqual(full);
+    });
+
+    test("a feedback draft outside the form's bounds is not read back", () => {
+        const stored = (draft: { feedbackType: string; message: string }) =>
+            JSON.stringify({
+                version: 1,
+                id: ID,
+                messages: [
+                    {
+                        id: "a1",
+                        role: "assistant",
+                        text: "x",
+                        state: "completed",
+                        segments: [
+                            { type: "studio", link: { target: "feedback", label: "F", draft } },
+                        ],
+                    },
+                ],
+            });
+        const message = "Ten chars.";
+        expect(readStoredConversation(stored({ feedbackType: "bug", message }))).not.toBeNull();
+        for (const wrong of [
+            { feedbackType: "bug", message: message.slice(1) },
+            { feedbackType: "bug", message: "😀".repeat(5001) },
+            { feedbackType: "rant", message },
+        ]) {
+            expect(readStoredConversation(stored(wrong))).toBeNull();
+        }
     });
 
     test("a task proposal stored before tasks named a trainer reads with none (#21)", () => {

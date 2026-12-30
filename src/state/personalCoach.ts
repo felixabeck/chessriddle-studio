@@ -53,7 +53,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * `-v27` of the own games, whose notice names the own names, the connected accounts' names and
  * the sources that count as the player's games,
  * `-v28` of the opening books, whose notice names the ChessBase books in the explorer's list,
- * and `-v29` of the ChessDB check, whose notice names ChessDB's evaluations of the repertoire.
+ * `-v29` of the ChessDB check, whose notice names ChessDB's evaluations of the repertoire,
+ * and `-v30` of the help about Studio, whose notice names the version, the system, the language, the
+ * engines' names, whether a reference database is chosen, the help texts and the list of settings.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -109,6 +111,9 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v28",
     // The ChessDB check: the Coach reads ChessDB's evaluations of the repertoire's moves.
     "personal-coach-notice-accepted-v29",
+    // Help about Studio: the version, the system, the language, the engines' names, whether a
+    // reference database is chosen, the help texts and the list of settings.
+    "personal-coach-notice-accepted-v30",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */
@@ -123,7 +128,7 @@ export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY: string =
 
 /**
  * The connections that accepted the Coach's notice (C1), asked before a connection's first
- * question. Stored separately from the Assistant's notice acceptances.
+ * question.
  */
 export const personalCoachNoticeAcceptedAtom = createNoticeAcceptedAtom(
     PERSONAL_COACH_NOTICE_ACCEPTED_KEY,
@@ -227,9 +232,9 @@ export type PersonalBoardAnswerFields = {
 /**
  * The most segments an answer keeps; one with more keeps its words only. Room for all the native
  * side marks in one answer (80 lines, 80 moves of the game, 60 game links, 12 puzzle links, 12
- * repertoire links) with prose around each.
+ * repertoire links, 12 links to Studio and one to the feedback form) with prose around each.
  */
-export const MAX_PERSONAL_SEGMENTS = 500;
+export const MAX_PERSONAL_SEGMENTS = 520;
 
 export type PersonalAnswerMessage = {
     id: string;
@@ -399,8 +404,9 @@ function messageBytes(message: PersonalMessage): number {
 }
 
 /**
- * The words a segment adds when an answer is reduced to its words: a link adds none, a move
- * of the board's game its number and move, a line that starts elsewhere in the game its number.
+ * The words a segment adds when an answer is reduced to its words: a link adds none, one to a place of
+ * Studio its name, a move of the board's game its number and move, a line that starts elsewhere in
+ * the game its number.
  */
 function segmentWords(segment: PersonalSegment): string {
     switch (segment.type) {
@@ -415,6 +421,8 @@ function segmentWords(segment: PersonalSegment): string {
         case "puzzle":
         case "repertoire":
             return "";
+        case "studio":
+            return segment.link.label;
         case "gameMove":
             return `${formatMoveNumber(segment.halfMoves)}${segment.san}`;
     }

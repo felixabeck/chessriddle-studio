@@ -63,7 +63,7 @@ export function pastesAsText(data: Pick<DataTransfer, "items" | "getData">): boo
 }
 
 /**
- * The attachments of a Coach or Assistant composer (up to {@link MAX_CHAT_PICTURES} pictures):
+ * The attachments of the Coach's composer (up to {@link MAX_CHAT_PICTURES} pictures):
  * the paperclip's picker, a picture pasted into the question field, and photo files dropped on
  * the chat. They live in `attachmentsAtom`, so they stay while the composer is unmounted. Intakes
  * may overlap and each result is applied when it arrives, also when the composer unmounted

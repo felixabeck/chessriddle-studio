@@ -1,9 +1,11 @@
-import type { PersonalToolOutcome, ResolvedRepertoireLink } from "@/bindings";
+import type { PersonalToolOutcome } from "@/bindings";
 import { warnSafely } from "@/platform/errors";
 import { sanitizePageContextText } from "@/state/pageContext";
 
 /** Most bytes of an answer; must match `MAX_TOOL_ANSWER_BYTES` in `personal_bridge.rs`. */
 export const MAX_TOOL_ANSWER_BYTES = 24 * 1024;
+/** Most bytes of an answer of help; must match `MAX_HELP_ANSWER_BYTES` in `personal_bridge.rs`. */
+export const MAX_HELP_ANSWER_BYTES = 64 * 1024;
 /** Room an answer keeps for the line saying it was cut. */
 const CUT_NOTE_BYTES = 64;
 
@@ -51,7 +53,7 @@ export function ok(text: string): PersonalToolOutcome {
 }
 
 /** The first `links` whose JSON array stays within the native bound; a warning says if one did not. */
-export function fittingLinks(links: readonly ResolvedRepertoireLink[]): ResolvedRepertoireLink[] {
+export function fittingLinks<T>(what: string, links: readonly T[]): T[] {
     // "[", then each link with the "," or "]" after it.
     let used = 1;
     const end = links.findIndex((link) => {
@@ -59,6 +61,6 @@ export function fittingLinks(links: readonly ResolvedRepertoireLink[]): Resolved
         return used > MAX_TOOL_ANSWER_BYTES;
     });
     if (end < 0) return [...links];
-    warnSafely(`personal Coach: ${links.length - end} repertoire links left out, over the bound`);
+    warnSafely(`personal Coach: ${links.length - end} ${what} links left out, over the bound`);
     return links.slice(0, end);
 }

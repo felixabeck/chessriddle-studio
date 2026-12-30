@@ -31,7 +31,6 @@ import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
 import { coachConnectionsAtom, coachSelectionAtom, selectCoachConnection } from "@/state/coach";
 import {
   assistantAvailableAtom,
-  assistantDockModeAtom,
   assistantPanelOpenAtom,
   coachConnectionHandlesAtom,
   coachEnabledAtom,
@@ -162,7 +161,6 @@ vi.mock("react-i18next", () => ({
 
 import { savedConversationSaveErrorAtom } from "@/state/savedConversations";
 import { CoachIntroCard } from "@/components/coach/CoachIntroCard";
-import { AssistantPanelHost } from "./AssistantPanelHost";
 import PersonalCoachPanel from "./PersonalCoachPanel";
 import { coachVoiceSpeedAtom } from "@/state/atoms";
 import { type CoachReading, coachReadingAtom, voiceQuestionIdsAtom } from "./coachReading";
@@ -1047,7 +1045,6 @@ describe("CoachIntroCard (C6)", () => {
     await click(acceptBtn ?? null);
 
     await vi.waitFor(() => expect(el.querySelector('[data-testid="coach-intro-card"]')).toBeNull());
-    expect(store.get(assistantDockModeAtom)).toBe("coach");
     expect(store.get(assistantPanelOpenAtom)).toBe(true);
   });
 
@@ -1159,7 +1156,6 @@ describe("CoachIntroCard after a notice change (step 8b)", () => {
     await click(button(document.querySelector('[role="dialog"]')!, /^accept$/i));
     await vi.waitFor(() => expect(card(el)).toBeNull());
     expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
-    expect(store.get(assistantDockModeAtom)).toBe("coach");
     expect(store.get(assistantPanelOpenAtom)).toBe(true);
     expect(localStorage.getItem(V8_KEY)).toBe(JSON.stringify(["conn-1"]));
   });
@@ -1296,65 +1292,6 @@ describe("CoachIntroCard after a notice change (step 8b)", () => {
     await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
     await click(button(el, /^dismiss$/i));
     await vi.waitFor(() => expect(card(el)).toBeNull());
-  });
-});
-
-describe("AssistantPanelHost mode switch (C6)", () => {
-  test("renders mode switch only when showModeSwitch is true and loads Coach body in coach mode", async () => {
-    const store = createStore();
-    const onModeChange = vi.fn();
-    const StubCoach = () => <div data-testid="stub-coach-body">Coach body</div>;
-    const StubAssistant = () => <div data-testid="stub-assistant-body">Assistant body</div>;
-
-    const el = await mount(
-      <AssistantPanelHost
-        opened
-        mode="assistant"
-        showModeSwitch={false}
-        onModeChange={onModeChange}
-        onClose={vi.fn()}
-        createNewTab={vi.fn()}
-        openAccounts={vi.fn()}
-        openEngines={vi.fn()}
-        openSettings={vi.fn()}
-        loadPanel={async () => ({ default: StubAssistant })}
-        loadPersonalCoachPanel={async () => ({ default: StubCoach })}
-      />,
-      store,
-    );
-
-    expect(el.querySelector('[data-testid="dock-mode-switch"]')).toBeNull();
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="stub-assistant-body"]')).not.toBeNull(),
-    );
-
-    await rerender(
-      <AssistantPanelHost
-        opened
-        mode="coach"
-        showModeSwitch
-        onModeChange={onModeChange}
-        onClose={vi.fn()}
-        createNewTab={vi.fn()}
-        openAccounts={vi.fn()}
-        openEngines={vi.fn()}
-        openSettings={vi.fn()}
-        loadPanel={async () => ({ default: StubAssistant })}
-        loadPersonalCoachPanel={async () => ({ default: StubCoach })}
-      />,
-      store,
-    );
-
-    expect(el.querySelector('[data-testid="dock-mode-switch"]')).not.toBeNull();
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="stub-coach-body"]')).not.toBeNull(),
-    );
-
-    const assistantTab = Array.from(el.querySelectorAll('[role="tab"]')).find((b) =>
-      /assistant/i.test(b.textContent ?? ""),
-    );
-    await click(assistantTab ?? null);
-    expect(onModeChange).toHaveBeenCalledWith("assistant");
   });
 });
 
@@ -1515,7 +1452,6 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
     store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
     store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
     store.set(assistantPanelOpenAtom, true);
-    store.set(assistantDockModeAtom, "coach");
 
     const written = makeChange({
       id: "chg-written",
@@ -1672,7 +1608,6 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       search: { section: "notebook", kind: "note", view: undefined },
     });
     expect(store.get(assistantPanelOpenAtom)).toBe(true);
-    expect(store.get(assistantDockModeAtom)).toBe("coach");
   });
 
   test.each([

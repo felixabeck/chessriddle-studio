@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Tabbladen en de pagina Nieuw tabblad
 summary: Open, wissel, orden, hernoem, dupliceer en sluit tabbladen, en begin je werk op de pagina Nieuw tabblad.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-De navigatiebalk bovenaan bevat het applicatiemenu, een vaste link naar [[page:library]] ({{label:SideBar.Library}}), de geopende paginatabbladen ([[page:accounts]], [[page:engines]], [[page:settings]]), je bordtabbladen en de knoppen {{label:Navigation.Feedback}} en {{label:Navigation.Assistant}}.
+De navigatiebalk bovenaan bevat het applicatiemenu, een vaste link naar [[page:library]] ({{label:SideBar.Library}}), de geopende paginatabbladen ([[page:accounts]], [[page:engines]], [[page:settings]]), je bordtabbladen en de knoppen {{label:Navigation.Feedback}} en {{label:Navigation.AskCoach}}.
 
 Om een nieuw tabblad te openen, klik je op {{label:Tab.NewTab}} (de plusknop in de tabbalk), gebruik je {{label:Menu.File}} -> {{label:Menu.File.NewTab}} of de sneltoets {{label:Settings.Keybinds.Actions.NEW_TAB}}. Je kunt ook meteen naar [[page:new-tab]] gaan.
 

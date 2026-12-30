@@ -866,6 +866,8 @@ impl CommentWriteTools<'_> {
             // asked, what it did is not known.
             Ok(
                 PersonalToolOutcome::RepertoireLinks { .. }
+                | PersonalToolOutcome::StudioHelp { .. }
+                | PersonalToolOutcome::StudioLinks { .. }
                 | PersonalToolOutcome::TrainingPauses { .. }
                 | PersonalToolOutcome::RepertoireMoveLosses { .. }
                 | PersonalToolOutcome::BusyGames { .. },
@@ -941,6 +943,8 @@ impl CommentWriteTools<'_> {
             Ok(
                 PersonalToolOutcome::Error { .. }
                 | PersonalToolOutcome::RepertoireLinks { .. }
+                | PersonalToolOutcome::StudioHelp { .. }
+                | PersonalToolOutcome::StudioLinks { .. }
                 | PersonalToolOutcome::RepertoireMoveLosses { .. }
                 | PersonalToolOutcome::BusyGames { .. },
             )

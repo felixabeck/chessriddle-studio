@@ -2480,3 +2480,14 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** the same holds for the mouse wheel, Tab in the clock field and the comment editor, and, above that move, for the keys to the end of the line and to the next branching. The board shows no variation arrows for hidden moves there. Keys that switch to another line on purpose (next and previous variation, next open variation, down at the end of a line) still leave the part and widen it.
 - **Read with an opponent preparation (2026-12-30):** a preparation that covers the chapter makes the notation show the part in Read too, so forward steps keep to it there as well. On the agent's proposal to fix this Felix said "Do everything as you recommend." Otherwise Read follows its own line as before, and after a move tried beside the repertoire the right arrow still steps through the tried moves; "Go to end" leaves them, as in all of Read, for the end of the part shown.
 - **Date:** 2026-12-30.
+
+## 2026-12-30 — One Coach answers every AI question; the Assistant is gone
+
+- **Question:** Is the distinction between "Ask the Coach" and the Assistant still relevant, or should every AI question go to the Coach?
+- **Choice (Felix, 2026-12-30, accepting the recommendation):** One Coach. It reads the help topics before it explains Studio, links the setting or page, and prepares a feedback draft that the player sends. One "Ask the Coach" button, no switch. The Help menu keeps the Guide, and its Assistant entry becomes "Ask the Coach". The Coach's notice and the website's privacy text change with it.
+- **Felix's reason (verbatim, 2026-12-30):** "I think that everyone who connects an AI is willing to share his games as well. I can't imagine anyone just connecting an AI to use the assistant but not use the coach." And: "I think almost every question can be or will be 95% to the coach about the chess and only very little questions to the assistant. So that could justify having only one assistant and having a bit more context in an assistant question that is absolutely necessary." On the order: "Do everything as you recommend."
+- **Ruled out:** Keeping both chats. The player had to know which one to ask, and every change to the chat was built and tested twice.
+- **In the recommendation Felix answered:** a question about Studio now goes out with the Coach's usual briefing about the player and costs more tokens; whoever does not accept the Coach's notice has the Guide only.
+- **Decided by the implementing session (not Felix's words):** the Assistant's own notice is not carried over, so its acceptance does not count for the Coach. At a board without a chess engine the Coach stays usable and says that it does not see the game, because the Assistant answered questions there too.
+- **Replaces:** the "Coach | Assistant" switch of "2026-11-29 — Coach platform step 3 — the personal coach", and the Assistant of 2026-11-24.
+- **Date:** 2026-12-30.

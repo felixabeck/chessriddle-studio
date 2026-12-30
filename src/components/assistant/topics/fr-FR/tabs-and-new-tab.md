@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Onglets et page Nouvel onglet
 summary: Ouvrez, changez, réorganisez, renommez, dupliquez et fermez des onglets, et démarrez vos tâches depuis la page Nouvel onglet.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-La barre de navigation en haut regroupe le menu de l’application, un lien épinglé vers [[page:library]] ({{label:SideBar.Library}}), les onglets de page ouverts ([[page:accounts]], [[page:engines]], [[page:settings]]), vos onglets d’échiquier ainsi que les boutons {{label:Navigation.Feedback}} et {{label:Navigation.Assistant}}.
+La barre de navigation en haut regroupe le menu de l’application, un lien épinglé vers [[page:library]] ({{label:SideBar.Library}}), les onglets de page ouverts ([[page:accounts]], [[page:engines]], [[page:settings]]), vos onglets d’échiquier ainsi que les boutons {{label:Navigation.Feedback}} et {{label:Navigation.AskCoach}}.
 
 Pour ouvrir un nouvel onglet, cliquez sur {{label:Tab.NewTab}} (le bouton plus dans la barre d’onglets), passez par {{label:Menu.File}} -> {{label:Menu.File.NewTab}}, ou appuyez sur le raccourci {{label:Settings.Keybinds.Actions.NEW_TAB}}. Vous pouvez aussi accéder directement à [[page:new-tab]].
 

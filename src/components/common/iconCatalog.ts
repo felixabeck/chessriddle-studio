@@ -173,7 +173,7 @@ export const RepertoireIcon: LucideIcon = BookBookmark;
 export const TournamentIcon: LucideIcon = Trophy;
 export const SettingsIcon: LucideIcon = Settings;
 export const GuideIcon: LucideIcon = Info;
-/** Both AI chats: the Coach panel on the board and the Assistant panel. */
+/** The Coach's chat: its panel on the board, its dock and its buttons. */
 export const AiChatIcon: LucideIcon = MessagesSquare;
 export const AnalysisIcon: LucideIcon = ScanSearch;
 export const ReportIcon: LucideIcon = ChartNoAxesColumn;

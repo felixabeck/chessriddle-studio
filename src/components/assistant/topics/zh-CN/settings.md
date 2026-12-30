@@ -2,7 +2,7 @@
 id: settings
 title: 设置概览
 summary: 在棋盘、分析与记谱、开局库训练、AI、通用、声音、快捷键、文件和文件夹以及高级中查找并搜索设置。
-source: ef54b4cacc05db8f
+source: 646ec8e916ad6f67
 ---
 
 从应用程序菜单打开 [[page:settings]] ({{label:SideBar.Settings}})（在 macOS 上按 Cmd+,）。使用 [[page:settings]] 顶部的 {{label:Common.Search}} 栏按标题、描述、分组或关键词筛选所有设置，按 Escape 清空搜索。
@@ -13,7 +13,7 @@ source: ef54b4cacc05db8f
 - [[settings-category:board]] ({{label:Settings.Board}})：棋盘外观以及如何走子，包括 [[setting:board-image]]、[[setting:board-wood-texture]]、[[setting:piece-set]]、[[setting:piece-size]]、[[setting:coordinates]]、[[setting:board-border]]、[[setting:board-border-color]]、[[setting:animation-speed]]、[[setting:piece-dest]]、[[setting:move-highlight]]、[[setting:move-highlight-color]]、[[setting:move-highlight-opacity]]、[[setting:move-method]]、[[setting:text-input]]、[[setting:auto-promote]]、[[setting:flip-board-after-move]]、[[setting:arrows]]、[[setting:variation-arrows]]、[[setting:snap-arrows]]、[[setting:consecutive-arrows]] 和 [[setting:erase-drawables]]。
 - [[settings-category:analysis]] ({{label:Settings.Analysis}})：记谱、导航、面板布局和自动保存，通过 [[setting:move-notation]]、[[setting:material-display]]、[[setting:scroll-moves]]、[[setting:choose-variation]]、[[setting:preview-board]]、[[setting:default-panel-tab]]、[[setting:default-repertoire-panel-tab]]、[[setting:board-layout]] 和 [[setting:auto-save]]。
 - [[settings-category:repertoire]] ({{label:Settings.Repertoire}})：开局库覆盖阈值与练习安排，通过 [[setting:repertoire-depth]]、[[setting:practice-grading]] 和 [[setting:practice-new-per-session]]。
-- [[settings-category:coach]] ({{label:Settings.AI}})：管理 Coach 和 Assistant 的 AI 连接，在 [[setting:coach-model]] 中选择回答所用模型，并在 [[setting:coach-engine]] 中选择 Coach 的本地引擎。
+- [[settings-category:coach]] ({{label:Settings.AI}})：管理 Coach 的 AI 连接，在 [[setting:coach-model]] 中选择回答所用模型，并在 [[setting:coach-engine]] 中选择 Coach 的本地引擎。
 
 应用：
 - [[settings-category:general]] ({{label:Settings.General}})：语言、主题、字号和输入偏好，通过 [[setting:language]]、[[setting:theme]]、[[setting:font-size]]、{{label:Settings.Appearance.TitleBar}}（Windows 和 Linux）和 [[setting:spell-check]]。

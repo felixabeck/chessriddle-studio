@@ -35,7 +35,7 @@ export type AppMenuCallbacks = {
     about: () => void;
     sendFeedback: () => void;
     openGuide: () => void | Promise<void>;
-    openAssistant?: () => void;
+    askCoach?: () => void;
     createNewTab: () => void | Promise<void>;
     newAnalysis: () => void;
     openPhotoGame: () => void;
@@ -124,21 +124,21 @@ function viewMenuOptions(
 /** The Help entries, shared by the macOS Help menu and the in-app menu. */
 function helpMenuOptions({
     t,
-    showAssistant = false,
+    showCoach = false,
     callbacks,
-}: Pick<AppMenuArgs, "t" | "showAssistant" | "callbacks">): MenuItemAction[] {
+}: Pick<AppMenuArgs, "t" | "showCoach" | "callbacks">): MenuItemAction[] {
     return [
         {
             label: t("Menu.Help.Guide"),
             id: "guide",
             action: callbacks.openGuide,
         },
-        ...(showAssistant
+        ...(showCoach
             ? [
                   {
-                      label: t("Menu.Help.Assistant"),
-                      id: "assistant",
-                      action: callbacks.openAssistant,
+                      label: t("Navigation.AskCoach"),
+                      id: "ask_coach",
+                      action: callbacks.askCoach,
                   },
               ]
             : []),
@@ -171,7 +171,8 @@ export function renderResizeHandles(
 export type AppMenuArgs = {
     t: MenuTranslator;
     isMacOS: boolean;
-    showAssistant?: boolean;
+    /** Offer "Ask the Coach" in Help: an AI connection exists. */
+    showCoach?: boolean;
     /** Offer "Game from Photo" in File: AI features are available (the Import Game Photo tab). */
     showPhotoGame?: boolean;
     showBoardLayouts?: boolean;
@@ -474,7 +475,7 @@ export type AppMenuCommandBindings = {
     about: () => void;
     sendFeedback: () => void;
     openGuide: () => Promise<unknown>;
-    openAssistant?: () => void;
+    askCoach?: () => void;
     createNewTab: () => Promise<unknown> | void;
     newAnalysis: () => void;
     openPhotoGame: () => void;
@@ -500,7 +501,7 @@ export function bindAppMenuCallbacks(bindings: AppMenuCommandBindings): AppMenuC
         about: bindings.about,
         sendFeedback: bindings.sendFeedback,
         openGuide: () => bindings.runMenu(bindings.openGuide),
-        ...(bindings.openAssistant ? { openAssistant: bindings.openAssistant } : {}),
+        ...(bindings.askCoach ? { askCoach: bindings.askCoach } : {}),
         createNewTab: () => bindings.runMenu(async () => bindings.createNewTab()),
         newAnalysis: bindings.newAnalysis,
         openPhotoGame: bindings.openPhotoGame,

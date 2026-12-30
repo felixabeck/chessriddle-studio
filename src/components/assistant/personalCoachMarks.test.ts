@@ -14,6 +14,21 @@ test("a repertoire mark shows nothing until it is resolved", () => {
     ]);
 });
 
+test("a Studio mark shows nothing until it is resolved, also in a stopped answer", () => {
+    expect(withoutCoachMarks("Open [[studio:setting:board-image]].")).toBe("Open .");
+    expect(streamedSegments("Open [[studio:page:library]], then")).toEqual([
+        { type: "text", text: "Open , then" },
+    ]);
+    const library: PersonalSegment = {
+        type: "studio",
+        link: { target: "page:library", label: "Library", draft: null },
+    };
+    const marks = new Map([["studio:page:library", library]]);
+    const shown = [{ type: "text", text: "Open " }, library, { type: "text", text: ", then" }];
+    expect(streamedSegments("Open [[studio:page:library]], then", marks)).toEqual(shown);
+    expect(stoppedSegments("Open [[studio:page:library]], then", marks)).toEqual(shown);
+});
+
 describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
     test("removes complete game marks and the brackets around everything else", () => {
         expect(

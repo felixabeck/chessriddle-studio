@@ -953,14 +953,12 @@ describe("Ask the Coach about these games (step 4, K5)", () => {
     await renderCard(makeInsights(makeMetrics()), filters);
     await act(async () => byTestId("coach-insights-ask-coach").click());
     const { personalStartRequestAtom } = await import("@/state/personalCoach");
-    const { assistantDockModeAtom, assistantPanelOpenAtom } =
-      await import("@/state/coachAvailability");
+    const { assistantPanelOpenAtom } = await import("@/state/coachAvailability");
     const request = getDefaultStore().get(personalStartRequestAtom);
     expect(request).toMatchObject({ kind: "patternReview", filters });
     expect(request?.question).toBe(
       'PersonalCoach.PatternReview.FirstMessage:{"window":"Coach.Filters.Window.Last100","timeControl":"Coach.Filters.TimeClass.Rapid, Coach.Filters.TimeClass.Blitz","color":"Coach.Filters.Side.Black"}',
     );
     expect(getDefaultStore().get(assistantPanelOpenAtom)).toBe(true);
-    expect(getDefaultStore().get(assistantDockModeAtom)).toBe("coach");
   });
 });

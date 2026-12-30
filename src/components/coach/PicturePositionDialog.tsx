@@ -93,7 +93,7 @@ function withEnPassant(fen: string, enPassant: string): string {
  * while it is legal (the confirmed position is checked) and choosing the other side to move
  * clears it. The main action hands the confirmed FEN to the caller; while it is off, what is missing
  * stands beside it and in its hover hint. Shared by a chess book's diagram and the pictures of a
- * Coach or Assistant question; `extra` adds the caller's own part (the book's moves reading) with
+ * Coach question; `extra` adds the caller's own part (the book's moves reading) with
  * the confirmed position, or the reason there is none.
  */
 export function PicturePositionDialog({

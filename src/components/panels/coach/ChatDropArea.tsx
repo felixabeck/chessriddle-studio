@@ -4,7 +4,7 @@ import classes from "./CoachPanel.module.css";
 import type { ChatAttachments } from "./useChatAttachments";
 
 /**
- * A Coach or Assistant chat as the place pictures are dropped on: the conversation and the
+ * The Coach's chat as the place pictures are dropped on: the conversation and the
  * composer alike. `attachments` is `null` while the chat shows no composer, so nothing is taken.
  */
 export function ChatDropArea({

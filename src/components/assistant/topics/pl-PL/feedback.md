@@ -2,7 +2,7 @@
 id: feedback
 title: Opinie, dzienniki, czyszczenie zapisanych danych i aktualizacje
 summary: Wyślij opinię, otwórz dzienniki aplikacji, przeładuj lub wyczyść zapisane dane, sprawdź wersję aplikacji i zainstaluj aktualizacje.
-source: 8b0ca5aebb70e04f
+source: 6407c5ac04a8511e
 ---
 
 Użyj [[feedback]] ({{label:Menu.Help.SendFeedback}}), aby zgłosić błąd, zasugerować funkcję, przesłać pochwałę lub podzielić się inną uwagą bezpośrednio z twórcą aplikacji.
@@ -11,7 +11,7 @@ Formularz opinii możesz otworzyć w dowolnym momencie przyciskiem {{label:Navig
 
 W formularzu możesz wybrać rodzaj zgłoszenia ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} lub {{label:Feedback.Type.Other}}), wpisać wiadomość (od 10 do 5 000 znaków), opcjonalnie podać adres e-mail do odpowiedzi oraz opcjonalnie dołączyć zrzut ekranu ({{label:Feedback.TakeScreenshot}}) lub obraz ({{label:Feedback.ChooseImage}}). Wraz z wiadomością przesyłana jest wersja aplikacji oraz system operacyjny.
 
-Gdy Assistant przygotuje dla Ciebie szkic opinii, kliknięcie [[feedback]] otwiera formularz wypełniony tym szkicem. Nic nie jest wysyłane, dopóki nie sprawdzisz treści i nie klikniesz {{label:Feedback.Submit}}.
+Gdy Coach przygotuje dla Ciebie szkic opinii, kliknięcie [[feedback]] otwiera formularz wypełniony tym szkicem. Nic nie jest wysyłane, dopóki nie sprawdzisz treści i nie klikniesz {{label:Feedback.Submit}}.
 
 Narzędzia diagnostyczne znajdują się w [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Dzienniki**: otwórz [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}), aby otworzyć folder z plikami dzienników aplikacji.

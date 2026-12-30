@@ -4,7 +4,7 @@ title: Tabs and the New tab page
 summary: Open, switch, reorder, rename, duplicate, and close tabs, and start work from the New tab page.
 ---
 
-The navigation row at the top holds the application menu, a pinned link to [[page:library]] ({{label:SideBar.Library}}), any open page tabs ([[page:accounts]], [[page:engines]], [[page:settings]]), your board tabs, and the {{label:Navigation.Feedback}} and {{label:Navigation.Assistant}} buttons.
+The navigation row at the top holds the application menu, a pinned link to [[page:library]] ({{label:SideBar.Library}}), any open page tabs ([[page:accounts]], [[page:engines]], [[page:settings]]), your board tabs, and the {{label:Navigation.Feedback}} and {{label:Navigation.AskCoach}} buttons.
 
 To open a new tab, click {{label:Tab.NewTab}} (the plus button in the tab strip), use {{label:Menu.File}} -> {{label:Menu.File.NewTab}}, or press the {{label:Settings.Keybinds.Actions.NEW_TAB}} shortcut. You can also jump to [[page:new-tab]].
 

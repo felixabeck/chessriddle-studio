@@ -1,7 +1,7 @@
 //! Native picture intake: for scoresheets the file picker (photos and PDFs), the system clipboard
 //! (images) and window drag-and-drop (photos and PDFs); for one picture read outside a scoresheet
 //! (a board picture in the lesson dialog) the clipboard and a single-image picker; for the pictures
-//! of a Coach or Assistant question a picker and the same drop (images only, at most
+//! of a Coach question a picker and the same drop (images only, at most
 //! [`MAX_CHAT_PICTURES`]).
 //!
 //! Raster images and PDF pages rendered by the isolated helper feed one bounded processor that
@@ -52,7 +52,7 @@ use crate::infra::{
 };
 
 pub(crate) use crate::db::scoresheet_photo_tag::MAX_SCORESHEET_PHOTOS;
-/// Pictures one Coach or Assistant question carries at most; the renderer states the same number.
+/// Pictures one Coach question carries at most; the renderer states the same number.
 pub(crate) const MAX_CHAT_PICTURES: usize = 3;
 pub(crate) const MAX_INPUT_FILE_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const MAX_DECODE_DIMENSION: u32 = 12_000;

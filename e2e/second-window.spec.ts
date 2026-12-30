@@ -3,6 +3,7 @@ import {
     chooseBoardMoreAction,
     dragBoard,
     expect,
+    openApplicationSubmenu,
     preserveStorageForReload,
     seedAnalysisEngines,
     test,
@@ -174,7 +175,7 @@ test("second-window: the Coach moves there from its dock and stays with and with
     ]);
     const answer = "Your last games show that you lose most points in rook endgames.";
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v29", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v30", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -225,8 +226,7 @@ test("second-window: the Coach moves there from its dock and stays with and with
     await page.goto("/");
     const ask = page.getByRole("button", { name: "Ask the Coach", exact: true });
     await ask.click();
-    const dock = page.getByTestId("assistant-panel");
-    await expect(dock).toHaveAttribute("data-mode", "coach");
+    const dock = page.getByTestId("coach-dock");
     const popup = page.waitForEvent("popup");
     await dock.getByRole("button", { name: "Move to second window" }).click();
     const second = await popup;
@@ -255,6 +255,11 @@ test("second-window: the Coach moves there from its dock and stays with and with
     // The header button brings the window forward instead of opening the dock.
     await ask.click();
     expect(await invocationCount(page, "focus_second_window")).toBe(1);
+    await expect(dock).toHaveCount(0);
+    // So does the Help menu.
+    await openApplicationSubmenu(page, "Help");
+    await page.getByRole("menuitem", { name: "Ask the Coach", exact: true }).click();
+    expect(await invocationCount(page, "focus_second_window")).toBe(2);
     await expect(dock).toHaveCount(0);
 
     // With a board the same conversation goes on, now about its position.

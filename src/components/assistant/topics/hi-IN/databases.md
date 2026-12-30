@@ -2,14 +2,14 @@
 id: databases
 title: डेटाबेस, एक्सप्लोरर, स्थिति की खोज, खिलाड़ी और टूर्नामेंट
 summary: बाजियों के डेटाबेस जोड़ें या डाउनलोड करें, संदर्भ डेटाबेस चुनें, एक्सप्लोरर में स्थितियाँ खोजें, और बाजियाँ, खिलाड़ी और टूर्नामेंट देखें।
-source: 2511a82314523dab
+source: 31d0d10eaca9bcbc
 ---
 
 डेटाबेस आपकी PGN फ़ाइलों के साथ [[page:library]] ({{label:SideBar.Library}}) में रहते हैं और [[setting:databases-directory]] में सहेजे जाते हैं।
 
 डेटाबेस जोड़ने के लिए [[page:library]] खोलें और {{label:Library.AddDatabase}} पर क्लिक करें:
 - {{label:Databases.Add.Web}}: कैटलॉग से चुने हुए बाजी डेटाबेस डाउनलोड करें।
-- {{label:Common.Local}}: कोई स्थानीय PGN फ़ाइल (`.pgn.zst` या `.pgn.bz2` भी), ChessBase का डेटाबेस या आर्काइव (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) या SCID डेटाबेस (`.si4`, `.si5`) चुनें, {{label:Common.Name}} और चाहें तो {{label:Common.Description}} डालें, और {{label:Databases.Add.Convert}} पर क्लिक करें।
+- {{label:Common.Local}}: कोई स्थानीय PGN फ़ाइल (`.pgn.zst` या `.pgn.bz2` भी), ChessBase का डेटाबेस या आर्काइव (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) या SCID डेटाबेस (`.si4`, `.si5`) चुनें, {{label:Common.Name}} और चाहें तो {{label:Common.Description}} डालें, और {{label:Databases.Add.Convert}} पर क्लिक करें। ChessBase फ़ाइल को आप विंडो पर भी छोड़ सकते हैं, बाकी को नहीं: वहाँ छोड़ी गई PGN फ़ाइल बोर्ड टैब में खुलती है, और SCID डेटाबेस को छोड़ा नहीं जा सकता।
 
 किसी डेटाबेस को प्रबंधित करने के लिए उसे [[page:library]] में चुनें:
 - {{label:Databases.Settings.ReferenceDatabase}} पर सही का निशान लगाएँ, ताकि वह एक्सप्लोरर, रेपर्टोयर बनाने, बाजी की रिपोर्ट की नई चालों और कोच के लिए डिफ़ॉल्ट संदर्भ डेटाबेस बन जाए।

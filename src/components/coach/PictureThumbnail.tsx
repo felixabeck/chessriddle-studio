@@ -5,7 +5,7 @@ import classes from "./PictureThumbnail.module.css";
 /**
  * A picture shown small beside a board for comparison, which opens larger on click: a lesson's
  * picture in the lesson dialog and on its card, and a picture of an imported document on the
- * import's review (plan 5c), and the pictures of a Coach or Assistant question. The picture is a
+ * import's review (plan 5c), and the pictures of a Coach question. The picture is a
  * data URL held by the caller.
  */
 export function PictureThumbnail({

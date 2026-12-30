@@ -123,6 +123,25 @@ describe("readAnswer", () => {
         });
     });
 
+    test("a link to a place of Studio is read by its name, an unnamed feedback link by the form's", async () => {
+        await readAnswer(
+            store,
+            answer([
+                { type: "text", text: "Open " },
+                { type: "studio", link: { target: "page:library", label: "Library" } },
+                { type: "text", text: " or write to us: " },
+                { type: "studio", link: { target: "feedback", label: "" } },
+            ]),
+            null,
+            "en-US",
+        );
+        const said = mocks.speechPlay.mock.calls[0][0].chunks
+            .map((chunk: { text: string }) => chunk.text)
+            .join(" ");
+        expect(said).toContain("Open Library");
+        expect(said).toContain("SendFeedback");
+    });
+
     test("the voice the player chose for the language reads", async () => {
         mocks.getSpeechCatalog.mockResolvedValue([HELPER, GERMAN, OTHER]);
         mocks.speechInstalled.mockResolvedValue([HELPER, GERMAN, OTHER]);

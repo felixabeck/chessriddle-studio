@@ -91,6 +91,11 @@ export interface SettingsBuildFacts {
     coachEnabled: boolean;
 }
 
+/** The facts of this build; `coachEnabled` is the one that is known only at run time. */
+export function settingsBuildFacts(coachEnabled: boolean): SettingsBuildFacts {
+    return { platform: import.meta.env.VITE_PLATFORM as string | undefined, coachEnabled };
+}
+
 export type SettingsTranslator = (key: string) => string;
 
 export interface SettingDescription<Id extends string = SettingId> {
@@ -708,7 +713,16 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             category: "coach",
             title: t("Settings.Coach.Model"),
             description: t("Settings.Coach.Model.Desc"),
-            keywords: ["coach", "assistant", "ai", "model", "provider", "connection", "effort"],
+            keywords: [
+                "coach",
+                "assistant",
+                "help",
+                "ai",
+                "model",
+                "provider",
+                "connection",
+                "effort",
+            ],
             shown: facts.coachEnabled,
         },
         {

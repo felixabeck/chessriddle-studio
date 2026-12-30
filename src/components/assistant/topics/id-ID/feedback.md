@@ -2,7 +2,7 @@
 id: feedback
 title: Masukan, log, menghapus data tersimpan, dan pembaruan
 summary: Kirim masukan, buka log aplikasi, muat ulang atau hapus data tersimpan, periksa versi aplikasi, dan pasang pembaruan.
-source: 8b0ca5aebb70e04f
+source: 6407c5ac04a8511e
 ---
 
 Gunakan [[feedback]] ({{label:Menu.Help.SendFeedback}}) untuk melaporkan masalah, menyarankan fitur, mengirim pujian, atau menyampaikan masukan lain langsung kepada pengembang.
@@ -11,7 +11,7 @@ Anda dapat membuka formulir masukan kapan saja lewat tombol {{label:Navigation.F
 
 Di formulir masukan Anda dapat memilih jenis ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}}, atau {{label:Feedback.Type.Other}}), menulis pesan (10 sampai 5.000 karakter), dan jika mau memasukkan alamat surel untuk balasan serta melampirkan tangkapan layar ({{label:Feedback.TakeScreenshot}}) atau gambar ({{label:Feedback.ChooseImage}}). Versi aplikasi dan sistem operasi Anda disertakan dalam pesan.
 
-Ketika Asisten menyiapkan draf masukan untuk Anda, mengeklik [[feedback]] membuka formulir yang sudah terisi dengan draf itu. Tidak ada yang dikirim sebelum Anda memeriksa teksnya dan mengeklik {{label:Feedback.Submit}}.
+Ketika Pelatih menyiapkan draf masukan untuk Anda, mengeklik [[feedback]] membuka formulir yang sudah terisi dengan draf itu. Tidak ada yang dikirim sebelum Anda memeriksa teksnya dan mengeklik {{label:Feedback.Submit}}.
 
 Alat untuk mengatasi masalah ada di [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Log**: buka [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) untuk membuka folder yang berisi berkas log aplikasi.

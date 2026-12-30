@@ -176,7 +176,7 @@ class BeforeUpdate extends Component<{ onBeforeUpdate: () => void; children: Rea
 }
 
 /**
- * Scrollable transcript frame shared by the Coach and the Assistant.
+ * Scrollable transcript frame of the Coach.
  *
  * Sticks to the end: while the reader is at the end of the transcript, it stays there whenever
  * the content grows or the frame shrinks, whatever grew it (a streamed chunk, a status line, the

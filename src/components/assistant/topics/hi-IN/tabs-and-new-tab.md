@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: टैब और नया टैब पेज
 summary: टैब खोलें, बदलें, क्रम में लगाएँ, नाम बदलें, प्रतिलिपि बनाएँ और बंद करें, और नया टैब पेज से काम शुरू करें।
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-सबसे ऊपर की नेविगेशन पंक्ति में ऐप का मेनू, [[page:library]] ({{label:SideBar.Library}}) का स्थायी लिंक, खुले हुए पेज टैब ([[page:accounts]], [[page:engines]], [[page:settings]]), आपके बोर्ड टैब, और {{label:Navigation.Feedback}} तथा {{label:Navigation.Assistant}} बटन होते हैं।
+सबसे ऊपर की नेविगेशन पंक्ति में ऐप का मेनू, [[page:library]] ({{label:SideBar.Library}}) का स्थायी लिंक, खुले हुए पेज टैब ([[page:accounts]], [[page:engines]], [[page:settings]]), आपके बोर्ड टैब, और {{label:Navigation.Feedback}} तथा {{label:Navigation.AskCoach}} बटन होते हैं।
 
 नया टैब खोलने के लिए {{label:Tab.NewTab}} (टैब पट्टी में प्लस बटन) पर क्लिक करें, {{label:Menu.File}} -> {{label:Menu.File.NewTab}} का उपयोग करें, या {{label:Settings.Keybinds.Actions.NEW_TAB}} शॉर्टकट दबाएँ। आप सीधे [[page:new-tab]] पर भी जा सकते हैं।
 

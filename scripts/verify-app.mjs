@@ -203,6 +203,7 @@
 // but refuses moves, a logic edit), and PT0, PT1 and PT-Close, which repeat the endgame flow's
 // startup, button and titlebar-close helpers.
 import { execFile as execFileCallback } from "node:child_process";
+import { createServer } from "node:http";
 import { chmodSync, existsSync, mkdirSync, statSync } from "node:fs";
 import {
   appendFile,
@@ -3508,6 +3509,44 @@ async function chooseApplicationMenuItem(session, names) {
     })`,
     [names],
   );
+  await clickAt(session, point.x, point.y);
+}
+
+/** Clicks an entry of the application menu's Help submenu. */
+async function openHelpEntry(session, name) {
+  await openApplicationMenu(session);
+  const help = await reachableStableCoordinates(
+    session,
+    "the Help submenu",
+    `[...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent.trim() === "Help")`,
+  );
+  // A submenu opens under the resting pointer; a click would close it again.
+  await session.call("POST", "/actions", {
+    actions: [
+      {
+        type: "pointer",
+        id: "mouse",
+        parameters: { pointerType: "mouse" },
+        actions: [{ type: "pointerMove", duration: 0, x: help.x, y: help.y, origin: "viewport" }],
+      },
+    ],
+  });
+  // The submenu stands outside its parent's box, which `reachableStableCoordinates` takes for
+  // clipped, so the entry is hit-tested here, at rest between two looks.
+  let last = null;
+  const point = await waitFor(`Help → ${name}`, async () => {
+    const seen = await session.execute(
+      `const entry = [...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent.trim() === arguments[0]);
+       if (!entry) return false;
+       const box = entry.getBoundingClientRect();
+       const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+       return entry.contains(document.elementFromPoint(x, y)) && { x, y };`,
+      [name],
+    );
+    const resting = seen && last && seen.x === last.x && seen.y === last.y;
+    last = seen;
+    return resting ? seen : false;
+  });
   await clickAt(session, point.x, point.y);
 }
 
@@ -18566,6 +18605,246 @@ async function virtualMicrophoneRecorders() {
   return outputs.split("\n").filter((line) => line.split("\t")[1] === source[0]).length;
 }
 
+/** The message the test model drafts for the feedback form. */
+const COACH_HELP_DRAFT = "Please add a shortcut that opens the Coach.";
+
+/**
+ * A model of this run only, on this computer, that speaks the OpenAI-compatible protocol. It
+ * answers by the newest question: about the font size it reads the help first, about feedback it
+ * prepares a draft, and about engines it gives a plain sentence. `questions` keeps what was asked, with
+ * the tool results of the last request.
+ */
+async function startCoachHelpModel() {
+  const requests = [];
+  const respond = (body) => {
+    const messages = body.messages ?? [];
+    const asked = messages.map(({ role }) => role).lastIndexOf("user");
+    const question = JSON.stringify(messages[asked]?.content ?? "");
+    const results = messages.slice(asked + 1).filter(({ role }) => role === "tool");
+    requests.push({ question, results: results.map(({ content }) => JSON.stringify(content)) });
+    const call = (name, args) => ({
+      tool_calls: [
+        {
+          index: 0,
+          id: `call-${requests.length}`,
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) },
+        },
+      ],
+    });
+    // Newest question first: a question carries what was looked up for the ones before it.
+    if (question.includes("How do I add an engine?")) {
+      return { content: "Add an engine on the Engines page." };
+    }
+    if (question.includes("shortcut")) {
+      return results.length === 0
+        ? call("draft_feedback", { feedback_type: "suggestion", message: COACH_HELP_DRAFT })
+        : { content: "I prepared the message. Read it and send it yourself." };
+    }
+    if (question.includes("font size")) {
+      return results.length === 0
+        ? call("studio_help", { topics: ["settings"], settings: true })
+        : { content: "Change it here: [[studio:setting:font-size]]." };
+    }
+    return { content: "The test model does not know this question." };
+  };
+  const server = createServer((request, response) => {
+    if (request.method === "GET") {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ object: "list", data: [{ id: "verify-model" }] }));
+      return;
+    }
+    let text = "";
+    request.on("data", (chunk) => (text += chunk));
+    request.on("end", () => {
+      const delta = respond(JSON.parse(text));
+      const choice = (fields) =>
+        `data: ${JSON.stringify({ choices: [{ index: 0, ...fields }] })}\n\n`;
+      response.setHeader("content-type", "text/event-stream");
+      response.end(
+        choice({ delta: { role: "assistant", ...delta } }) +
+          choice({ delta: {}, finish_reason: delta.tool_calls ? "tool_calls" : "stop" }) +
+          "data: [DONE]\n\n",
+      );
+    });
+  });
+  await new Promise((resolveListening, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolveListening);
+  });
+  return {
+    requests,
+    address: `http://127.0.0.1:${server.address().port}/v1`,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+async function verifyCoachHelp(appEnvironment, screenshotDirectory) {
+  const bus = appEnvironment?.DBUS_SESSION_BUS_ADDRESS;
+  if (!bus || bus === process.env.DBUS_SESSION_BUS_ADDRESS) {
+    throw new Error("the app does not run on the flow's private Secret Service");
+  }
+  const model = await startCoachHelpModel();
+  let session = null;
+  const screenshot = (name) =>
+    writeFlowScreenshot("coach-help", screenshotDirectory, `${name}.png`, session);
+  const composer = 'textarea[aria-label="Ask your Coach about your training, games or plan"]';
+  const ask = async (question) => {
+    await waitFor("the Coach's composer", () =>
+      session.execute(`return document.querySelector(${JSON.stringify(composer)}) !== null`),
+    );
+    await fillInput(session, composer, question);
+    await clickButton(session, "Send", true);
+  };
+  const lastAnswer = (text) =>
+    waitFor(`the answer "${text}"`, () =>
+      session.execute(
+        `const answer = [...document.querySelectorAll('[data-testid="personal-coach-answer"]')].at(-1);
+         if (!answer?.textContent.includes(arguments[0])) return false;
+         return { text: answer.textContent, links: [...answer.querySelectorAll('[data-testid="assistant-link"]')].map((link) => link.textContent.trim()) };`,
+        [text],
+      ),
+    );
+  const clickLastLink = async (label) => {
+    const link = await reachableStableCoordinates(
+      session,
+      `the link ${label}`,
+      `[...document.querySelectorAll('[data-testid="assistant-link"]')].filter((link) => link.textContent.trim() === arguments[0]).at(-1)`,
+      [label],
+    );
+    await clickAt(session, link.x, link.y);
+  };
+  try {
+    session = await Session.open(APP_BINARY);
+    const ready = await assertion(
+      "CH0 the app starts and saves the test model's connection",
+      async () => {
+        await waitForRendererIpcReady(session, "coach-help");
+        const saved = await invokeIpc(
+          session,
+          "__verifyCoachHelpIPC",
+          "coach_save_api_connection",
+          {
+            connection: { label: "Verify Coach Help", address: model.address, key: null },
+          },
+        );
+        await session.execute(
+          `localStorage.setItem("coach-selection", JSON.stringify({ connection: arguments[0], model: "verify-model", effort: null }));
+         setTimeout(() => location.reload(), 0); return true;`,
+          [saved.connection.handle],
+        );
+        await waitForRendererIpcReady(session, "coach-help reload");
+      },
+    );
+
+    const linked = await assertion(
+      "CH1 Help → Ask the Coach opens the one chat, which reads the help and links the setting",
+      async () => {
+        if (!ready) throw new Error("CH0 failed");
+        await goToCoach(session);
+        await openHelpEntry(session, "Ask the Coach");
+        await ask("Where do I change the font size?");
+        await clickButton(session, "Accept");
+        const answer = await lastAnswer("Change it here");
+        if (answer.links.join("|") !== "Font Size") {
+          throw new Error(`the answer links ${JSON.stringify(answer.links)}`);
+        }
+        const read = model.requests.at(-1).results.join("");
+        for (const expected of ["studio_help_result", "Font Size", "setting:font-size"]) {
+          if (!read.includes(expected)) throw new Error(`the help the model got lacks ${expected}`);
+        }
+        await screenshot("coach-help-answer");
+      },
+    );
+
+    await assertion("CH2 the link opens Settings with the setting marked", async () => {
+      if (!linked) throw new Error("CH1 failed");
+      await clickLastLink("Font Size");
+      await waitFor("the marked setting", () =>
+        session.execute(
+          `return document.querySelector('[data-setting-id="font-size"][data-highlighted="true"]') !== null`,
+        ),
+      );
+      await screenshot("coach-help-setting");
+    });
+
+    await assertion(
+      "CH3 a feedback draft fills the form, although the answer named no link, and does not send itself",
+      async () => {
+        if (!linked) throw new Error("CH1 failed");
+        await ask("Please tell the developer I want a shortcut for the Coach");
+        const answer = await lastAnswer("I prepared the message");
+        if (answer.links.join("|") !== "Send feedback") {
+          throw new Error(`the answer links ${JSON.stringify(answer.links)}`);
+        }
+        await clickLastLink("Send feedback");
+        await waitForDialogShown(session, "the feedback form");
+        const readForm = () =>
+          session.execute(
+            `const dialog = document.querySelector('[role="dialog"]');
+           return dialog && { message: dialog.querySelector('textarea')?.value, type: dialog.querySelector('input[type="radio"]:checked')?.value,
+             alert: dialog.querySelector('[role="alert"]')?.textContent ?? null,
+             send: [...dialog.querySelectorAll('button')].some((button) => /send/i.test(button.textContent) && !button.disabled) };`,
+          );
+        const form = await readForm();
+        if (
+          form.message !== COACH_HELP_DRAFT ||
+          form.type !== "suggestion" ||
+          !form.send ||
+          form.alert
+        ) {
+          throw new Error(`the form holds ${JSON.stringify(form)}`);
+        }
+        // A form that sends itself is empty, pending, gone or shows an error after a moment. That
+        // no send command runs at all is asserted by e2e/coach-help.spec.ts.
+        await new Promise((later) => setTimeout(later, 2_000));
+        const later = await readForm();
+        if (JSON.stringify(later) !== JSON.stringify(form)) {
+          throw new Error(`the form changed by itself to ${JSON.stringify(later)}`);
+        }
+        await screenshot("coach-help-feedback");
+        await clickButton(session, "Close dialog", true);
+      },
+    );
+
+    await assertion(
+      "CH4 at a board without an engine the same chat answers and says that it does not see the game",
+      async () => {
+        if (!linked) throw new Error("CH1 failed");
+        // In the flow's narrow window the dock covers the page.
+        await clickButton(session, "Close Coach", true);
+        await clickButton(session, "New Tab", true);
+        await clickButton(session, "Analysis Board");
+        await waitFor("the board", () =>
+          session.execute(`return document.querySelector('cg-board') !== null`),
+        );
+        await openHelpEntry(session, "Ask the Coach");
+        await waitFor("the line about the missing engine", () =>
+          session.execute(
+            `return document.querySelector('[data-testid="personal-coach-no-engine"]') !== null && document.querySelector('[data-testid="coach-dock"]') === null`,
+          ),
+        );
+        await ask("How do I add an engine?");
+        await lastAnswer("Add an engine on the Engines page.");
+        const asked = model.requests.at(-1).question;
+        if (
+          !asked.includes("How do I add an engine?") ||
+          /[a-zA-Z1-8]+\/[a-zA-Z1-8]+\/\S+ [wb] /.test(asked)
+        ) {
+          throw new Error(`the question went out with a position: ${asked.slice(0, 600)}`);
+        }
+        await screenshot("coach-help-board");
+      },
+    );
+  } finally {
+    model.close();
+    await session?.quit();
+  }
+}
+
 async function verifyCoachVoice(profileDirectory, appEnvironment, screenshotDirectory) {
   let session = null;
   const { screenshot } = endgameFlowTools("coach-voice", () => session, screenshotDirectory);
@@ -19622,6 +19901,16 @@ export const FLOWS = [
     takesPictures: true,
     run: ({ profileDirectory, screenshotDirectory }) =>
       verifyBookReader(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--coach-help",
+    summary:
+      "the Coach explains Studio with a test model on this computer: help read, a link to the setting, a feedback draft, a board without an engine",
+    needs: "private keyring",
+    environment: ({ profileDirectory, env }) => startPrivateSecretService(profileDirectory, env),
+    takesPictures: true,
+    run: ({ appEnvironment, screenshotDirectory }) =>
+      verifyCoachHelp(appEnvironment, screenshotDirectory),
   },
   {
     flag: "--coach-notebook",

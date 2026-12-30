@@ -1,4 +1,4 @@
-//! The bounded model loop shared by Coach and Assistant turns.
+//! The bounded model loop of a Coach turn.
 //!
 //! Runs at most [`MAX_ROUNDS`] rounds against a [`ModelBackend`], executes at most
 //! [`MAX_TOOL_CALLS_PER_ROUND`] tool calls per round while answering surplus calls with an error,

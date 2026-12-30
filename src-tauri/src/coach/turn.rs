@@ -135,7 +135,6 @@ pub(crate) mod tests {
         pub(crate) messages: Vec<Message>,
         pub(crate) effort: Option<String>,
         pub(crate) tools: Vec<&'static str>,
-        pub(crate) namespace: ToolNamespace,
     }
 
     /// A model double: answers each round from a script and records what it was sent.
@@ -179,7 +178,6 @@ pub(crate) mod tests {
                     messages: request.messages.to_vec(),
                     effort: request.effort.map(str::to_owned),
                     tools: request.tools.iter().map(|tool| tool.name).collect(),
-                    namespace: request.namespace,
                 });
                 seen.len() - 1
             };

@@ -2459,16 +2459,16 @@ pub(crate) mod tests {
         let tools = [tool()];
         let chatgpt = backend(&server, Arc::default());
 
-        // Assistant turn: "studio_help" namespace.
+        // Personal turn at a board.
         chatgpt
             .round(
                 RoundRequest {
                     model: "gpt-test",
                     effort: None,
-                    system: "You are the Assistant.",
+                    system: "You are the Coach at a board.",
                     messages: &question(),
                     tools: &tools,
-                    namespace: crate::coach::assistant::ASSISTANT_TOOL_NAMESPACE,
+                    namespace: crate::coach::personal::PERSONAL_BOARD_TOOL_NAMESPACE,
                     cache_key: None,
                 },
                 &mut |_| {},
@@ -2515,10 +2515,13 @@ pub(crate) mod tests {
 
         let requests = seen.lock().unwrap();
         assert_eq!(requests[0].1["tools"][0]["type"], "namespace");
-        assert_eq!(requests[0].1["tools"][0]["name"], "studio_help");
+        assert_eq!(
+            requests[0].1["tools"][0]["name"],
+            crate::coach::personal::PERSONAL_BOARD_TOOL_NAMESPACE.name
+        );
         assert_eq!(
             requests[0].1["tools"][0]["description"],
-            crate::coach::assistant::ASSISTANT_TOOL_NAMESPACE.description
+            crate::coach::personal::PERSONAL_BOARD_TOOL_NAMESPACE.description
         );
         assert_eq!(requests[1].1["tools"][0]["type"], "namespace");
         assert_eq!(requests[1].1["tools"][0]["name"], "coach_notebook");

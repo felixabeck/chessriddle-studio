@@ -2,14 +2,14 @@
 id: databases
 title: 数据库、开局探索器、局面搜索、棋手与赛事
 summary: 添加或下载棋局数据库、选择参考数据库、在探索器中搜索局面，以及浏览对局、棋手和赛事。
-source: 2511a82314523dab
+source: 31d0d10eaca9bcbc
 ---
 
 数据库与您的 PGN 文件一起位于 [[page:library]] ({{label:SideBar.Library}}) 中，并保存在 [[setting:databases-directory]]。
 
 要添加数据库，请打开 [[page:library]] 并点击 {{label:Library.AddDatabase}}：
 - {{label:Databases.Add.Web}}：从目录中下载精选棋局数据库。
-- {{label:Common.Local}}：选择本地 PGN 文件（包括 `.pgn.zst` 或 `.pgn.bz2`）、ChessBase 数据库或压缩包（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）或 SCID 数据库（`.si4`、`.si5`），输入 {{label:Common.Name}} 和可选的 {{label:Common.Description}}，然后点击 {{label:Databases.Add.Convert}}。
+- {{label:Common.Local}}：选择本地 PGN 文件（包括 `.pgn.zst` 或 `.pgn.bz2`）、ChessBase 数据库或压缩包（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）或 SCID 数据库（`.si4`、`.si5`），输入 {{label:Common.Name}} 和可选的 {{label:Common.Description}}，然后点击 {{label:Databases.Add.Convert}}。ChessBase 文件也可以拖放到窗口上，其他文件则不行：拖放到那里的 PGN 文件会在棋盘标签页中打开，SCID 数据库无法拖放。
 
 在 [[page:library]] 中选择一个数据库以进行管理：
 - 勾选 {{label:Databases.Settings.ReferenceDatabase}}，将其设为开局探索器、开局库构建器、对局报告新着和 Coach 的默认参考数据库。

@@ -10,7 +10,7 @@ You can open the feedback form at any time from the {{label:Navigation.Feedback}
 
 In the feedback form you can choose a type ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}}, or {{label:Feedback.Type.Other}}), write a message (10 to 5,000 characters), optionally enter an email address for a reply, and optionally attach a screenshot ({{label:Feedback.TakeScreenshot}}) or image ({{label:Feedback.ChooseImage}}). Your app version and operating system are included with the message.
 
-When the Assistant prepares a feedback draft for you, clicking [[feedback]] opens the form prefilled with that draft. Nothing is sent until you review the text and click {{label:Feedback.Submit}}.
+When the Coach prepares a feedback draft for you, clicking [[feedback]] opens the form prefilled with that draft. Nothing is sent until you review the text and click {{label:Feedback.Submit}}.
 
 Troubleshooting tools live in [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Logs**: open [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) to open the folder containing the application log files.

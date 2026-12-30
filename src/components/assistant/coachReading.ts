@@ -245,7 +245,7 @@ export async function speechWords(language: string): Promise<AnswerSpeechWords |
 function linkLabel(
     t: Awaited<ReturnType<typeof translationFor>>,
     language: string,
-    segment: Extract<PersonalSegment, { type: "game" | "puzzle" | "repertoire" }>,
+    segment: Extract<PersonalSegment, { type: "game" | "puzzle" | "repertoire" | "studio" }>,
 ): string {
     switch (segment.type) {
         case "game":
@@ -255,6 +255,9 @@ function linkLabel(
         case "repertoire":
             // English SAN: the reading turns it into the answer language's move words.
             return repertoireLinkParts(segment.link, (san) => san).join(", ");
+        case "studio":
+            // Unnamed only when the feedback form's name could not be asked.
+            return segment.link.label || t("Menu.Help.SendFeedback");
     }
 }
 

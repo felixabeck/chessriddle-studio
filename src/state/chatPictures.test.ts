@@ -8,7 +8,6 @@ import {
     MAX_KEPT_CHAT_PICTURES,
     userHistoryItem,
 } from "./aiTurnController";
-import { assistantHistory } from "./assistant";
 
 const picture = (index: number) => `data:image/jpeg;base64,${index}`;
 
@@ -42,24 +41,5 @@ describe("pictures of a conversation", () => {
             role: "user",
             text: "Hi",
         });
-    });
-
-    test("the Assistant's history carries a completed question's picture count", () => {
-        const history = assistantHistory({
-            id: "c",
-            messages: [
-                { ...question("What is this panel?", 2, 0) },
-                {
-                    id: "a",
-                    role: "assistant",
-                    segments: [{ type: "text", text: "Engines." }],
-                    state: "completed",
-                },
-            ],
-        });
-        expect(history).toEqual([
-            { role: "user", text: "What is this panel?", pictures: 2 },
-            { role: "assistant", text: "Engines." },
-        ]);
     });
 });

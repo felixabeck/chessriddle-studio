@@ -61,14 +61,14 @@ use super::{
     review_cache::{BoardGameIdentity, ReviewCache, ReviewCacheError},
     scoresheet_photo_store::{photo_dir_opener, PhotoDirOpener},
     stats::Statistics,
+    studio_help::{self, StudioHelpTools},
     studio_tools::{self, StudioTools},
     tools::{self, ToolActivity, ToolSource},
     training_options::{self, TrainingOptionsTool},
     training_write_tools::{self, TrainingWriteTools},
     turn,
     turn_usage::{self, ConversationContext, MeteredBackend, TurnEnding, TurnUsage},
-    HistoryEntry, MAX_GAME_BYTES, MAX_MODEL_CHARS, MAX_REPERTOIRE_BYTES, MAX_TAB_CHARS,
-    MAX_TURN_PLIES,
+    MAX_GAME_BYTES, MAX_MODEL_CHARS, MAX_REPERTOIRE_BYTES, MAX_TAB_CHARS, MAX_TURN_PLIES,
 };
 use crate::{
     chessriddle::AccountOwner,
@@ -94,7 +94,8 @@ pub(crate) const PERSONAL_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     description: "Read the player's notebook, training records, reviewed games and the files \
 attached to training materials, look up players, games and move statistics in the player's \
 databases, look positions up in the repertoire, prepare for an opponent, read the practice \
-results, and write or update the Coach's own notes and the player's profile.",
+results, read how Studio works, and write or update the Coach's own notes and the player's \
+profile.",
 };
 
 /// The namespace of a personal Coach turn with a board part, which also offers the board's
@@ -105,7 +106,7 @@ pub(crate) const PERSONAL_BOARD_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
         "Read the player's notebook, training records, reviewed games and the files attached \
 to training materials, look up players, games and move statistics in the player's databases, \
 look positions up in the repertoire, prepare for an opponent, read the practice results, \
-write or update the Coach's own notes and the player's profile, and ask the chess engine and the \
+read how Studio works, write or update the Coach's own notes and the player's profile, and ask the chess engine and the \
 player's reference database about the position on the board.",
 };
 
@@ -230,8 +231,12 @@ pub(crate) struct PersonalHistoryMessage {
 }
 
 impl PersonalHistoryMessage {
+    pub(super) fn is_user(&self) -> bool {
+        matches!(self.role, PersonalHistoryRole::User)
+    }
+
     /// The message as the provider reads it, with its pictures, its stop or its failure noted.
-    fn noted_text(&self) -> std::borrow::Cow<'_, str> {
+    pub(super) fn noted_text(&self) -> std::borrow::Cow<'_, str> {
         if !self.is_user() && self.stopped == Some(true) {
             return super::with_stopped_note(&self.text).into();
         }
@@ -239,20 +244,6 @@ impl PersonalHistoryMessage {
             return super::with_failed_note(&self.text).into();
         }
         super::noted_history_text(&self.text, self.is_user(), self.pictures)
-    }
-}
-
-impl HistoryEntry for PersonalHistoryMessage {
-    fn is_user(&self) -> bool {
-        matches!(self.role, PersonalHistoryRole::User)
-    }
-
-    fn text_len(&self) -> usize {
-        self.noted_text().len()
-    }
-
-    fn into_text(self) -> String {
-        self.noted_text().into_owned()
     }
 }
 
@@ -427,6 +418,8 @@ pub(crate) enum PersonalActivitySource {
     ReadingOpeningBooks,
     /// The Coach reads what the player can train with (`training_options`).
     ReadingTrainingOptions,
+    /// The Coach reads Studio's help topics or its list of settings (`studio_help`).
+    ReadingHelp,
     /// Studio asks for the answer again because a line in it is not legal; the
     /// answer shown so far stays until the checked one replaces it.
     CheckingAnswer,
@@ -1549,6 +1542,8 @@ struct PersonalExecutor<'a, 'b> {
     practice: PracticeSessionTools,
     /// `training_options`, in every personal turn.
     training_options: TrainingOptionsTool,
+    /// `studio_help` and `draft_feedback`, in every personal turn.
+    help: StudioHelpTools,
     board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
     /// `write_game_notes` and `undo_changes`, in every personal turn (area 1).
     game_notes: NoteWriteTools<'a>,
@@ -1614,6 +1609,9 @@ impl PersonalExecutor<'_, '_> {
         if let Some(result) = self.training_options.execute(call, on_activity).await {
             return result;
         }
+        if let Some(result) = self.help.execute(call, on_activity).await {
+            return result;
+        }
         if let Some((request, board)) = self.board.as_mut() {
             if call.name == tools::ANALYSE || call.name == tools::OPENING_STATS {
                 return tools::execute(
@@ -1650,7 +1648,10 @@ impl ToolExecutor<PersonalActivity> for PersonalExecutor<'_, '_> {
     }
 
     async fn without_words(&mut self) -> WithoutWords {
-        self.notes.without_words().await
+        match self.help.without_words() {
+            WithoutWords::Nothing => self.notes.without_words().await,
+            answer => answer,
+        }
     }
 }
 
@@ -2073,6 +2074,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     tool_list.extend(studio_tools::tool_specs());
     tool_list.extend(practice_sessions::tool_specs());
     tool_list.extend(training_options::tool_specs());
+    tool_list.extend(studio_help::tool_specs());
     if board.is_some() {
         tool_list.extend(tools::specs_with_game_moves(with_statistics));
     }
@@ -2210,6 +2212,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             turn_id.to_owned(),
             cancellation.clone(),
         ),
+        help: StudioHelpTools::new(context.tool_bridge.clone(), cancellation.clone()),
         game_notes: NoteWriteTools::new(
             Arc::clone(notebook),
             Arc::clone(material_files),
@@ -2359,8 +2362,11 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             };
         }
     }
-    // Step 9: the game marks become links before the answer is completed; the text keeps them.
-    let segments = match answer_links(cancellation).link(shown).await {
+    // Step 9: the marks become links before the answer is completed; the text keeps them.
+    let segments = match answer_links(cancellation)
+        .link(shown, executor.help.into_draft())
+        .await
+    {
         Ok(segments) => segments,
         Err(personal_game_links::LinkingCancelled) => {
             return TurnOutcome::Failed {
@@ -2434,6 +2440,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::ReadingPractice
                 | PersonalActivitySource::ReadingOpeningBooks
                 | PersonalActivitySource::ReadingTrainingOptions
+                | PersonalActivitySource::ReadingHelp
                 | PersonalActivitySource::CheckingAnswer => None,
             },
         }
@@ -6028,7 +6035,9 @@ pub(crate) mod tests {
                         cancellation: &cancellation,
                     };
                     let end =
-                        driver::drive(&emitter, turn, &cancellation, Duration::from_secs(5)).await;
+                        driver::drive_to_end(&emitter, turn, &cancellation, Duration::from_secs(5))
+                            .await
+                            .update;
                     wait_for_store(&store, "turn-deadline-wait").await;
                     end
                 }
@@ -6117,8 +6126,14 @@ pub(crate) mod tests {
                         context: Arc::default(),
                         cancellation: &cancellation,
                     };
-                    let end =
-                        driver::drive(&emitter, turn, &cancellation, Duration::from_secs(60)).await;
+                    let end = driver::drive_to_end(
+                        &emitter,
+                        turn,
+                        &cancellation,
+                        Duration::from_secs(60),
+                    )
+                    .await
+                    .update;
                     wait_for_store(&store, "turn-cancel-wait").await;
                     end
                 }
@@ -6179,7 +6194,9 @@ pub(crate) mod tests {
                 context: Arc::default(),
                 cancellation: &cancellation,
             };
-            let end = driver::drive(&emitter, turn, &cancellation, Duration::from_secs(60)).await;
+            let end = driver::drive_to_end(&emitter, turn, &cancellation, Duration::from_secs(60))
+                .await
+                .update;
             wait_for_store(&store, "turn-wait-fault").await;
             assert_eq!(
                 end,
@@ -11362,6 +11379,99 @@ pub(crate) mod tests {
         );
     }
 
+    /// A question about Studio: the turn reads the help, prepares feedback, and its answer without
+    /// words still shows the draft; the next answer links a setting and keeps its mark in the text.
+    #[tokio::test]
+    async fn a_turn_explains_studio_and_shows_its_feedback_draft() {
+        use crate::coach::{
+            personal_bridge::{BridgeFailure, PersonalToolCall, PersonalToolOutcome},
+            studio_help::{ResolvedStudioLink, DRAFT_FEEDBACK, STUDIO_HELP},
+        };
+        struct Window;
+        #[async_trait::async_trait]
+        impl PersonalToolBridge for Window {
+            async fn ask(
+                &self,
+                call: PersonalToolCall,
+                _cancellation: &CancellationToken,
+            ) -> Result<PersonalToolOutcome, BridgeFailure> {
+                Ok(match call {
+                    PersonalToolCall::StudioHelp { topics, .. } => {
+                        assert_eq!(topics, ["engines"]);
+                        PersonalToolOutcome::StudioHelp {
+                            text: "Add one in [[studio:page:engines]].".into(),
+                        }
+                    }
+                    PersonalToolCall::StudioLinks { targets } => PersonalToolOutcome::StudioLinks {
+                        links: targets
+                            .into_iter()
+                            .map(|target| ResolvedStudioLink {
+                                label: target.to_uppercase(),
+                                target,
+                            })
+                            .collect(),
+                    },
+                    _ => return Err(BridgeFailure::Unavailable),
+                })
+            }
+        }
+        let tool = |name: &str, arguments: &str| {
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: name.into(),
+                    name: name.into(),
+                    arguments: arguments.into(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            })
+        };
+        let mut talk = Talk::new();
+        talk.tool_bridge = Some(Arc::new(Window));
+
+        let written = "Open [[studio:page:engines]].";
+        let backend = ScriptedBackend::new(vec![
+            tool(STUDIO_HELP, r#"{"topics": ["engines"]}"#),
+            answer(written),
+        ]);
+        let request = page_request("How do I add an engine?");
+        let TurnOutcome::Completed(answered) = talk.turn(&backend, &request, None).await else {
+            panic!("the turn failed");
+        };
+        assert_eq!(answered.text, written);
+        assert!(
+            matches!(&answered.segments[1], PersonalSegment::Studio { link }
+                if link.target == "page:engines" && link.label == "PAGE:ENGINES" && link.draft.is_none()),
+            "{:?}",
+            answered.segments
+        );
+        let seen = backend.seen_messages.lock().unwrap().clone();
+        let result = format!("{:?}", seen[1].last().unwrap());
+        assert!(result.contains("<studio_help_result>"), "{result}");
+
+        let backend = ScriptedBackend::new(vec![
+            tool(
+                DRAFT_FEEDBACK,
+                r#"{"feedback_type": "bug", "message": "The engine list stays empty."}"#,
+            ),
+            // Asked once more, the model again says nothing.
+            answer(""),
+            answer(""),
+        ]);
+        let request = page_request("The list is empty, tell them.");
+        let outcome = talk.turn(&backend, &request, None).await;
+        let TurnOutcome::Completed(answered) = outcome else {
+            panic!("a draft without words is an answer: {outcome:?}");
+        };
+        let [PersonalSegment::Studio { link }] = &answered.segments[..] else {
+            panic!("{:?}", answered.segments);
+        };
+        assert_eq!(
+            link.draft.as_ref().unwrap().message,
+            "The engine list stays empty."
+        );
+    }
+
     /// Step 19, E: a driven turn's `save_background` saves that turn's question (the turn wires
     /// it into the tools), the next question's briefing carries it first, and the look-up record
     /// keeps the call's status without its result's text.
@@ -13930,6 +14040,75 @@ pub(crate) mod tests {
                     "the finished answer has the same: {mark:?}"
                 );
             }
+        }
+
+        /// The feedback form is linked by the finished answer alone, which knows whether a draft
+        /// goes with it.
+        #[tokio::test]
+        async fn a_running_answer_links_places_of_studio_but_not_the_feedback_form() {
+            use crate::coach::{
+                personal_bridge::{BridgeFailure, PersonalToolCall, PersonalToolOutcome},
+                studio_help::ResolvedStudioLink,
+            };
+            struct Window;
+            #[async_trait]
+            impl PersonalToolBridge for Window {
+                async fn ask(
+                    &self,
+                    call: PersonalToolCall,
+                    _cancellation: &CancellationToken,
+                ) -> Result<PersonalToolOutcome, BridgeFailure> {
+                    let PersonalToolCall::StudioLinks { targets } = call else {
+                        return Err(BridgeFailure::Unavailable);
+                    };
+                    Ok(PersonalToolOutcome::StudioLinks {
+                        links: targets
+                            .into_iter()
+                            .map(|target| ResolvedStudioLink {
+                                label: target.to_uppercase(),
+                                target,
+                            })
+                            .collect(),
+                    })
+                }
+            }
+            let (cache, _dir, _) = cache_with(PLAYED).await;
+            let told: Arc<Mutex<Vec<LiveMarks>>> = Arc::default();
+            let backend = WaitsForMarks {
+                text: "Write [[studio: feedback ]] or open [[studio:page:library]].".into(),
+                after: 1,
+                told: Arc::clone(&told),
+            };
+            let recorder = Arc::clone(&told);
+            let context = TurnContext::default()
+                .with_tool_bridge(Arc::new(Window))
+                .with_marks(Arc::new(move |marks| recorder.lock().unwrap().push(marks)));
+            let answer = completed(
+                tokio::time::timeout(
+                    Duration::from_secs(20),
+                    run(
+                        &cache,
+                        &backend,
+                        &base_request("Where are my files?"),
+                        None,
+                        &context,
+                        &CancellationToken::new(),
+                    ),
+                )
+                .await
+                .expect("the page is linked while the model writes"),
+            );
+            // One look-up after the other, so the form's mark was handled before the page's.
+            let told = std::mem::take(&mut *told.lock().unwrap());
+            let [LiveMarks::Resolved(marks)] = &told[..] else {
+                panic!("{told:?}");
+            };
+            assert_eq!(marks.len(), 1);
+            assert_eq!(marks[0].written, "studio:page:library");
+            assert!(answer.segments.contains(&marks[0].segment));
+            assert!(answer.segments.iter().any(
+                |segment| matches!(segment, PersonalSegment::Studio { link } if link.target == "feedback")
+            ));
         }
 
         #[tokio::test]

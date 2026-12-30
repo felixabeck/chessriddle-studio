@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: タブと「新しいタブ」ページ
 summary: タブを開く、切り替える、並べ替える、名前を変える、複製する、閉じる方法と、「新しいタブ」ページからの始め方です。
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-上部のナビゲーション行には、アプリケーションメニュー、[[page:library]]（{{label:SideBar.Library}}）への固定リンク、開いているページタブ（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、盤のタブ、「{{label:Navigation.Feedback}}」ボタンと「{{label:Navigation.Assistant}}」ボタンがあります。
+上部のナビゲーション行には、アプリケーションメニュー、[[page:library]]（{{label:SideBar.Library}}）への固定リンク、開いているページタブ（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、盤のタブ、「{{label:Navigation.Feedback}}」ボタンと「{{label:Navigation.AskCoach}}」ボタンがあります。
 
 新しいタブを開くには、「{{label:Tab.NewTab}}」（タブ列のプラスボタン）をクリックするか、{{label:Menu.File}} -> {{label:Menu.File.NewTab}} を使うか、「{{label:Settings.Keybinds.Actions.NEW_TAB}}」のショートカットを押します。[[page:new-tab]] に直接移動することもできます。
 

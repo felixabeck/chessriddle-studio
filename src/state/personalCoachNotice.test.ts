@@ -34,7 +34,8 @@ const V25_KEY = "personal-coach-notice-accepted-v25";
 const V26_KEY = "personal-coach-notice-accepted-v26";
 const V27_KEY = "personal-coach-notice-accepted-v27";
 const V28_KEY = "personal-coach-notice-accepted-v28";
-const NEW_KEY = "personal-coach-notice-accepted-v29";
+const V29_KEY = "personal-coach-notice-accepted-v29";
+const NEW_KEY = "personal-coach-notice-accepted-v30";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -85,6 +86,8 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         localStorage.setItem(V21_KEY, JSON.stringify(["conn-1"]));
         // Accepted under the opening-books text: asked once more for ChessDB's evaluations.
         localStorage.setItem(V28_KEY, JSON.stringify(["conn-1"]));
+        // Accepted before the Coach explained Studio: asked once more for the setup facts it reads.
+        localStorage.setItem(V29_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -442,6 +445,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V26_KEY,
         V27_KEY,
         V28_KEY,
+        V29_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -462,7 +466,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(29);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(30);
     });
 
     test("without any earlier key nothing has changed", async () => {

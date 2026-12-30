@@ -19,7 +19,7 @@ export function personalGameLinkLabel(
 
 /**
  * A button in a personal Coach answer that opens one of the player's games with its review
- * (step 9): the Assistant link's look, in the flow of the text.
+ * (step 9): a link's look in an answer, in the flow of the text.
  */
 export function PersonalCoachGameLink({
   game,

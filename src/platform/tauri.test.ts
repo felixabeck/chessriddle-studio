@@ -41,7 +41,6 @@ const mocks = vi.hoisted(() => ({
     coachSaveApiConnection: vi.fn(),
     coachRemoveConnection: vi.fn(),
     coachModels: vi.fn(),
-    assistantTurn: vi.fn(),
     coachSignInChatgpt: vi.fn(),
     coachBeginGrokSignIn: vi.fn(),
     coachFinishGrokSignIn: vi.fn(),
@@ -455,7 +454,6 @@ test.each([
     "coachSaveApiConnection",
     "coachRemoveConnection",
     "coachModels",
-    "assistantTurn",
     "personalTurn",
     "personalToolAnswer",
     "coachSignInChatgpt",
@@ -506,8 +504,6 @@ test.each([
                 return tauri.coachRemoveConnection("handle");
             case "coachModels":
                 return tauri.coachModels("handle");
-            case "assistantTurn":
-                return tauri.assistantTurn("turn-id", "ticket", {} as never);
             case "personalTurn":
                 return tauri.personalTurn("turn-id", "ticket", {} as never);
             case "personalToolAnswer":
@@ -1450,7 +1446,6 @@ vi.mock("@/bindings/generated", () => ({
         coachSaveApiConnection: mocks.coachSaveApiConnection,
         coachRemoveConnection: mocks.coachRemoveConnection,
         coachModels: mocks.coachModels,
-        assistantTurn: mocks.assistantTurn,
         personalTurn: mocks.personalTurn,
         personalToolAnswer: mocks.personalToolAnswer,
         coachSignInChatgpt: mocks.coachSignInChatgpt,
@@ -1642,7 +1637,6 @@ vi.mock("@/bindings/generated", () => ({
             "nativeDatabaseSelected",
             "completionChanged",
             "bestMovesPayload",
-            "assistantTurnEvent",
             "personalTurnEvent",
             "personalToolRequest",
             "personalToolCancel",
@@ -1779,7 +1773,6 @@ describe("tauri command facade", () => {
         ["nativeDatabaseSelected", "nativeDatabaseSelected"],
         ["completionChanged", "completionChanged"],
         ["bestMoves", "bestMovesPayload"],
-        ["assistantTurn", "assistantTurnEvent"],
         ["personalTurn", "personalTurnEvent"],
         ["personalToolRequest", "personalToolRequest"],
         ["personalToolCancel", "personalToolCancel"],

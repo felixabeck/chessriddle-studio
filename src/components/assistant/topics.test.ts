@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import rustSource from "../../../src-tauri/src/coach/mod.rs?raw";
 import {
     visibleSettingCategories,
     type SettingsBuildFacts,
 } from "@/components/settings/settingsDescription";
 import { supportedLocales, type SupportedLocale } from "@/i18n";
-import { shippedCatalogues } from "@/tests/catalogues";
 import deDE from "@/translation/de-DE.json";
 import enUS from "@/translation/en-US.json";
 import { buildAssistantTargets } from "./targets";
@@ -17,21 +15,10 @@ import {
     loadHelpTopics,
     loadLocalizedTopicFiles,
     parseHelpTopic,
-    resolveHelpTopic,
     setHelpTopicsLoaderForTests,
 } from "./topics";
 import { rawHelpTopics } from "./topics/bundle";
 import { parseTopicFrontmatter } from "./topics/format";
-
-// Mirrors the `MAX_ASSISTANT_*` constants in `src-tauri/src/coach/mod.rs`.
-const NATIVE_BOUNDS = {
-    MAX_ASSISTANT_TOPICS: 64,
-    MAX_ASSISTANT_ID_CHARS: 128,
-    MAX_ASSISTANT_TITLE_CHARS: 200,
-    MAX_ASSISTANT_SUMMARY_CHARS: 400,
-    MAX_ASSISTANT_TOPIC_BODY_BYTES: 32 * 1024,
-    MAX_ASSISTANT_TOPICS_TOTAL_BYTES: 512 * 1024,
-} as const;
 
 const PLATFORMS = ["darwin", "linux", "win32"] as const;
 const PAGE_TARGETS = [
@@ -83,37 +70,7 @@ function sortedMultiset(values: readonly string[]): string[] {
     return [...values].sort();
 }
 
-function utf8Bytes(value: string): number {
-    return new TextEncoder().encode(value).byteLength;
-}
-
-function charCount(value: string): number {
-    return [...value].length;
-}
-
-function parseRustUsizeConstant(source: string, name: string): number {
-    const match = new RegExp(`const\\s+${name}:\\s*usize\\s*=\\s*([^;]+);`).exec(source);
-    if (!match) {
-        throw new Error(`Could not find Rust constant ${name} in src-tauri/src/coach/mod.rs`);
-    }
-    const expr = match[1].replace(/_/g, "").trim();
-    const parts = expr.split("*").map((part) => Number(part.trim()));
-    if (parts.some((part) => !Number.isInteger(part))) {
-        throw new Error(`Unsupported constant expression for ${name}: ${expr}`);
-    }
-    return parts.reduce((acc, part) => acc * part, 1);
-}
-
 describe("help topics", () => {
-    test("mirrored native bounds match src-tauri/src/coach/mod.rs", () => {
-        for (const [name, expected] of Object.entries(NATIVE_BOUNDS)) {
-            expect({ name, value: parseRustUsizeConstant(rustSource, name) }).toEqual({
-                name,
-                value: expected,
-            });
-        }
-    });
-
     test("topics have unique kebab-case ids and non-empty fields", () => {
         expect(rawHelpTopics.length).toBeGreaterThan(0);
         const ids = new Set<string>();
@@ -136,37 +93,6 @@ describe("help topics", () => {
         expect(() =>
             parseTopicFrontmatter("---\nid: ok\ninvalid line\n---\nBody", "malformed.md"),
         ).toThrow("Invalid frontmatter line in malformed.md: invalid line");
-    });
-
-    test("every topic stays within native bounds", () => {
-        expect(rawHelpTopics.length).toBeLessThanOrEqual(NATIVE_BOUNDS.MAX_ASSISTANT_TOPICS);
-
-        for (const translator of [enTranslator, deTranslator]) {
-            let totalBytes = 0;
-            const violations: string[] = [];
-            for (const raw of rawHelpTopics) {
-                const resolved = resolveHelpTopic(raw, translator);
-                if (charCount(resolved.id) > NATIVE_BOUNDS.MAX_ASSISTANT_ID_CHARS) {
-                    violations.push(`${raw.id}: id length`);
-                }
-                if (charCount(resolved.title) > NATIVE_BOUNDS.MAX_ASSISTANT_TITLE_CHARS) {
-                    violations.push(`${raw.id}: title length`);
-                }
-                if (charCount(resolved.summary) > NATIVE_BOUNDS.MAX_ASSISTANT_SUMMARY_CHARS) {
-                    violations.push(`${raw.id}: summary length`);
-                }
-                if (utf8Bytes(resolved.body) > NATIVE_BOUNDS.MAX_ASSISTANT_TOPIC_BODY_BYTES) {
-                    violations.push(`${raw.id}: body bytes`);
-                }
-                totalBytes +=
-                    utf8Bytes(resolved.id) +
-                    utf8Bytes(resolved.title) +
-                    utf8Bytes(resolved.summary) +
-                    utf8Bytes(resolved.body);
-            }
-            expect(violations).toEqual([]);
-            expect(totalBytes).toBeLessThanOrEqual(NATIVE_BOUNDS.MAX_ASSISTANT_TOPICS_TOTAL_BYTES);
-        }
     });
 
     test("every label reference names a key present in en-US.json", () => {
@@ -441,7 +367,7 @@ describe("help topics", () => {
 
             const aiTopic = deTopics.find((topic) => topic.id === "ai-connections");
             expect(aiTopic).toBeDefined();
-            expect(aiTopic!.body).toContain("KI-Verbindungen versorgen sowohl den Coach");
+            expect(aiTopic!.body).toContain("KI-Verbindungen versorgen den Coach");
             expect(aiTopic!.body).toContain(deCatalogue["Settings.AI"]);
             expect(aiTopic!.body).toContain(deCatalogue["SideBar.Engines"]);
         });
@@ -523,9 +449,6 @@ describe("help topics", () => {
         // Every section has its heading and at least one item.
         expect(noticeKeys.filter((key) => key.endsWith(".Title"))).toHaveLength(4);
         expect(noticeKeys.length).toBeGreaterThan(8);
-        const catalogues = new Map(
-            shippedCatalogues().map(({ locale, translation }) => [locale, translation]),
-        );
         for (const locale of ["en-US", ...REQUIRED_TRANSLATED_LOCALES]) {
             const source =
                 locale === "en-US"
@@ -536,16 +459,6 @@ describe("help topics", () => {
                 locale,
                 refs: sortedMultiset(noticeKeys),
             });
-            // The notice's texts make the page long: it must still fit the native bound.
-            const translation = catalogues.get(locale)!;
-            const { body } = resolveHelpTopic(
-                parseHelpTopic(source, locale),
-                (key) => translation[key] ?? key,
-            );
-            expect({
-                locale,
-                fits: utf8Bytes(body) <= NATIVE_BOUNDS.MAX_ASSISTANT_TOPIC_BODY_BYTES,
-            }).toEqual({ locale, fits: true });
         }
     });
 

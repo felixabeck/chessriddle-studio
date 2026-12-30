@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Faner og siden Ny fane
 summary: Åpne, bytt, omorganiser, gi nytt navn til, dupliser og lukk faner, og start oppgaver fra siden Ny fane.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-Navigasjonsraden øverst inneholder programmenyen, en festet lenke til [[page:library]] ({{label:SideBar.Library}}), eventuelle åpne sidefaner ([[page:accounts]], [[page:engines]], [[page:settings]]), brettfanene dine og knappene {{label:Navigation.Feedback}} og {{label:Navigation.Assistant}}.
+Navigasjonsraden øverst inneholder programmenyen, en festet lenke til [[page:library]] ({{label:SideBar.Library}}), eventuelle åpne sidefaner ([[page:accounts]], [[page:engines]], [[page:settings]]), brettfanene dine og knappene {{label:Navigation.Feedback}} og {{label:Navigation.AskCoach}}.
 
 For å åpne en ny fane klikker du {{label:Tab.NewTab}} (plusstegnet i fanelinjen), velger {{label:Menu.File}} -> {{label:Menu.File.NewTab}} eller trykker hurtigtasten {{label:Settings.Keybinds.Actions.NEW_TAB}}. Du kan også hoppe rett til [[page:new-tab]].
 

@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Tab dan halaman Tab baru
 summary: Buka, ganti, susun ulang, ganti nama, duplikatkan, dan tutup tab, serta mulai bekerja dari halaman Tab baru.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-Baris navigasi di bagian atas memuat menu aplikasi, tautan tetap ke [[page:library]] ({{label:SideBar.Library}}), tab halaman yang terbuka ([[page:accounts]], [[page:engines]], [[page:settings]]), tab papan Anda, serta tombol {{label:Navigation.Feedback}} dan {{label:Navigation.Assistant}}.
+Baris navigasi di bagian atas memuat menu aplikasi, tautan tetap ke [[page:library]] ({{label:SideBar.Library}}), tab halaman yang terbuka ([[page:accounts]], [[page:engines]], [[page:settings]]), tab papan Anda, serta tombol {{label:Navigation.Feedback}} dan {{label:Navigation.AskCoach}}.
 
 Untuk membuka tab baru, klik {{label:Tab.NewTab}} (tombol plus di deretan tab), gunakan {{label:Menu.File}} -> {{label:Menu.File.NewTab}}, atau tekan pintasan {{label:Settings.Keybinds.Actions.NEW_TAB}}. Anda juga dapat langsung menuju [[page:new-tab]].
 

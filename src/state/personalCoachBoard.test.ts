@@ -68,6 +68,7 @@ vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 const { closingTabsAtom, tabsAtom } = await import("./atoms");
 const {
     boundPersonalConversation,
+    MAX_PERSONAL_SEGMENTS,
     personalCoachNoticeAcceptedAtom,
     personalConversationAtom,
     personalHistory,
@@ -703,7 +704,7 @@ describe("a board answer in the window's conversation", () => {
         expect(bounded.messages.length).toBeLessThan(10);
         expect(boundPersonalConversation({ id: "c", messages: [plain] }).messages).toHaveLength(1);
 
-        const segments = Array.from({ length: 501 }, (_, index) =>
+        const segments = Array.from({ length: MAX_PERSONAL_SEGMENTS + 1 }, (_, index) =>
             index % 2 === 0
                 ? { type: "text" as const, text: "a " }
                 : { type: "line" as const, san: ["Nf3"], uci: ["g1f3"], startFen: null },

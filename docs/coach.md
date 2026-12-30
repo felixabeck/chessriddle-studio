@@ -1,6 +1,6 @@
 # Coach
 
-The Coach is the AI in ChessRiddle Studio: one chat that knows the player's notebook, training, games, repertoire and the position on the board, and that may change them. A question goes to the model of a connection the player set up; the model looks things up through Studio's tools before it answers. The Assistant (Help) is a second, smaller chat about the app itself.
+The Coach is the AI in ChessRiddle Studio: one chat that knows the player's notebook, training, games, repertoire and the position on the board, and that may change them. A question goes to the model of a connection the player set up; the model looks things up through Studio's tools before it answers. It also explains Studio itself ("Help about Studio"); there is no second chat for that (Felix, 2026-12-30).
 
 **How to keep this file.** It describes what holds now, by subject. A change edits the section of its subject; it never adds a section for a step, a check or a date. Name a constant instead of its value, and leave out schema versions, migrations, notice versions and lists of tests: the code holds them. The reason for a decision is in `tasks/decisions.md` or `docs/context/PRODUCT-DECISIONS.md`; a reason that stands nowhere else belongs here.
 
@@ -48,7 +48,7 @@ Providers list every model they have, many of which cannot chat. `coachModelCata
 - Models that cannot chat are left out by their ids. A model that calls no tools stays: the photo and picture readers share the selector and call none, and a Coach turn refuses it with `noFunctionCalling`.
 - Recommended models come first and are the only ones shown until the player asks for all. The recommended ids are data in the catalog: when a provider replaces a model, update that list. A recommendation the provider does not list is left out.
 - A connection starts with its first recommended model while none is chosen (`effectiveCoachSelection`). A chosen model that is gone is never replaced.
-- Effort: a recommended model whose provider reports no levels is offered low, medium and high. The Coach prefers `PERSONAL_COACH_DEFAULT_EFFORT`, except on a ChatGPT sign-in and on Gemini, which start at medium in every panel (`startingEffort`). While none is chosen and the two panels start at different levels, Settings names both levels ("Coach: High · Assistant: Medium") until one is chosen.
+- Effort: a recommended model whose provider reports no levels is offered low, medium and high. The Coach prefers `PERSONAL_COACH_DEFAULT_EFFORT`, except on a ChatGPT sign-in and on Gemini, which start at medium (`startingEffort`). Settings shows the level the Coach starts at until one is chosen.
 - When the newest answer failed with `modelUnavailable`, `rateLimited` or `requestTooLong`, a button offers the first recommended model that is not the one that failed (`AiModelSwitch`). Gemini's free plan allowed 5 requests a minute and 20 a day for each of Hydrogen and 3.8 Flash (2026-12-07; Google states no number for Helium), and one question can take several requests.
 
 ## Talking to providers
@@ -99,6 +99,7 @@ Everything goes to the provider of the chosen connection and to nobody else. The
 | `PracticeSessions` | Stored practice sessions of every trainer, with the player's notes on puzzles |
 | `AccountPuzzles` | Attempts of the connected ChessRiddle account made outside this Studio, rated Duels and finished Arenas |
 | `TrainingOptions` | Whether a ChessRiddle account is connected; no name, plan or rating |
+| `StudioHelp` | How Studio works: app version, operating system, interface language, installed engines' names, whether a reference database is chosen, Studio's help texts and list of settings |
 | `Settings`, `OwnGames` | The settings the Coach may change; own names, connected accounts' names, the game sources |
 | `Databases` | Players, games and statistics of the databases not switched off, and the opponent preparation from them |
 | `OpeningBooks` | Names of the ChessBase books in the explorer's list and what they hold for a position |
@@ -110,11 +111,10 @@ Everything goes to the provider of the chosen connection and to nobody else. The
 | `Picture` | One picture of an imported document |
 | `PracticeFeedback` | The one practice session "Feedback from the Coach" sends; with "Always ask the Coach after a session" on, every repertoire Practice session with an answer when it ends, to whichever connection is chosen then |
 
-Five other things have a notice of their own, each stored per connection:
+Four other things have a notice of their own, each stored per connection:
 
 | Notice | What is sent |
 | --- | --- |
-| Assistant (`Assistant.Notice`) | See "Assistant" |
 | Scoresheet (`Scoresheet.Notice`) | The processed photos, the transcription instructions, and in a correction round the refused move, the position and its legal moves |
 | Lesson picture (`Coach.Notebook.Picture.Notice`) | One picture, the reading instructions, the side to move the dialog shows |
 | Chat picture (`Coach.ChatPictures.Notice`) | The same, for "Read the position" on a picture of the chat |
@@ -126,17 +126,17 @@ Never sent: engine binaries, keys, account data of other connections, and paths 
 
 ## A question and its answer
 
-**The panel.** Away from an analysis board the Coach is a mode of the right dock (`useShellDockMode`); on a board it is the board's Coach panel (`BoardCoachPanel`). Both show the window's one conversation. The board's own turn differs only by its board part.
+**The panel.** Away from an analysis board the Coach is the right dock (`CoachDock`, `useShellCoachDock`); on a board it is the board's Coach panel (`BoardCoachPanel`). Both show the window's one conversation. The board's own turn differs only by its board part.
 
 **Lifecycle.** The renderer reserves a turn, `personal_turn` claims it, and Stop, a reload and quitting end it. A turn with a board part takes the tab's analysis reservation, so closing the tab ends it too, and its engine is a private process that is gone when the turn ends. One turn runs per window, `MAX_PERSONAL_TURNS` in all, for at most `PERSONAL_TURN_DEADLINE`. The command resolves only after the notebook has finished pending writes, so the renderer reads the turn's changes afterwards. Text streams as events; the turn ends when the command settles.
 
-**Rounds** (`model_loop.rs`, shared with the Assistant): at most `MAX_ROUNDS` with `MAX_TOOL_CALLS_PER_ROUND` each. Before the last round the loop adds a line that asks for an answer from what is known; it belongs to the requests only and stands in no transcript. A round with neither words nor a tool call is asked once more, then the question fails with `emptyAnswer`, unless the answer shows something besides words (a proposal, a draft, a list of changes). A provider's refusal text counts as the answer's words.
+**Rounds** (`model_loop.rs`): at most `MAX_ROUNDS` with `MAX_TOOL_CALLS_PER_ROUND` each. Before the last round the loop adds a line that asks for an answer from what is known; it belongs to the requests only and stands in no transcript. A round with neither words nor a tool call is asked once more, then the question fails with `emptyAnswer`, unless the answer shows something besides words (a proposal, a draft, a list of changes). A provider's refusal text counts as the answer's words.
 
 **Nothing is looked up before the model has read the question.** The board part holds the position but no engine result and no statistics; the instructions tell the model to call `analyse` before it evaluates a position or recommends a move. When the review of the game holds a figure for a move, that figure is named first. A reference database that does not answer, or a search without a result, is an error result; an engine that fails ends the turn (`engineFailed`).
 
 **The line check.** A line the model writes as `[[...]]` is checked for legality. An illegal one costs one repair round: the first answer stays shown and the checked one replaces it once. The first answer stays for good when the repair fails, says nothing, asks for a tool, is a refusal, has more illegal lines or runs out of its own time (`repair_time` in `turn.rs`). Only a stop during the repair ends the turn as stopped.
 
-**Waiting question.** While an answer runs, one question can wait (`addWaitingQuestion`): a later one is added to it, with the newest page and board. The page belongs to the moment of asking: its text is read when the question starts to wait, so looking around meanwhile does not change it. The model belongs to the moment of sending: a model chosen meanwhile gets the question (`retargetWaitingQuestion`), and when no panel can follow that choice (its models still load, its notice is not accepted, or it was made in Settings with no Coach open) or its connection is no longer the one in use (`effectiveCoachConnection`), the question is given back to the composer and never goes to the old model. It goes out when the answer was completed or stopped, given back to the composer when it failed or a new conversation began. Stop, Escape, Send now and Enter in the empty composer all end the running answer. The Assistant has no waiting question.
+**Waiting question.** While an answer runs, one question can wait (`addWaitingQuestion`): a later one is added to it, with the newest page and board. The page belongs to the moment of asking: its text is read when the question starts to wait, so looking around meanwhile does not change it. The model belongs to the moment of sending: a model chosen meanwhile gets the question (`retargetWaitingQuestion`), and when no panel can follow that choice (its models still load, its notice is not accepted, or it was made in Settings with no Coach open) or its connection is no longer the one in use (`effectiveCoachConnection`), the question is given back to the composer and never goes to the old model. It goes out when the answer was completed or stopped, given back to the composer when it failed or a new conversation began. Stop, Escape, Send now and Enter in the empty composer all end the running answer.
 
 **Starting work from elsewhere** (`src/components/assistant/personalCoachStart.tsx`): the debrief, the pattern review, the review talk, "Plan it with the Coach" and practice feedback place a request with a short lifetime. The procedure names the first thing that blocks it (connection, models, notice, model, engine, a running answer), prepares, asks "start a new conversation / continue / not now" when the conversation has messages, checks that nothing changed meanwhile, and sends. "Explain" on a key moment of a review places a translated question the same way (`coachExplainRequestFamily`), but asks nothing first: it is sent at once, or waits for the running answer. When something else blocks it, when it does not fit, or when the question already waiting is not from the same game, it fills an empty composer, never over a typed draft, and a line says why it was not asked.
 
@@ -176,6 +176,7 @@ The model writes marks in double brackets (`brackets.rs`); native code resolves 
 | `[[move:<game>:…]]`, `[[at:<game>:…]]` | A move or line of another game; the arrow opens it at that moment |
 | `[[puzzle:<session>:<attempt>]]` | A recorded puzzle, opened with the submitted tree and the solution |
 | `[[rep:<file>…]]` | A repertoire file, chapter or position |
+| `[[studio:<target>]]` | A page or setting of Studio, or the feedback form ("Help about Studio") |
 
 - The renderer never works a position out of prose. While an answer streams, a mark is shown as its words, and a link as nothing, until native code tells what it becomes.
 - **While an answer is written.** A line or move of the board's game reads nothing and is told before the text that closes it. Any other mark is looked up beside the running model and never holds the text up. The update names a mark by the text inside it, which means the same everywhere in one turn, so it may come before its text or in a later round. A repair round can still change a line at the end. A stopped or failed answer keeps every mark that was resolved while it was written. The stored game of the board is told too (`boardGame`), so a move or line of the game acts on the board only while the board still shows that game.
@@ -389,13 +390,14 @@ A lesson keeps its picture with or without a connection (`d-20261204-04`), and "
 
 Pictures in the chat (up to `MAX_CHAT_PICTURES`, `d-20261209-13`) live in memory only: the transcript keeps the newest, a saved conversation only their number. Later questions replay the note that pictures were attached, not the pictures.
 
-## Assistant
+## Help about Studio
 
-The Assistant explains how Studio works, links to settings and pages, and can prepare a feedback draft. It changes nothing and never sends feedback itself. It appears in the Help menu and beside Feedback once a connection exists, which is checked without reading the keyring. It shares the Coach's connection, model and effort; its conversation lives in the window's memory only.
+The Coach also explains Studio (`studio_help.rs`, `src/utils/coach/studioHelp.ts`). A chess question carries only the ids of the help topics, in the tool's parameters.
 
-**Sent** (`assistant.rs`): its instructions, the question with its pictures, this window's exchanges, app version, operating system and interface language, the open page and kind of tab, the names of the installed engines, whether a reference database is chosen, the index of help topics, the list of settings with their descriptions, the link targets, and the topics the model asks for. **Not sent:** games, positions, files and their names, database names, account names, keys, setting values.
-
-It runs on the Coach's model loop with its own slots and `TURN_DEADLINE`. Only link targets offered in that turn become links, with the app's own label; anything else stays text. Help topics are in `src/components/assistant/topics/` and take labels from the interface language.
+- `studio_help` asks the window for up to three topics, and on request for every setting and page: the English text of `src/components/assistant/topics/` with the interface's own labels, and the setup facts. The answer has its own bound (`MAX_HELP_ANSWER_BYTES`), because the largest topic is over the other tools' bound; parts that do not fit are named, never cut. Topics that cannot be loaded are said to be missing.
+- `[[studio:<target>]]` links a page, a setting or the feedback form. The window names the targets from the closed registry (`targets.ts`); an unknown one is dropped, and one that a later version no longer has stays its stored word. The link to the feedback form comes only with the finished answer, which knows whether a draft goes with it.
+- `draft_feedback` prepares a message for the feedback form. The answer's first link to the form carries it and is the only one, and Studio adds that link when the answer has none. The player sends it; the Coach cannot.
+- Without a chess engine the board's Coach still answers, without the board part, and says that it does not see the game.
 
 ## Saved conversations
 

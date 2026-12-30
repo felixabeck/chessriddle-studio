@@ -870,7 +870,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_save_api_connection,
             coach::coach_remove_connection,
             coach::coach_models,
-            coach::assistant_turn,
             coach::personal_turn,
             coach::personal_tool_answer::<tauri::Wry>,
             coach::coach_sign_in_chatgpt,
@@ -1250,7 +1249,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             GameOverEvent,
             infra::game_link::GameLinkPending,
             infra::sign_in_link::SignInLink,
-            coach::AssistantTurnEvent,
             coach::PersonalTurnEvent,
             coach::personal_bridge::PersonalToolRequest,
             coach::personal_bridge::PersonalToolCancel,
@@ -5162,10 +5160,6 @@ mod blocking_offload_scans {
             (
                 "coach_models",
                 "queries remote Coach LLM provider models over HTTPS only",
-            ),
-            (
-                "assistant_turn",
-                "runs LLM-only Assistant turn over HTTPS; never opens Database/Puzzle/Engine roots",
             ),
             (
                 "personal_tool_answer",

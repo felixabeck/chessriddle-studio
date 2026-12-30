@@ -1,11 +1,17 @@
 import type { PersonalSegment } from "@/bindings";
 import { REPERTOIRE_MARK_PREFIX } from "@/utils/coach/repertoireLinks";
+import { STUDIO_MARK_PREFIX } from "@/utils/coach/studioMarks";
 
 /** What the inside of a mark of the Coach starts with that is no line (`answer.rs`). */
 const GAME_MARK_PREFIX = "game:";
 const PUZZLE_MARK_PREFIX = "puzzle:";
 /** Marks that name no words: nothing of them is shown until they are resolved. */
-const LINK_PREFIXES = [GAME_MARK_PREFIX, PUZZLE_MARK_PREFIX, REPERTOIRE_MARK_PREFIX];
+const LINK_PREFIXES = [
+    GAME_MARK_PREFIX,
+    PUZZLE_MARK_PREFIX,
+    REPERTOIRE_MARK_PREFIX,
+    STUDIO_MARK_PREFIX,
+];
 const MOVE_MARK_PREFIX = "move:";
 /** What a line starts with that begins at another position of the game (`START_PREFIX`). */
 const START_PREFIX = "at:";

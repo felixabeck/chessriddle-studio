@@ -3,9 +3,9 @@ import { Component, lazy, Suspense, useState, type ComponentType, type ReactNode
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 
 export interface PanelErrorBoundaryProps {
-  /** Identifies the failed panel load in native logs (e.g. `"assistant-panel-load"`). */
+  /** Identifies the failed panel load in native logs (e.g. `"personal-coach-panel-load"`). */
   operation: string;
-  /** Prefix for the logged failure message (e.g. `"Assistant panel failed to load"`). */
+  /** Prefix for the logged failure message (e.g. `"Personal Coach panel failed to load"`). */
   logLabel: string;
   loadFailedText: string;
   retryLabel: string;

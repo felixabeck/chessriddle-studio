@@ -2,7 +2,7 @@
 id: settings
 title: Ayarlara genel bakış
 summary: Ayarları Tahta, Analiz ve notasyon, Repertuvar çalışması, YZ, Genel, Ses, Kısayollar, Dosyalar ve klasörler ile Gelişmiş arasında bulun ve arayın.
-source: ef54b4cacc05db8f
+source: 646ec8e916ad6f67
 ---
 
 [[page:settings]] ({{label:SideBar.Settings}}) sayfasını uygulama menüsünden açın (macOS'ta Cmd+,). Tüm ayarları başlık, açıklama, grup veya anahtar sözcüğe göre süzmek için [[page:settings]] üstündeki {{label:Common.Search}} çubuğunu kullanın ve aramayı temizlemek için Escape'e basın.
@@ -13,7 +13,7 @@ Satranç:
 - [[settings-category:board]] ({{label:Settings.Board}}): tahtanın görünümü ve taşları nasıl oynadığınız; [[setting:board-image]], [[setting:board-wood-texture]], [[setting:piece-set]], [[setting:piece-size]], [[setting:coordinates]], [[setting:board-border]], [[setting:board-border-color]], [[setting:animation-speed]], [[setting:piece-dest]], [[setting:move-highlight]], [[setting:move-highlight-color]], [[setting:move-highlight-opacity]], [[setting:move-method]], [[setting:text-input]], [[setting:auto-promote]], [[setting:flip-board-after-move]], [[setting:arrows]], [[setting:variation-arrows]], [[setting:snap-arrows]], [[setting:consecutive-arrows]] ve [[setting:erase-drawables]] dahil.
 - [[settings-category:analysis]] ({{label:Settings.Analysis}}): notasyon, gezinme, panel düzeni ve otomatik kaydetme; [[setting:move-notation]], [[setting:material-display]], [[setting:scroll-moves]], [[setting:choose-variation]], [[setting:preview-board]], [[setting:default-panel-tab]], [[setting:default-repertoire-panel-tab]], [[setting:board-layout]] ve [[setting:auto-save]] ile.
 - [[settings-category:repertoire]] ({{label:Settings.Repertoire}}): repertuvar kapsama eşiği ve alıştırma planlaması; [[setting:repertoire-depth]], [[setting:practice-grading]] ve [[setting:practice-new-per-session]] ile.
-- [[settings-category:coach]] ({{label:Settings.AI}}): Coach ve Assistant için YZ bağlantılarını yönetin, yanıt verdikleri modeli [[setting:coach-model]] içinde seçin ve Coach'un yerel motorunu [[setting:coach-engine]] içinde seçin.
+- [[settings-category:coach]] ({{label:Settings.AI}}): Coach için YZ bağlantılarını yönetin, yanıt verdiği modeli [[setting:coach-model]] içinde seçin ve Coach'un yerel motorunu [[setting:coach-engine]] içinde seçin.
 
 Uygulama:
 - [[settings-category:general]] ({{label:Settings.General}}): dil, tema, yazı tipi boyutu ve giriş tercihleri; [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (Windows ve Linux'ta) ve [[setting:spell-check]] ile.

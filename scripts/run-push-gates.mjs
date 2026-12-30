@@ -435,6 +435,7 @@ export const TEXT_READING_VITEST_FILES = [
 ];
 export const SOURCE_SCAN_RUST_FILTERS = [
   "blocking_offload_scans::",
+  "coach::studio_help::tests::",
   "infra::path_authority::section_tests::",
   "infra::platform_support::tests::",
   "infra::system_open::",

@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Karty i strona Nowa karta
 summary: Otwieraj, przełączaj, zmieniaj kolejność, zmieniaj nazwy, duplikuj i zamykaj karty oraz rozpoczynaj pracę ze strony Nowa karta.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-Górny wiersz nawigacji zawiera menu aplikacji, przypięty odnośnik do [[page:library]] ({{label:SideBar.Library}}), otwarte karty stron ([[page:accounts]], [[page:engines]], [[page:settings]]), karty szachownicy oraz przyciski {{label:Navigation.Feedback}} i {{label:Navigation.Assistant}}.
+Górny wiersz nawigacji zawiera menu aplikacji, przypięty odnośnik do [[page:library]] ({{label:SideBar.Library}}), otwarte karty stron ([[page:accounts]], [[page:engines]], [[page:settings]]), karty szachownicy oraz przyciski {{label:Navigation.Feedback}} i {{label:Navigation.AskCoach}}.
 
 Aby otworzyć nową kartę, kliknij {{label:Tab.NewTab}} (przycisk plus na pasku kart), użyj {{label:Menu.File}} -> {{label:Menu.File.NewTab}} lub naciśnij skrót {{label:Settings.Keybinds.Actions.NEW_TAB}}. Możesz też przejść bezpośrednio do [[page:new-tab]].
 

@@ -1,6 +1,10 @@
-import type { AssistantTopic } from "@/bindings";
 import { fallbackLocale, resolveSupportedLocale, type SupportedLocale } from "@/i18n";
-import { parseHelpTopic, resolveHelpTopic, type RawHelpTopic } from "./topics/format";
+import {
+    type HelpTopic,
+    parseHelpTopic,
+    resolveHelpTopic,
+    type RawHelpTopic,
+} from "./topics/format";
 import { orderHelpTopics } from "./topics/order";
 
 export {
@@ -10,6 +14,7 @@ export {
     extractTargetRefs,
     parseHelpTopic,
     resolveHelpTopic,
+    type HelpTopic,
     type RawHelpTopic,
 } from "./topics/format";
 export {
@@ -62,13 +67,13 @@ const cachedTopics = new Map<SupportedLocale, Promise<readonly RawHelpTopic[]>>(
 
 /**
  * Loads the shipped help topics lazily for the requested interface locale (defaulting to English
- * for the Assistant) and resolves UI label references through `t`.
+ * for the Coach) and resolves UI label references through `t`.
  * A rejected load or parse evicts that locale's cache entry so the next attempt retries.
  */
 export async function loadHelpTopics(
     t: (key: string) => string,
     locale?: string | null,
-): Promise<AssistantTopic[]> {
+): Promise<HelpTopic[]> {
     const resolvedLocale = resolveSupportedLocale(locale ?? fallbackLocale);
     let pending = cachedTopics.get(resolvedLocale);
     if (!pending) {

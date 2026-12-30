@@ -66,6 +66,8 @@ vi.mock("@/components/common/MiniBoard", () => ({
 
 vi.mock("@/platform/tauri", () => ({
   tauriSubscriptions: {
+    personalToolRequest: async () => () => {},
+    personalToolCancel: async () => () => {},
     pgnFileDrag: async () => () => {},
     speechPlayback: async () => () => {},
     voiceInput: async () => () => {},
@@ -355,7 +357,7 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
     expect(el.querySelector("textarea")).toBeNull();
   });
 
-  test("without an engine it says so, offers the engines page and no composer", async () => {
+  test("without an engine it says so, offers the engines page and still answers, without the board", async () => {
     const store = await readyStore();
     const { tab, tree } = boardTab();
     const openEngines = vi.fn();
@@ -364,19 +366,43 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
       store,
     );
     await vi.waitFor(() => expect(el.textContent).toContain(translations["Coach.NoEngine"]));
-    expect(el.querySelector("textarea")).toBeNull();
-    // No composer to show a dropped picture in, so none is taken.
     const body = el.querySelector('[data-testid="personal-coach-body"]');
-    expect(body).not.toBeNull();
     expect(
       photoDropConsumer({ drop: "d", position: { window: "main", x: 0, y: 0 } }, () => body),
-    ).toBeNull();
+    ).not.toBeNull();
     await click(
       Array.from(el.querySelectorAll("button")).find(
         (b) => b.textContent === translations["Coach.OpenEngines"],
       ) ?? null,
     );
     expect(openEngines).toHaveBeenCalled();
+
+    mocks.getDatabases.mockResolvedValue({ databases: [], unread: [] });
+    mocks.personalTurn.mockResolvedValue({ type: "completed", text: "Yes.", segments: [] });
+    await act(async () => store.set(personalDraftAtom, "How do I add an engine?"));
+    const send = el.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
+    await vi.waitFor(() => expect(send.disabled).toBe(false));
+    await click(send);
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    const [, , input] = mocks.personalTurn.mock.calls[0];
+    expect(input.question).toBe("How do I add an engine?");
+    expect(input).not.toHaveProperty("board");
+  });
+
+  test("while the engine list loads a question waits instead of losing its board", async () => {
+    const store = await readyStore();
+    const { tab, tree } = boardTab();
+    const el = await mount(
+      atBoard(tree, { tab, tree, engine: undefined, referenceDb: null }),
+      store,
+    );
+    await act(async () => store.set(personalDraftAtom, "What should I play?"));
+    const send = () => el.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
+    await vi.waitFor(() => expect(send()).not.toBeNull());
+    expect(el.textContent).not.toContain(translations["Coach.NoEngine"]);
+    expect(send().disabled).toBe(true);
+    await click(send());
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
   });
 
   test.each([false, true])(

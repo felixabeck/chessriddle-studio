@@ -175,7 +175,7 @@ export const pictureNoticeAcceptedAtom = createNoticeAcceptedAtom("picture-notic
 
 /**
  * The connections for which the user accepted the notice before the position of a picture
- * attached to a Coach or Assistant question is read. Per connection handle, newest last; its own
+ * attached to a Coach question is read. Per connection handle, newest last; its own
  * text says that Studio does not keep the picture, unlike the lesson picture's notice.
  */
 export const chatPictureNoticeAcceptedAtom = createNoticeAcceptedAtom(

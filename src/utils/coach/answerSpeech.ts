@@ -558,7 +558,7 @@ export type AnswerExtras = { changes: boolean; proposal: boolean };
 
 /**
  * The chunks a voice reads for an answer. `fen` is the position the question was asked at (a line
- * without its own start begins there); `linkLabel` names a game, puzzle or repertoire link as the
+ * without its own start begins there); `linkLabel` names a game, puzzle, repertoire or Studio link as the
  * answer shows it.
  */
 export function answerSpeechChunks(
@@ -566,7 +566,7 @@ export function answerSpeechChunks(
     fen: string,
     words: AnswerSpeechWords,
     linkLabel: (
-        segment: Extract<PersonalSegment, { type: "game" | "puzzle" | "repertoire" }>,
+        segment: Extract<PersonalSegment, { type: "game" | "puzzle" | "repertoire" | "studio" }>,
     ) => string,
     extras: AnswerExtras,
     halfMovesAt: (fen: string) => number,
@@ -689,6 +689,7 @@ export function answerSpeechChunks(
             case "game":
             case "puzzle":
             case "repertoire":
+            case "studio":
                 line.push({
                     segment: segmentIndex,
                     text: ` ${INSERT} `,

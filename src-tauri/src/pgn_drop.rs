@@ -59,7 +59,7 @@ pub(crate) struct PgnFileDragPosition {
 /// Sent to the main window only, whose renderer also owns what the second window shows. A drag over
 /// the second window never carries PGN: only its pictures have a receiver there. `Over` and `Leave` are sent for every drag; the receiver
 /// ignores them unless the current drag's `Enter` carried the files it takes: PGN, or the pictures
-/// a Coach or Assistant chat shows its drop area for. A drop with no `.pgn` path is
+/// the Coach's chat shows its drop area for. A drop with no `.pgn` path is
 /// reported as `Leave`.
 /// A drop with `.pgn` paths is reported as `Dropping`, sent at once on release, and later as
 /// `Drop`; both carry the same `drop` id, which increases with every such drop of the process.

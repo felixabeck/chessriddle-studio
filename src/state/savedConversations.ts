@@ -2,13 +2,19 @@ import { atom } from "jotai";
 import { z } from "zod";
 import i18n from "@/i18n";
 import type {
+    PersonalSegment,
     SavedConversationEntry,
     SavedConversationError,
     SavedConversationSummary,
 } from "@/bindings";
+import {
+    FEEDBACK_MAX_MESSAGE,
+    FEEDBACK_MIN_MESSAGE,
+} from "@/components/feedback/openFeedbackContext";
 import { isCoachError, savedConversationErrorCode } from "@/platform/coach";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import { charCount } from "@/utils/coach/charCount";
 import { TRAINING_ACTIVITIES } from "@/utils/coach/trainingActivity";
 import { type Atoms, MAX_CHAT_PICTURES } from "./aiTurnController";
 import {
@@ -63,6 +69,14 @@ const answerGameSchema = z
     .nullable()
     .optional();
 
+const feedbackDraftSchema = z.object({
+    feedbackType: z.enum(["bug", "suggestion", "praise", "other"]),
+    message: z.string().refine((message) => {
+        const chars = charCount(message);
+        return chars >= FEEDBACK_MIN_MESSAGE && chars <= FEEDBACK_MAX_MESSAGE;
+    }),
+});
+
 const segmentSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("text"), text: z.string() }),
     z.object({
@@ -98,6 +112,15 @@ const segmentSchema = z.discriminatedUnion("type", [
         }),
     }),
     z.object({
+        type: z.literal("studio"),
+        // The label is empty where the window could not name the target.
+        link: z.object({
+            target: z.string(),
+            label: z.string(),
+            draft: feedbackDraftSchema.nullable().optional(),
+        }),
+    }),
+    z.object({
         type: z.literal("gameMove"),
         halfMoves: z.number(),
         san: z.string(),
@@ -107,6 +130,10 @@ const segmentSchema = z.discriminatedUnion("type", [
         game: answerGameSchema,
     }),
 ]);
+
+/** Every kind of segment has its schema: one without would make its conversation unreadable. */
+type UnstoredSegment = Exclude<PersonalSegment["type"], z.infer<typeof segmentSchema>["type"]>;
+const _everySegmentIsStored: [UnstoredSegment] extends [never] ? true : UnstoredSegment = true;
 
 const planProposalSchema = z.object({
     goal: z.string(),

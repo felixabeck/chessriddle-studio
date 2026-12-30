@@ -116,7 +116,7 @@ function commands() {
 /** Accepts the Coach notice for the mocked connection, selects its model and seeds one engine. */
 async function prepareCoach(page: Page) {
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v29", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v30", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -168,8 +168,7 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
 
     // The conversation begins in the dock on the Coach page.
     await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
-    const dock = page.getByTestId("assistant-panel");
-    await expect(dock).toHaveAttribute("data-mode", "coach");
+    const dock = page.getByTestId("coach-dock");
     const dockComposer = dock.getByRole("textbox", {
         name: "Ask your Coach about your training, games or plan",
     });
@@ -1081,8 +1080,7 @@ test("the Coach's transcript keeps its end in view: a sent question at once, not
 
     await page.goto("/coach");
     await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
-    const dock = page.getByTestId("assistant-panel");
-    await expect(dock).toHaveAttribute("data-mode", "coach");
+    const dock = page.getByTestId("coach-dock");
     const transcript = dock
         .locator(".mantine-ScrollArea-viewport")
         .filter({ has: page.getByTestId("personal-coach-answer") });
@@ -1548,8 +1546,7 @@ test("a question sent while the Coach answers waits, comes back with ↑ to edit
 
     await page.goto("/coach");
     await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
-    const dock = page.getByTestId("assistant-panel");
-    await expect(dock).toHaveAttribute("data-mode", "coach");
+    const dock = page.getByTestId("coach-dock");
 
     await askCoach(dock, "How should I use my clock?");
     await expect(dock.getByTestId("personal-coach-running")).toBeVisible();

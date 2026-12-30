@@ -383,7 +383,7 @@ test("ChatGPT and Gemini start at medium, also in a panel that prefers high", as
   expect(host.querySelector("output")!.textContent).toBe("grok-4.6 high");
 });
 
-test("Settings names both default efforts while they differ, and Medium can be stored", async () => {
+test("Settings shows the Coach's own default effort, and another can be stored", async () => {
   mocks.coachConnections.mockResolvedValue([{ ...gemini, kind: "grok", address: null }]);
   mocks.coachModels.mockResolvedValue({
     models: [model("grok-4.6", "Grok 4.6")],
@@ -391,9 +391,7 @@ test("Settings names both default efforts while they differ, and Medium can be s
   });
   await render(<CoachModelSetting />);
   const effort = () => input("Coach.Effort");
-  expect(effort().value).toBe(
-    "PersonalCoach.Title: Coach.Effort.High · Assistant.Title: Coach.Effort.Medium",
-  );
+  expect(effort().value).toBe("Coach.Effort.High");
   const restore = stubScrollIntoView();
   try {
     await click(effort());
@@ -414,7 +412,7 @@ test("Settings names both default efforts while they differ, and Medium can be s
   expect(effort().value).toBe("Coach.Effort.Medium");
 });
 
-test("Settings shows the plain level where the Coach and the Assistant start alike", async () => {
+test("Settings shows Medium for a Gemini model, whatever the Coach would prefer", async () => {
   await render(<CoachModelSetting />);
   expect(input("Coach.Effort").value).toBe("Coach.Effort.Medium");
 });

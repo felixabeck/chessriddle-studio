@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Sekmeler ve Yeni sekme sayfası
 summary: Sekmeleri açma, sekmeler arasında geçiş yapma, sıralama, yeniden adlandırma, çoğaltma, kapatma ve Yeni sekme sayfasından çalışmaya başlama.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-Üst gezinme satırında uygulama menüsü, [[page:library]] ({{label:SideBar.Library}}) için sabitlenmiş bir bağlantı, açık sayfa sekmeleri ([[page:accounts]], [[page:engines]], [[page:settings]]), tahta sekmeleriniz ile {{label:Navigation.Feedback}} ve {{label:Navigation.Assistant}} düğmeleri yer alır.
+Üst gezinme satırında uygulama menüsü, [[page:library]] ({{label:SideBar.Library}}) için sabitlenmiş bir bağlantı, açık sayfa sekmeleri ([[page:accounts]], [[page:engines]], [[page:settings]]), tahta sekmeleriniz ile {{label:Navigation.Feedback}} ve {{label:Navigation.AskCoach}} düğmeleri yer alır.
 
 Yeni bir sekme açmak için sekme şeridindeki {{label:Tab.NewTab}} (artı) düğmesine tıklayın, {{label:Menu.File}} -> {{label:Menu.File.NewTab}} yolunu izleyin veya {{label:Settings.Keybinds.Actions.NEW_TAB}} kısayoluna basın. Ayrıca [[page:new-tab]] sayfasına doğrudan geçebilirsiniz.
 

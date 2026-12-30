@@ -1,11 +1,11 @@
 ---
 id: ai-connections
 title: コーチと AI 接続
-summary: AI の提供元またはローカルモデルを接続して、分析盤のコーチとアシスタントを使えるようにします。
-source: ededaacdf27eaa41
+summary: AI の提供元またはローカルモデルを接続して、コーチを使えるようにします。
+source: f2694b01cd8bca28
 ---
 
-コーチ（分析盤）とアシスタントは、どちらも AI 接続を使って動きます。接続は [[settings-category:coach]]（{{label:Settings.AI}}）で管理します。
+コーチは、どのページでも盤でも AI 接続を使って動きます。自分のチェスのことも、Studio の使い方も質問できます。接続は [[settings-category:coach]]（{{label:Settings.AI}}）で管理します。
 
 接続を使って、[[page:coach-notebook]]（{{label:Coach.Section.Notebook}}）のレッスンの局面を画像から読み取ることもできます。送信されるのは画像だけで、その前に接続ごとに一度、確認が表示されます。
 
@@ -14,9 +14,9 @@ source: ededaacdf27eaa41
 - {{label:Settings.Coach.SignIn.Grok}}: デバイスコードを使って Grok にサインインします（非公式）。
 - {{label:Settings.Coach.Connections.Add}}: OpenAI 互換のベースアドレスと、必要なら API キーを入力します。OpenAI、Google Gemini、DeepSeek、Qwen、OpenRouter、Ollama、LM Studio のプリセットがあります。コーチは質問のたびに、あなたの言葉とは別に 20,000 トークン以上を送信します。そのため、Ollama や LM Studio のローカルモデルには 64,000 トークン以上のコンテキスト長が必要です。これはそのプログラムで設定します。それより小さいと、質問が失敗するか、モデルが内容の一部を見られません。
 
-キーとサインインの認証情報は、コンピューターのシステムキーリングに保存されます。接続を 1 つ以上保存すると、アシスタントが「{{label:Menu.Help}}」メニュー（{{label:Menu.Help.Assistant}}）とナビゲーション行（{{label:Navigation.Assistant}}）に表示されます。
+キーとサインインの認証情報は、コンピューターのシステムキーリングに保存されます。接続を 1 つ以上保存すると、コーチが「{{label:Menu.Help}}」メニュー（{{label:Navigation.AskCoach}}）とナビゲーション行（{{label:Navigation.AskCoach}}）に表示されます。
 
-接続、モデル、思考レベルは [[setting:coach-model]]（{{label:Settings.Coach.Model}}）で選びます。コーチとアシスタントは、どちらもこの選択で回答します。どちらのパネルでも、「{{label:Coach.Send}}」の横のモデルボタンに回答するモデルが表示され、そこで同じ選択を変えられます。その横に「{{label:Coach.NewConversation}}」があります。
+接続、モデル、思考レベルは [[setting:coach-model]]（{{label:Settings.Coach.Model}}）で選びます。コーチはこの選択で回答します。「{{label:Coach.Send}}」の横のモデルボタンに回答するモデルが表示され、そこで同じ選択を変えられます。その横に「{{label:Coach.NewConversation}}」があります。
 
 接続の「{{label:Settings.Coach.Connection.Check}}」で動作を確認し、利用できるモデルを一覧表示します。「{{label:Settings.Coach.Connection.Remove}}」で接続を削除します。
 
@@ -30,8 +30,8 @@ source: ededaacdf27eaa41
 - パーソナルコーチは、あなたのトレーニング計画と教材、ノート、トレーニングの記録と振り返り、レビュー済みの対局を把握し、トレーニング、対局、上達について話し合います。レーティングには、コーチが読むレビュー済みの対局のうち、サイトと持ち時間ごとに最も新しいレーティング対局の値を使います。対局の日付も付くので、古いレーティングは古いものとして分かります。各教材については、タイトル、種類、分野、メモ、出典、シリーズ、状態、記録した時間を把握しますが、保存場所は知らされず、教材そのものを開くこともできません。教材にファイルを添付すると、コーチはその中を調べ、質問に必要な部分を読めます。
 - ある AI 接続で初めて質問を送ると、コーチの確認事項が開きます。「{{label:PersonalCoach.Notice.Accept}}」をクリックすると質問が送信されます（それまでは何も送信されません）。[[page:personal-coach]]（{{label:PersonalCoach.Intro.Title}}）の紹介カードの「{{label:PersonalCoach.ShowNotice}}」で前もって開くこともできます。まだ同意していない接続では、インポートのダイアログや始めた操作から開くこともできます。ある接続でコーチを使うのをやめるには、[[settings-category:coach]]（{{label:Settings.AI}}）でその接続を削除します。確認事項の文章が新しくなり、送信する内容が変わったときは、次の質問の前にコーチがもう一度確認します。紹介カードとコーチのパネルにもそのことが表示されます。
 - ある接続で初めて質問する前に、Studio は、その接続の提供元に送信する内容を並べた確認事項を表示します。同じ一覧がこのページの最後にあります。
-- 分析以外のページでは、上部の「{{label:Navigation.AskCoach}}」をクリックすると、横のパネルが「{{label:PersonalCoach.Title}}」モードで開きます（上のスイッチで「{{label:PersonalCoach.Title}}」と「{{label:Assistant.Title}}」を切り替えます）。[[page:coach]]（{{label:SideBar.Coach}}）を開くこともできます。分析盤では、「{{label:Navigation.AskCoach}}」で盤の「{{label:Board.Tabs.Coach}}」パネルが開きます。そこでも同じコーチと同じ会話です。コーチは対局も見て、エンジンで手順を確かめ、その手順を変化として挿入することもできます。盤ではエンジンが必要です。コーチが対局の手に触れたときは、それをクリックすると盤がその手に移動します。質問も回答も選択してコピーできます。会話は対局ではなくウィンドウに属します。Studio はこのコンピューターに会話を保存するので、再起動後も開いたままです。「{{label:Coach.NewConversation}}」の横の「{{label:Coach.Conversations}}」には、以前の会話が日ごとに並び、開く、名前を変える、削除する操作ができます。数が増えると検索も使えます。以前の会話を開くと、コーチは今開いている対局を読みます。
-- コーチがまだあなたについてのメモを持っていない状態で、横のパネルを初めて「{{label:PersonalCoach.Title}}」モードで開くと、コーチにあなたのことを知ってもらうためのカードが表示されます。「{{label:PersonalCoach.Setup.Start}}」をクリックすると、目標、使える時間、練習の方法について短い質問がいくつか始まります。どの質問も飛ばせます。その後、コーチがトレーニング計画を提案できます。「{{label:PersonalCoach.Setup.NotNow}}」でカードを閉じ、「{{label:PersonalCoach.Setup.Button}}」で後から質問を始められます。
+- 分析以外のページでは、上部の「{{label:Navigation.AskCoach}}」をクリックすると、横のパネルにコーチが開きます。[[page:coach]]（{{label:SideBar.Coach}}）を開くこともできます。分析盤では、「{{label:Navigation.AskCoach}}」で盤の「{{label:Board.Tabs.Coach}}」パネルが開きます。そこでも同じコーチと同じ会話です。コーチは対局も見て、エンジンで手順を確かめ、その手順を変化として挿入することもできます。手順を確かめるにはエンジンが必要です。コーチが対局の手に触れたときは、それをクリックすると盤がその手に移動します。質問も回答も選択してコピーできます。会話は対局ではなくウィンドウに属します。Studio はこのコンピューターに会話を保存するので、再起動後も開いたままです。「{{label:Coach.NewConversation}}」の横の「{{label:Coach.Conversations}}」には、以前の会話が日ごとに並び、開く、名前を変える、削除する操作ができます。数が増えると検索も使えます。以前の会話を開くと、コーチは今開いている対局を読みます。
+- コーチがまだあなたについてのメモを持っていない状態で、横のパネルを初めて開くと、コーチにあなたのことを知ってもらうためのカードが表示されます。「{{label:PersonalCoach.Setup.Start}}」をクリックすると、目標、使える時間、練習の方法について短い質問がいくつか始まります。どの質問も飛ばせます。その後、コーチがトレーニング計画を提案できます。「{{label:PersonalCoach.Setup.NotNow}}」でカードを閉じ、「{{label:PersonalCoach.Setup.Button}}」で後から質問を始められます。
 - [[page:coach]] → {{label:Coach.Section.MyGames}} の「{{label:Coach.Insights.AskCoach}}」は、表示中の期間とフィルターの対局で何が繰り返されているかをコーチに質問します。コーチは 1 局につき 1 行、最大 100 局を読みます。[[page:coach-training]] の最新の週間の振り返りと最新の月間の振り返りでは、「{{label:Coach.Training.Review.Discuss}}」でその内容を話し合えます。どちらも AI 接続がある間だけ表示されます。
 - 最近の対局、ある人との対局、あるオープニングや時期の対局など、自分が指した対局についてコーチに質問できます。コーチはレビュー済みの対局の中から探し、質問に必要な対局を、あなたのコメント、レビュー、対局メモと一緒に読みます。作業中は、対局を探していることや、どの対局を読んでいるかが表示されます。見つけられるのはレビュー済みの対局だけです。つまり、十分な長さがあり、長すぎず、レビューの対象期間に入っている対局です。コーチが回答であなたの対局に触れると、横のボタンでその対局をレビュー付きで開けます。
 - まだレビューのない対局については、コーチがその理由を説明でき、レビューを頼むこともできます。一度に最大 20 局まで、12 か月より古い対局や、自動レビューがオフのときでも頼めます。エンジンがこのコンピューターのバックグラウンドで、ほかの対局より先にレビューします。後でもう一度コーチに質問して、結果を一緒に見てください。この方法でレビューできるのは、自分が指した対局だけです。
@@ -65,6 +65,7 @@ source: ededaacdf27eaa41
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}
 - {{label:PersonalCoach.Notice.LookUp.Settings}}
+- {{label:PersonalCoach.Notice.LookUp.StudioHelp}}
 - {{label:PersonalCoach.Notice.LookUp.OwnGames}}
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}

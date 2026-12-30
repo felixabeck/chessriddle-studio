@@ -308,6 +308,17 @@ describe("the debrief and Explain at the board (step 4, K3 and K5)", () => {
     expect(button(el, "personal-coach-start-new")).toBeNull();
   });
 
+  test("without an engine a debrief stays blocked, although the chat answers", async () => {
+    const store = await readyStore();
+    const { tab, tree } = boardTab();
+    store.set(coachExplainRequestFamily(tab), debriefRequest(tree));
+    const el = await mount(atBoard(tree, { tab, tree, engine: null, referenceDb: null }), store);
+    await vi.waitFor(() =>
+      expect(el.textContent).toContain(translations["PersonalCoach.Start.NoEngine"]),
+    );
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
   test("with a conversation it asks first; not now leaves the conversation as it was and sends nothing", async () => {
     const store = await readyStore();
     const { tab, tree } = boardTab();

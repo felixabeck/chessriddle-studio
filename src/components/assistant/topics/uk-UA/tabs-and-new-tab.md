@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Вкладки та сторінка нової вкладки
 summary: Відкриття, перемикання, зміна порядку, перейменування, дублювання та закриття вкладок, а також початок роботи зі сторінки нової вкладки.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-Верхній рядок навігації містить меню програми, закріплене посилання на [[page:library]] ({{label:SideBar.Library}}), відкриті вкладки сторінок ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки дощок, а також кнопки {{label:Navigation.Feedback}} і {{label:Navigation.Assistant}}.
+Верхній рядок навігації містить меню програми, закріплене посилання на [[page:library]] ({{label:SideBar.Library}}), відкриті вкладки сторінок ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки дощок, а також кнопки {{label:Navigation.Feedback}} і {{label:Navigation.AskCoach}}.
 
 Щоб відкрити нову вкладку, натисніть {{label:Tab.NewTab}} (кнопку з плюсом на панелі вкладок), скористайтеся {{label:Menu.File}} -> {{label:Menu.File.NewTab}} або натисніть комбінацію клавіш {{label:Settings.Keybinds.Actions.NEW_TAB}}. Ви також можете перейти до [[page:new-tab]].
 

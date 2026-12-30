@@ -2,14 +2,14 @@
 id: databases
 title: Basis data, penjelajah, pencarian posisi, pemain, dan turnamen
 summary: Tambahkan atau unduh basis data partai, pilih basis data referensi, cari posisi di penjelajah, dan jelajahi partai, pemain, dan turnamen.
-source: 2511a82314523dab
+source: 31d0d10eaca9bcbc
 ---
 
 Basis data berada di [[page:library]] ({{label:SideBar.Library}}) bersama berkas PGN Anda, dan disimpan di [[setting:databases-directory]].
 
 Untuk menambahkan basis data, buka [[page:library]] dan klik {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: unduh basis data partai pilihan dari katalog.
-- {{label:Common.Local}}: pilih berkas PGN lokal (termasuk `.pgn.zst` atau `.pgn.bz2`), basis data atau arsip ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`), atau basis data SCID (`.si4`, `.si5`), masukkan {{label:Common.Name}} dan {{label:Common.Description}} opsional, lalu klik {{label:Databases.Add.Convert}}.
+- {{label:Common.Local}}: pilih berkas PGN lokal (termasuk `.pgn.zst` atau `.pgn.bz2`), basis data atau arsip ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`), atau basis data SCID (`.si4`, `.si5`), masukkan {{label:Common.Name}} dan {{label:Common.Description}} opsional, lalu klik {{label:Databases.Add.Convert}}. File ChessBase juga dapat Anda lepaskan ke jendela, tetapi yang lain tidak: file PGN yang dilepaskan di sana terbuka di tab papan, dan database SCID tidak dapat dilepaskan.
 
 Pilih sebuah basis data di [[page:library]] untuk mengelolanya:
 - Centang {{label:Databases.Settings.ReferenceDatabase}} untuk menjadikannya basis data referensi bawaan bagi penjelajah, penyusun repertoar, langkah baru dalam laporan partai, dan Pelatih.

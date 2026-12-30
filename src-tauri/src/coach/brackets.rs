@@ -1,7 +1,6 @@
 //! Splits a model's final text at `[[...]]` into prose and bracket contents.
 //!
-//! What a bracket means (a chess line in the Coach, a link target in the Assistant, a game mark
-//! in the personal Coach) belongs to the caller. The caller may also keep a bracket as written or
+//! What a bracket means (a chess line in the Coach, a game, a place of Studio) belongs to the caller. The caller may also keep a bracket as written or
 //! drop it. An unclosed `[[` stays prose.
 
 const OPEN: &str = "[[";

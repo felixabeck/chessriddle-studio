@@ -5,7 +5,6 @@ import { expect, test } from "vitest";
 import type { SupportedLocale } from "@/i18n";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import {
-  useAssistantErrorMessages,
   useCoachErrorMessages,
   useGameImportErrorMessages,
   useImportErrorMessages,
@@ -38,7 +37,7 @@ test.each(
   function Probe() {
     seen.push(
       useCoachErrorMessages()[code],
-      useAssistantErrorMessages()[code],
+      usePersonalCoachErrorMessages()[code],
       useScoresheetErrorMessages()[code],
     );
     return null;
@@ -310,15 +309,12 @@ test.each(catalogues.map(({ locale }) => locale))(
 // A question's pictures the model cannot read: the chat surfaces say so and point to another model.
 const PICTURE_REFUSAL_KEY = "Picture.Error.ImagesUnsupported";
 
-test("the personal Coach and the Assistant name a model that cannot read pictures in the picture words", async () => {
+test("the personal Coach names a model that cannot read pictures in the picture words", async () => {
   const i18n = await catalogueI18n("en-US" as SupportedLocale);
   const translation = catalogues.find((entry) => entry.locale === "en-US")!.translation;
   const seen: string[] = [];
   function Probe() {
-    seen.push(
-      usePersonalCoachErrorMessages().imagesUnsupported,
-      useAssistantErrorMessages().imagesUnsupported,
-    );
+    seen.push(usePersonalCoachErrorMessages().imagesUnsupported);
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -332,7 +328,7 @@ test("the personal Coach and the Assistant name a model that cannot read picture
   act(() => root.unmount());
   const expected = translation[PICTURE_REFUSAL_KEY];
   expect(expected).toContain("cannot read pictures");
-  expect(seen.slice(-2)).toEqual([expected, expected]);
+  expect(seen.at(-1)).toBe(expected);
 });
 
 // f-20261212-03: a feedback turn whose practice session cannot be read says so in its own words,

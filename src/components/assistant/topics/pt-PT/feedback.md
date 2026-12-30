@@ -2,7 +2,7 @@
 id: feedback
 title: Comentários, registos, limpeza de dados guardados e atualizações
 summary: Envie comentários, abra os registos da aplicação, recarregue ou limpe os dados guardados, consulte a versão da aplicação e instale atualizações.
-source: 8b0ca5aebb70e04f
+source: 6407c5ac04a8511e
 ---
 
 Utilize [[feedback]] ({{label:Menu.Help.SendFeedback}}) para comunicar um erro, sugerir uma funcionalidade, enviar um elogio ou partilhar outras observações diretamente com o programador.
@@ -11,7 +11,7 @@ Pode abrir o formulário de comentários a qualquer momento através do botão {
 
 No formulário pode escolher um tipo ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} ou {{label:Feedback.Type.Other}}), escrever uma mensagem (10 a 5.000 caracteres), indicar opcionalmente um endereço de e-mail para resposta e anexar opcionalmente uma captura de ecrã ({{label:Feedback.TakeScreenshot}}) ou uma imagem ({{label:Feedback.ChooseImage}}). A versão da aplicação e o sistema operativo são incluídos com a mensagem.
 
-Quando o Assistant prepara um rascunho de comentário para si, clicar em [[feedback]] abre o formulário preenchido com esse rascunho. Nada é enviado até rever o texto e clicar em {{label:Feedback.Submit}}.
+Quando o Coach prepara um rascunho de comentário para si, clicar em [[feedback]] abre o formulário preenchido com esse rascunho. Nada é enviado até rever o texto e clicar em {{label:Feedback.Submit}}.
 
 As ferramentas de resolução de problemas encontram-se em [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Registos**: abra [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) para abrir a pasta que contém os ficheiros de registo da aplicação.

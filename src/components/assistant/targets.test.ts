@@ -15,19 +15,13 @@ import {
     type SettingsBuildFacts,
 } from "@/components/settings/settingsDescription";
 import {
-    assistantDockModeAtom,
     assistantPanelOpenAtom,
     coachConnectionHandlesAtom,
     coachEnabledAtom,
 } from "@/state/coachAvailability";
 import { settingsNavigationRequestAtom } from "@/state/settingsNavigation";
-import {
-    assistantLinkTargets,
-    assistantSettingsPayload,
-    buildAssistantTargets,
-    type AssistantTargetActions,
-} from "./targets";
-import { useAssistantTargetActions } from "./useAssistantTargetActions";
+import { buildAssistantTargets, type AssistantTargetActions } from "./targets";
+import { useTabTargetActions } from "./useTabTargetActions";
 
 const targetActionMocks = vi.hoisted(() => ({
     openFeedback: vi.fn(),
@@ -62,6 +56,10 @@ function createActions(store = createStore()) {
         store,
     };
 }
+
+vi.mock("@/components/tabs/TabCommands", () => ({
+    useTabCommands: () => ({ newTab: vi.fn(), showPageTab: vi.fn() }),
+}));
 
 describe("assistant target registry", () => {
     const facts: SettingsBuildFacts = { platform: "linux", coachEnabled: true };
@@ -156,12 +154,6 @@ describe("assistant target registry", () => {
         expect(targets.has("settings-category:coach")).toBe(false);
         expect(targets.has("setting:coach-engine")).toBe(false);
         expect(targets.has("setting:native-bar")).toBe(false);
-
-        const linkList = assistantLinkTargets(targets);
-        expect(linkList.length).toBe(targets.size);
-
-        const settingsPayload = assistantSettingsPayload(t, disabledFacts);
-        expect(settingsPayload.every((s) => targets.has(s.targetId))).toBe(true);
     });
 
     test("page:personal-coach navigates to /coach via real router and opens the Coach dock only while a connection exists", async () => {
@@ -171,7 +163,6 @@ describe("assistant target registry", () => {
         await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
         store.set(coachConnectionHandlesAtom, []);
         store.set(assistantPanelOpenAtom, false);
-        store.set(assistantDockModeAtom, "assistant");
 
         const targets = buildAssistantTargets(t, facts);
         const personalCoach = targets.get("page:personal-coach")!;
@@ -179,12 +170,7 @@ describe("assistant target registry", () => {
         let captured: AssistantTargetActions | null = null;
         const rootRoute = createRootRoute({
             component: () => {
-                captured = useAssistantTargetActions({
-                    createNewTab: vi.fn(),
-                    openAccounts: vi.fn(),
-                    openEngines: vi.fn(),
-                    openSettings: vi.fn(),
-                });
+                captured = useTabTargetActions();
                 return null;
             },
         });
@@ -213,7 +199,6 @@ describe("assistant target registry", () => {
             });
             expect(router.state.location.pathname).toBe("/coach");
             expect(store.get(assistantPanelOpenAtom)).toBe(false);
-            expect(store.get(assistantDockModeAtom)).toBe("assistant");
 
             // Navigate back to /guide, add a connection, and open the target again: no notice
             // acceptance is needed to open the dock.
@@ -226,7 +211,6 @@ describe("assistant target registry", () => {
             });
             expect(router.state.location.pathname).toBe("/coach");
             expect(store.get(assistantPanelOpenAtom)).toBe(true);
-            expect(store.get(assistantDockModeAtom)).toBe("coach");
         } finally {
             await act(async () => root.unmount());
         }

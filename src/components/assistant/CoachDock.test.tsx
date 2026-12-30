@@ -8,7 +8,7 @@ import { ASSISTANT_DOCK_WIDTH_KEY } from "@/state/assistantWidth";
 import { press } from "@/tests/keyboard";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
-import { AssistantPanelHost } from "./AssistantPanelHost";
+import { CoachDock, type PersonalCoachPanelLoader } from "./CoachDock";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -28,7 +28,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 const stubPanelLoader = async () => ({
-  default: () => <div data-testid="stub-assistant">Loaded</div>,
+  default: () => <div data-testid="stub-coach">Loaded</div>,
 });
 
 function setViewportWidth(width: number) {
@@ -75,8 +75,12 @@ afterEach(async () => {
 
 async function renderHost({
   extra,
+  opened = true,
+  loadPanel = stubPanelLoader,
 }: {
   extra?: React.ReactNode;
+  opened?: boolean;
+  loadPanel?: PersonalCoachPanelLoader;
 } = {}) {
   const store = createStore();
   await act(async () =>
@@ -84,14 +88,11 @@ async function renderHost({
       <Provider store={store}>
         <MantineProvider env="test">
           {extra}
-          <AssistantPanelHost
-            opened
+          <CoachDock
+            opened={opened}
             onClose={() => undefined}
-            createNewTab={() => undefined}
-            openAccounts={() => undefined}
-            openEngines={() => undefined}
             openSettings={() => undefined}
-            loadPanel={stubPanelLoader}
+            loadPanel={loadPanel}
           />
         </MantineProvider>
       </Provider>,
@@ -99,15 +100,46 @@ async function renderHost({
   );
   return {
     store,
-    panel: host.querySelector<HTMLElement>('[data-testid="assistant-panel"]')!,
+    panel: host.querySelector<HTMLElement>('[data-testid="coach-dock"]')!,
     handle: host.querySelector<HTMLElement>('[role="separator"]'),
   };
 }
 
+test("the stored width keeps the key it had before, so a width set earlier still applies", () => {
+  expect(ASSISTANT_DOCK_WIDTH_KEY).toBe("assistant-dock-width");
+});
+
+test("a closed dock loads nothing and an open one shows the Coach under its name", async () => {
+  const loadPanel = vi.fn(stubPanelLoader);
+  const closed = await renderHost({ opened: false, loadPanel });
+  expect(closed.panel).toBeNull();
+  expect(loadPanel).not.toHaveBeenCalled();
+
+  const { panel } = await renderHost({ loadPanel });
+  expect(panel.getAttribute("aria-label")).toBe("PersonalCoach.Title");
+  expect(panel.querySelector('[data-testid="stub-coach"]')).not.toBeNull();
+});
+
+test("a failed load keeps the dock and loads again on retry", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const loadPanel = vi
+    .fn<PersonalCoachPanelLoader>()
+    .mockRejectedValueOnce(new Error("chunk missing"))
+    .mockImplementation(stubPanelLoader);
+  const { panel } = await renderHost({ loadPanel });
+  expect(panel.textContent).toContain("PersonalCoach.LoadFailed");
+
+  const retry = [...panel.querySelectorAll("button")].find(
+    (button) => button.textContent === "Common.Retry",
+  );
+  await act(async () => retry!.click());
+  expect(panel.querySelector('[data-testid="stub-coach"]')).not.toBeNull();
+});
+
 test("absent and invalid stored widths fall back to 24rem", async () => {
   const first = await renderHost();
   expect(first.panel.style.width).toBe("24rem");
-  expect(first.handle?.getAttribute("aria-label")).toBe("Assistant.Resize");
+  expect(first.handle?.getAttribute("aria-label")).toBe("PersonalCoach.Resize");
   expect(first.handle?.getAttribute("aria-valuenow")).toBe("24");
   expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBeNull();
 

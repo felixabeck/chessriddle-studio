@@ -2,10 +2,10 @@
 id: tabs-and-new-tab
 title: Tabs und die Seite Neuer Tab
 summary: Tabs öffnen, wechseln, neu anordnen, umbenennen, duplizieren und schließen sowie Aufgaben auf der Seite Neuer Tab starten.
-source: e417749b6b5657a3
+source: abaa32e7baa055ac
 ---
 
-Die Navigationsleiste am oberen Rand enthält das Anwendungsmenü, einen angehefteten Link zu [[page:library]] ({{label:SideBar.Library}}), alle geöffneten Seitentabs ([[page:accounts]], [[page:engines]], [[page:settings]]), deine Brett-Tabs sowie die Schaltflächen {{label:Navigation.Feedback}} und {{label:Navigation.Assistant}}.
+Die Navigationsleiste am oberen Rand enthält das Anwendungsmenü, einen angehefteten Link zu [[page:library]] ({{label:SideBar.Library}}), alle geöffneten Seitentabs ([[page:accounts]], [[page:engines]], [[page:settings]]), deine Brett-Tabs sowie die Schaltflächen {{label:Navigation.Feedback}} und {{label:Navigation.AskCoach}}.
 
 Um einen neuen Tab zu öffnen, klicke auf {{label:Tab.NewTab}} (das Plus-Symbol in der Tableiste), wähle {{label:Menu.File}} -> {{label:Menu.File.NewTab}} oder drücke das Tastenkürzel {{label:Settings.Keybinds.Actions.NEW_TAB}}. Du kannst auch direkt zu [[page:new-tab]] wechseln.
 

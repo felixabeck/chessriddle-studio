@@ -539,7 +539,7 @@ async function repertoireLinks(
         const place = repertoirePlaceOf(snapshot.files, code);
         return place ? [{ code, link: linkOf(place) }] : [];
     });
-    return { kind: "repertoireLinks", links: fittingLinks(links) };
+    return { kind: "repertoireLinks", links: fittingLinks("repertoire", links) };
 }
 
 /** The largest minimum the Preparation tab offers that does not exceed `requested`. */
@@ -806,6 +806,15 @@ export async function answerPersonalTool(
                     );
                 case "studioSettings":
                     return await studioSettings(atoms, request.request, controller.signal);
+                case "studioHelp": {
+                    // Only a question about Studio needs the topics and the settings' texts.
+                    const { studioHelp } = await import("@/utils/coach/studioHelp");
+                    return await studioHelp(atoms, request);
+                }
+                case "studioLinks": {
+                    const { studioLinks } = await import("@/utils/coach/studioHelp");
+                    return studioLinks(atoms, request.targets);
+                }
                 case "ownGames":
                     return await ownGames(atoms, request.request, controller.signal);
                 case "checkRepertoire":
