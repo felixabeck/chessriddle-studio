@@ -24327,3 +24327,16 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A mark's text means the same everywhere in one turn, so a late or early result is never wrong. The finished answer still decides, also after a repair round. Reversal path: drop `with_marks` in `native_context`; marks then show as words until the end.
 * **Decided by:** Claude Code (Opus 5.6), interactive session with Felix, 2026-12-30 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"aa27468497e2eae8d8302f67ad020aae3e8c5fce32e0f5a1f7611a8482ed41c7","input_sha256":"b2f1b1e05438df42797eeaa776e411606944c7fe33440e5c0dc310436c0a605b","kind":"mutation-receipt","operation":"089a75455904a68053cfee8967914fb6942afbb913896e7999f6045e3b2e7b0e","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-05"],"target":"decisions-ledger","v":1} -->
+
+### d-20261230-07 — Does the whole bundle keep a byte ceiling?
+
+* **Question:** The `total` ceiling of `pnpm bundle:check` counted every emitted JS and CSS file, about half of it the 20 catalogues and the translated Guide. It was set a few thousand bytes above each measurement and raised 253 times, 110 times alone in December 2026. Does it stay?
+* **Governs:** f-20261230-18, bundle-budgets.json, scripts/check-bundle-budget.mjs, docs/bundle-budgets.md
+* **Chosen:** The total has no limit; the check still prints it. The ceilings for Entry (689,000 B) and largest lazy (944,000 B) of d-20261229-22 stay, with the rule that raising one needs a measured decision. `docs/bundle-budgets.md` holds the rules and the current reason only; earlier figures stay in the decisions and in git.
+* **Supersedes:** the total ceiling of d-20261230-02, and the rule of d-20260923-03 and d-20261010-08 that growth of the total needs a measured decision.
+* **Rejected:** A total ceiling with more headroom (it is crossed later, by the same ordinary changes). A ceiling for code without texts (the app is installed, not downloaded per visit; what a start or a route loads is what the two other ceilings measure).
+* **Reason:** Complete translations and Guide texts are required, and splitting code cannot lower the total, so the answer was always a higher number. Its replayed history shows no regression it stopped and two times it did harm: a shorter Settings label instead of a needed text (f-20261229-30) and a lazy evaluation chart turned down partly for it (d-20260920-05).
+* **Against it:** A large library that loads only on demand and is smaller than the board route is no longer noticed by this check, only in the printed figure.
+* **Reversal path:** Restore `limits.total` in `bundle-budgets.json` and `total` in the metric list of `assertBundleBudget`.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261230-11 with f-20261230-18, 2026-12-30 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":11,"effect_sha256":"655830b31cade29e0cf17ca0828f215b05a672163a08ba338af74480093d0bea","input_sha256":"d21fc9edf0a5ac47a344a3d27282f68e1b735686643d16f5a2962391d367152d","kind":"mutation-receipt","operation":"b207f780f467318647aa7332ae2b3e24ca02904c2980c71e2062cac1ed3a7d55","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-07"],"target":"decisions-ledger","v":1} -->
