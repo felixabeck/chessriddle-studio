@@ -45809,7 +45809,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 ## 2026-12-31 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261231-15 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261231-15 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 21eb7940-beec-4315-8461-1be6c1a829f1
 
 * **Impact class:** tooling
@@ -45820,3 +45820,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Proof:** `gh run view 53024686130 --log-failed`
 * **CI run:** 53024686130
 * **Repair owner:** fd56bacb-edc1-4bd9-b4b8-8dbfa05ef51c on tuxedo-atlas, 2026-12-31T19:35:20Z
+* **Handled 2026-12-31:** run 53024686130 had two red jobs, both caused by the licence texts of `f-20261231-08`.
+  * `e2e (3/5)`: About showed 1.2 MB of text as one text node. The trace shows the text arriving after 56 ms and the page then frozen twice for over nine seconds. A probe with fourfold CPU throttling measured 9611 ms for one Chromium layout, 591 ms for blocks of 100 lines and 48 ms for the same blocks with `content-visibility: auto`. About now shows such blocks. Rejected: a longer test timeout, because the freeze is in the product.
+  * `frontend`: "a failed load closes the licence texts and is reported" failed because the test before it ended with its import open. Vitest gives an overlapping import of a mocked module the real file. That test now waits for the text. The single mock of `42dc7f6da` had not removed this cause.
+* **Proof:** container e2e for `settings-responsive`, `dialog-escape` and `dialog-escape-webkit`: 55 passed. `About.test.tsx` pinned to two CPU cores failed 1 of 18 runs before the repair and none of 18 after it. Review: five agy lenses, four for the repairs, all approved.
+* **Commit:** "fix(about): show the licence texts without freezing the window".
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"8e11480608e527ada766b88005907b011e0dcaed4d4dbaecfed76a47a0b1d3c3","header_sha256":"6f655141f94c7bc970bf60d3d73fa319bbc5bb6ba8f08500be6128927400608c","header_status":"handled","input_sha256":"779b132d59aba04e7822118ef6f6716c43924d0e2247229163d9d22c7f0cc960","kind":"mutation-receipt","operation":"42d87f24fe8fb7737239d18d04d3361ffa4727c89375d36f14d4a1756019bac1","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-15"],"target":"f-20261231-15","v":1} -->
