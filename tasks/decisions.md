@@ -24544,3 +24544,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The check takes 0.7 s, so the list cannot fall behind a dependency change. A production build lists 154 npm packages in its chunks, and all of them are in the file. Reversal path: remove the two scripts and the gate member, and keep the file by hand.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-31 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f5445c87a580e23f05676e3403695b5073672bd2f69dacbb7c1404344c37074a","input_sha256":"2297e61ac8717c0d3ead266957a2a51fc6860acd2f59c39f82e079b208aaa08a","kind":"mutation-receipt","operation":"333c4cc342f41abd266b64a0d9c8bf610883ced525f8352f24171c0c86cb6b81","options":{"section":null},"request_id_sha256":null,"results":["d-20261231-13"],"target":"decisions-ledger","v":1} -->
+
+## 2027-01-01 — recorded through the decisions lock
+
+### d-20270101-01 — Which Entry ceiling holds the focus return of dialogs and menus?
+
+* **Question:** Before f-20261230-36 and f-20261230-122 were repaired, the published start code stood 159 B under the Entry ceiling of 692,000 B. The repair adds 532 B to it. Can the code load later, or which ceiling holds it?
+* **Governs:** f-20261230-36, f-20261230-122, bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry 693,000 B; largest lazy stays 946,000 B. Base `e46aa1838`, built from an export of that commit: 691,841 B Entry, 945,850 B largest lazy (`src/routes/index.lazy.tsx`). Candidate, the same commit with this change: 692,373 B Entry, 945,846 B largest lazy (same route). Both gzip, `vite build`, production `buildBundleReport`, frozen lockfile. Deltas: +532 B Entry, -4 B largest lazy; no library was added.
+* **Rejected:** Loading `AboutModal` on demand to make room: measured, it splits shared chunks and the Entry grows by another 245 B. Naming the second window's document from the lazily loaded `src/secondWindow/attach.ts`: measured, it splits the hooks package and costs 619 B more than naming it beside `AppModal`. Loading the focus return on demand: it must note the focus in the render that opens the dialog.
+* **Reason:** `AppModal` and Mantine's menus are in the start code because the navigation row and the tab commands use them, and every dialog and menu needs the repair. Margins: Entry 627 B, largest lazy 154 B. Reversal path: restore 692,000 B once a smaller production build fits it.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-31 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"afbd7b12688602f505914b0bee8ba72e74085f0b8f1620df52be1b97761b80a6","input_sha256":"1be38563303a20a04e71cb2358a46a4fa79b28ba9523c8974d377d3228360e36","kind":"mutation-receipt","operation":"9852a70dc71522870af7b4c324aa48b8dafa63271310ea4a646c87fac8f4cda6","options":{"section":null},"request_id_sha256":null,"results":["d-20270101-01"],"target":"decisions-ledger","v":1} -->
