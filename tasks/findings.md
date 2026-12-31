@@ -45847,3 +45847,22 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **CI run:** 53026407232
 * **Same cause in the next run:** run 53026407232 (65b3fac55, records only) is red in `frontend` and `e2e (3/5)` with the same two tests, and in `e2e (2/5)` with "Escape closes the licence texts before About", which waits for the same frozen dialog. The container run of this repair covers that test in Chromium and WebKit.
 <!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"549e03e9d8af7b4055ba02ea82c14468ab5c43db181e37c1f7a6f35a22851024","input_sha256":"5e535bc58eb6c08b5fe392427d9bf579e870e1fde0d2c2ac33960d50134eb44d","kind":"mutation-receipt","operation":"a380ca0ce88059212c4964910a64f015bd72eb1295fee17471b1d22a0d7a6f91","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-15"],"target":"f-20261231-15","v":1} -->
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### CI job rust-windows-test red: a Library sync test deletes a file while the worker still reads it
+
+* **ID:** f-20261231-16 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** fa3418b5-d59d-47a0-abb8-ab00c49b92c8
+* **Impact class:** tooling
+* **CI run:** 53037395820
+* **Repair owner:** fa3418b5-d59d-47a0-abb8-ab00c49b92c8 on tuxedo-atlas, 2026-12-31T22:01:19Z
+* **Found by:** Claude Code (Opus 5.6), drain session for f-20261230-33, remote CI check before its push, 2026-12-31. First red run of the streak: 53037395820 at d8ab1ff98, a commit that changes only the ledger, so the test races and no change caused it.
+* **Where:** `src-tauri/src/library_sync/worker.rs:9917` (`a_file_removed_on_one_device_stays_removed_until_the_other_uploads_it_again`, `Removal::Trash`), and the other plain `std::fs::remove_file` and `std::fs::rename` calls of this test module on a folder whose worker runs.
+* **Defect:** The test unwraps a plain `std::fs::remove_file` while the device's worker scans the folder. On Windows a file that the worker has open cannot be deleted (os error 32).
+* **Failure scenario:** `rust-windows-test` fails now and then on any commit and refuses every push until somebody repairs or reruns it.
+* **Fix direction:** Use `change_while_syncing`, which retries within the hang guard, at every such call of the module, not only at the one that failed.
+* **Proof:** The module's tests pass on Linux and the Windows type check passes; `rust-windows-test` is green on the pushed commit.
+* **Prior art:** f-20261208-03 and f-20261209-02 (handled) repaired reads and edits of the same kind and left the plain deletions.
