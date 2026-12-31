@@ -45680,7 +45680,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The installers carry no MIT notice for `cbvault` and `cbvault-format`, and no notices of other compiled-in crates
 
-* **ID:** f-20261231-08 · **Status:** open · **Area:** deps · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-08 · **Status:** handled · **Area:** deps · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** the author of oschess-cb-bridge in GitHub issue #22 (2026-12-29), checked by Claude Code (Opus 5.6) while preparing v1.22.0, 2026-12-31.
 * **Where:** `src-tauri/tauri.conf.json` (`bundle.resources` lists only `../sound/`), `src-tauri/Cargo.toml` (`cbvault`, `cbvault-format` 0.6.0), `src/components/About.tsx`.
@@ -45688,6 +45688,8 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** every published installer since the ChessBase import leaves the notice out. The author asked for it in public.
 * **Fix direction:** ship a third-party notices file in every bundle, with the text from the issue ("Copyright (c) 2026 cbvault Contributors", "Copyright (c) 2026 the oschess-cb-bridge contributors") and those of the other compiled-in dependencies that ask for one, and link it from About. Generate it from the lockfiles so that it cannot go stale. Answer and close issue #22 when a release carries it.
 * **Proof:** the file is in the .deb, the AppImage, the macOS app and the Windows installer, and About opens it.
+* **Done:** 2026-12-31, b2a7e967d. The cbvault notice itself shipped in v1.22.0 (ef89a4b2e), and issue #22 is answered and closed; the file was found in the published .deb, the macOS app (aarch64) and the Windows setup. This commit adds the notices of all other compiled-in crates and npm packages, generated from the lockfiles, with `pnpm notices:check` in the contract gate, and the entry "Open-source licenses" in About. Proven in Chromium and WebKit in the e2e container, also at 320 px with 200 % text. The bundle entry in `tauri.conf.json` is unchanged, so the next release carries the full file.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1c43ead68737994d391375136272a7749ed30394e22be8010d2ddab66397c443","header_sha256":"03de171b7ed8e113f22ada551575a5dc97cfbcdef242b2e15d91a06d7f7acdcc","header_status":"handled","input_sha256":"7d80c2799778c0c17dec649e540a446f5a2a479c651ac8cfbe32f7ae0f552742","kind":"mutation-receipt","operation":"eb713bfbcb127a5c6da8013f1fe75d614fc958e1d6c35b81844069f04bd29e0c","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-08"],"target":"f-20261231-08","v":1} -->
 
 ---
 
