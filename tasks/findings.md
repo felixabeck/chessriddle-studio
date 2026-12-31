@@ -45782,3 +45782,18 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Closed (2026-12-31):** 32d51ad47. Every test of the handoff that needs an answer from a listening owner shares the limits `PATIENT` and `PATIENT_OWNER`; `FAST` stays where a deadline or a refusal is expected. `nothing_is_sent_twice_once_bytes_have_left` ends its listener by a signal instead of after 900 ms. The two tests through the public `HandoffOwner::start` keep the production owner deadline of 2 s on purpose. Production code is unchanged.
 * **Proof:** with an owner that takes 500 ms (temporary sleep in the test's intake) 5 of the 18 tests are red under the old limits and all are green under the new ones. A delivery that sends again after an unanswered exchange turns the changed test red. The Windows runner itself is proven only by the next `Test` run. Lenses on agy: correctness, root-cause, tests, platform-semantics; round 1 asked for the completed proof and one more test, the closure approved.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"5ed7254ffb4c56b6d847df67c4b2bfb9faed770660eb70810e59d5bd049e6e7f","header_sha256":"6af0f689b7fdde4ec88335cafd3c6fb8ed5f2a50ebfd5dff157d125a00bba9ac","header_status":"handled","input_sha256":"76b436a847c170c3a13aec310bf294dcd58122eacbbca6c2f154fd2dc05d2b48","kind":"mutation-receipt","operation":"8390cad834987331bd21e367785677b337e6b925f1db69eeaf9a675871ec88f4","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-13"],"target":"f-20261231-13","v":1} -->
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### The Coach cannot edit anything inside one of two variations that start with the same move
+
+* **ID:** f-20261231-14 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Where:** `src-tauri/src/db/game_comment_edit.rs` (`locate`, `add_line`, `fork_matches`); `src-tauri/src/coach/game_comment_tools.rs` (`move_properties`); `src/utils/coach/trainOneMoveTool.ts` (`moveReference`)
+* **Defect:** A move inside a variation is named by its SAN moves alone. When two lines of one fork start with the same move, every step through that fork is refused as ambiguous, also with a longer line, and the refusal offers no other way to name the line. Comments, symbols, pauses, continuing and deleting are all out of reach in both lines. `write_repertoire` (`add_lines`) and `train_one_move` meet the same refusal, and there it costs the whole chapter's write.
+* **Failure scenario:** Felix's translation job over 124 games, Studio 1.21.0: at 17.bxa3 one game holds 17.Nxb5! Nc4 18.Nxa7 and (Vorgänger: 17.Nxb5 Nc4 18.Nxa7 Ra8). The label before the second line could not be translated and the job reports the game as an exception.
+* **Fix direction:** Let a step carry its number among the equal moves of its fork, in the order of the game's text (`Nxb5[2]`). Keep refusing a bare step, and let the refusal list the numbered lines. Read places back in the same notation. No stable node ids: a stored game has none.
+* **Proof:** `cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- db::game_comment_edit:: coach::game_comments::`
+* **Found by:** the Coach's feedback report, sent by Felix (2026-12-31), traced in the code
+* **Impact class:** behaviour
