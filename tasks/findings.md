@@ -45488,3 +45488,18 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** A player filters a database by two names and comes back to the list later. The two filled fields no longer say which name is "Player" and which "Opponent", while the colour chosen in one of them applies to that one only.
 * **Fix direction:** `isField` puts the label above the field; the row has two fields side by side, so check the height of the search row at 320 px and 200 % text. `LocalFiltersForm.tsx` solves the same with `FilterField`.
 * **Proof:** Component test: both fields are found by their label after a player is chosen. The game-list screenshots change and are re-recorded.
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### A PGN import leaves out standard games tagged `[Variant "normal"]`, for example 1,654 games of the TCEC archive
+
+* **ID:** f-20261231-02 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-31, while working f-20261230-09: the cleanup check over the TCEC archive imported 6,585 of the 6,681 top-tier games the hosted file holds.
+* **Where:** `src-tauri/src/db/mod.rs`, `is_supported_variant`
+* **Defect:** The variant check of f-20261218-04 skips every game whose `Variant` tag is not in its list. The list lacks `normal`, the name XBoard and WinBoard write for standard chess.
+* **Failure scenario:** A user imports a PGN written by WinBoard or XBoard, or the TCEC archive (`TCEC-everything-compet-traditional.pgn`): 1,654 ordinary games are missing, 96 of them from the Superfinals of seasons 4 and 5. A refresh of the hosted TCEC file would stop at its count check. Measured with the catalog conversion on 2026-12-31: `skipped` 1,654, equal to the number of `[Variant "normal"]` tags; none of these games has a `FEN` tag.
+* **Fix direction:** Add `normal` to the list.
+* **Proof:** An import test keeps a `[Variant "normal"]` game and still skips Atomic and Crazyhouse. The TCEC conversion reports `skipped` 0 and 6,681 games.
