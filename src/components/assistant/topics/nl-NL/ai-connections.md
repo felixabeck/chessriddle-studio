@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach en AI-verbindingen
 summary: Verbind een AI-aanbieder of lokaal model om de Coach te gebruiken.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 AI-verbindingen vormen de basis voor de Coach, op elke pagina en aan het bord. Vraag hem naar je schaken of naar hoe Studio werkt. Beheer je verbindingen in [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ Zo gebruik je je persoonlijke Coach:
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ Zo gebruik je je persoonlijke Coach:
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

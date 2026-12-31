@@ -1558,8 +1558,12 @@ describe("the Coach's repertoire files", () => {
             { handle: file, name: "Caro", color: "black", chapters: 7 },
         ]);
         expect(await coachRepertoireFiles(null)).toEqual([]);
-        // An unreadable repertoire names no file.
+        // An unreadable repertoire names no file, however it fails.
         mocks.readRepertoireIndex.mockReturnValue(null);
+        expect(await coachRepertoireFiles(workspace)).toEqual([]);
+        mocks.readRepertoireIndex.mockImplementationOnce(() => {
+            throw new Error("unreadable");
+        });
         expect(await coachRepertoireFiles(workspace)).toEqual([]);
         // At most as many files as a turn may name.
         mocks.readRepertoireIndex.mockReturnValue({

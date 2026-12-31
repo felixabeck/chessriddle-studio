@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach y conexiones de IA
 summary: Conecta un proveedor de IA o un modelo local para habilitar el Coach.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 Las conexiones de IA dan soporte al Coach, en cada página y en el tablero. Pregúntale sobre tu ajedrez o sobre cómo funciona Studio. Gestiona tus conexiones en [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ Para usar tu Coach personal:
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ Para usar tu Coach personal:
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

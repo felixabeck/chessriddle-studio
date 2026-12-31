@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 與 AI 連線
 summary: 連線 AI 供應商或本機模型，以啟用 Coach。
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 AI 連線驅動 Coach，在每個頁面和棋盤上都可使用。您可以向它詢問自己的棋藝，也可以詢問 Studio 的用法。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的連線。
@@ -70,6 +70,7 @@ AI 連線驅動 Coach，在每個頁面和棋盤上都可使用。您可以向�
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ AI 連線驅動 Coach，在每個頁面和棋盤上都可使用。您可以向�
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

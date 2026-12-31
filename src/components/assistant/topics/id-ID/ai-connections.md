@@ -2,7 +2,7 @@
 id: ai-connections
 title: Pelatih dan koneksi AI
 summary: Hubungkan penyedia AI atau model lokal untuk mengaktifkan Pelatih.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 Koneksi AI menggerakkan Pelatih, di setiap halaman dan di papan. Tanyakan tentang catur Anda atau cara kerja Studio. Kelola koneksi Anda di [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ Untuk menggunakan Pelatih pribadi Anda:
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ Untuk menggunakan Pelatih pribadi Anda:
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

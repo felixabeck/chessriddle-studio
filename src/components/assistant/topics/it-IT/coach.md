@@ -2,7 +2,7 @@
 id: coach
 title: Coach: le tue partite e statistiche
 summary: Analizza automaticamente le tue partite in background con il tuo motore locale, consulta le statistiche aggregate e apri le analisi salvate senza ricalcolarle.
-source: 40ca1002e216200a
+source: 3f71943342a1c917
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) dal link fissato nell’intestazione per analizzare le tue partite e seguire gli schemi che si ripetono. L’analisi gira in locale con il tuo motore scacchistico, e le tue partite e analisi restano su questo computer. Qualcosa va a un fornitore di IA solo quando usi una connessione IA. L'argomento «Coach e connessioni IA» elenca ciò che viene inviato.
@@ -19,6 +19,8 @@ In {{label:Coach.Status.Title}}, l'analisi in background è attiva per impostazi
 - [[setting:background-review-strength]] stabilisce quanto a lungo il motore analizza ogni posizione: {{label:Settings.BackgroundReview.Strength.Quick}} o {{label:Settings.BackgroundReview.Strength.Own}}, cioè con il limite scelto per ultimo per un report. Vale per le partite analizzate da quel momento; una revisione più forte richiede più tempo.
 
 Il Coach può controllare il tuo repertorio con ChessDB, un database pubblico di posizioni valutate. Chiediglielo e digli quale repertorio controllare e da quale perdita in poi una mossa conta per te. Studio interroga allora ChessDB in secondo piano su ogni posizione in cui tocca a te muovere, circa una al secondo. La prima volta ti mostra che cosa viene inviato, e non viene inviato nulla prima che tu accetti. Una riga nel pannello del Coach e in questa pagina mostra a che punto è il controllo, con {{label:Coach.Status.Pause}} e {{label:Common.Stop}}. Poi chiedi al Coach che cosa ha trovato: nomina le mosse con i link alle posizioni e può far guardare al tuo motore i casi seri. Digli quali mosse giochi di proposito: tornano solo quando la loro valutazione peggiora nettamente.
+
+Il Coach può far guardare al tuo motore qualsiasi posizione, in ogni pagina. Può anche svolgere da solo un compito grande, per esempio tradurre i commenti di un intero repertorio, aggiungere spiegazioni o aggiungere varianti a molte partite. Chiediglielo nella chat e di' quali capitoli o partite intendi. Il Coach avvia allora un incarico: finché Studio è aperto, lavora in secondo piano su un capitolo o una partita dopo l'altra, e non devi chiedergli di continuare. L'incarico cambia solo quei capitoli e quelle partite, solo nel modo che hai chiesto, e mai le mosse giocate. Una riga nel pannello del Coach e in questa pagina mostra a che punto è, con {{label:Coach.Status.Pause}}, {{label:Coach.Status.Resume}} e {{label:Common.Stop}}. Dopo un riavvio l'incarico continua. Un capitolo o una partita con modifiche non salvate aspetta finché non le salvi, e il tuo uso del motore ha la precedenza. Quando raggiungi il limite del tuo piano IA, l'incarico va in pausa e mantiene il suo posto. Alla fine la riga elenca ciò che è stato tralasciato. Quando l'incarico è in pausa o terminato, {{label:Coach.Notebook.Changes.Action.UndoAll}} annulla ciò che ha cambiato, tranne nei capitoli e nelle partite modificati di nuovo da allora.
 
 In {{label:Coach.Insights.Title}}, filtra per finestra (ultime 30 partite, ultime 100 partite o ultimi 12 mesi), cadenza di tempo e colore per vedere:
 - Precisione complessiva e precisione per fase di gioco (apertura, mediogioco, finale).

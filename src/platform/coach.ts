@@ -8,6 +8,8 @@ import type {
 
 interface ClosedCommandError<Code extends string> extends Error {
     readonly code: Code;
+    /** False when the cause was no code of the vocabulary, so `code` is only the fallback. */
+    readonly known: boolean;
 }
 
 interface ClosedCommandErrorConstructor<Code extends string> {
@@ -28,13 +30,16 @@ function createClosedCommandError<Code extends string>(
 
     class BoundaryError extends Error implements ClosedCommandError<Code> {
         readonly code: Code;
+        readonly known: boolean;
 
         constructor(cause: unknown) {
             const value = cause instanceof Error ? cause.message : cause;
-            const code = isError(value) ? value : fallback;
+            const known = isError(value);
+            const code = known ? value : fallback;
             super(code);
             this.name = errorName;
             this.code = code;
+            this.known = known;
         }
     }
 

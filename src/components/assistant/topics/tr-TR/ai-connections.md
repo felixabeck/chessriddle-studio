@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach ve yapay zekâ bağlantıları
 summary: Coach özelliğini etkinleştirmek için bir yapay zekâ sağlayıcısı veya yerel model bağlayın.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 Yapay zekâ bağlantıları Coach’u her sayfada ve tahtada çalıştırır. Ona satrancınızı veya Studio’nun nasıl çalıştığını sorun. Bağlantılarınızı [[settings-category:coach]] ({{label:Settings.AI}}) altında yönetin.
@@ -70,6 +70,7 @@ Kişisel Coach özelliğini kullanmak için:
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ Kişisel Coach özelliğini kullanmak için:
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

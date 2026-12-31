@@ -1,4 +1,3 @@
-import { Button, Group, Text } from "@mantine/core";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useTranslation } from "react-i18next";
 import {
@@ -11,6 +10,7 @@ import {
   type RepertoireCheck,
   type RepertoireCheckProgress,
 } from "@/state/repertoireCheck";
+import { CoachStatusAction, CoachStatusLine } from "./CoachStatusLine";
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
@@ -73,56 +73,38 @@ export function RepertoireCheckLine({ className }: { className?: string }) {
   const finished = check.status === "finished";
   const stopped = check.status === "running" && progress !== null && isStoppedPhase(progress.phase);
   const canResume = check.status === "paused" || (stopped && progress.phase !== "storeClosed");
-  const parts = [
-    stateText(t, check, progress),
-    countText(t, progress),
-    finished && check.failed > 0 ? t("RepertoireCheck.Failed", { number: check.failed }) : null,
-    finished && check.partial ? t("RepertoireCheck.Partial") : null,
-  ].filter((part) => part !== null);
 
   return (
-    <Group
+    <CoachStatusLine
       className={className}
-      justify="space-between"
-      gap="xs"
-      wrap="wrap"
-      px="sm"
-      py={6}
-      role="status"
-      data-testid="repertoire-check-line"
+      testId="repertoire-check-line"
+      title={t("RepertoireCheck.Title", { name: scopeName(t, check.scope) })}
+      parts={[
+        stateText(t, check, progress),
+        countText(t, progress),
+        finished && check.failed > 0 ? t("RepertoireCheck.Failed", { number: check.failed }) : null,
+        finished && check.partial ? t("RepertoireCheck.Partial") : null,
+      ]}
     >
-      <Text size="xs" className="wrap-anywhere" flex="1 1 12rem">
-        <Text span inherit fw={600}>
-          {t("RepertoireCheck.Title", { name: scopeName(t, check.scope) })}
-        </Text>{" "}
-        {parts.join(" · ")}
-      </Text>
-      <Group gap={6}>
-        {check.status === "running" && !stopped && (
-          <Button
-            size="compact-xs"
-            variant="default"
-            onClick={() => setCheck({ ...check, status: "paused" })}
-          >
-            {t("Coach.Status.Pause")}
-          </Button>
-        )}
-        {canResume && (
-          <Button
-            size="compact-xs"
-            variant="default"
-            onClick={() => {
-              setCheck({ ...check, status: "running" });
-              resume((count) => count + 1);
-            }}
-          >
-            {t("Coach.Status.Resume")}
-          </Button>
-        )}
-        <Button size="compact-xs" variant="default" onClick={() => setCheck(null)}>
-          {finished ? t("RepertoireCheck.Dismiss") : t("Common.Stop")}
-        </Button>
-      </Group>
-    </Group>
+      {check.status === "running" && !stopped && (
+        <CoachStatusAction
+          label={t("Coach.Status.Pause")}
+          onClick={() => setCheck({ ...check, status: "paused" })}
+        />
+      )}
+      {canResume && (
+        <CoachStatusAction
+          label={t("Coach.Status.Resume")}
+          onClick={() => {
+            setCheck({ ...check, status: "running" });
+            resume((count) => count + 1);
+          }}
+        />
+      )}
+      <CoachStatusAction
+        label={finished ? t("RepertoireCheck.Dismiss") : t("Common.Stop")}
+        onClick={() => setCheck(null)}
+      />
+    </CoachStatusLine>
   );
 }

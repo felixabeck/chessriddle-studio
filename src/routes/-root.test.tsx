@@ -154,7 +154,7 @@ vi.mock("@/state/coachAvailability", async (importOriginal) => {
 });
 vi.mock("@/components/settings/FolderSwitchModal", () => ({ FolderSwitchDialogHost: () => null }));
 vi.mock("@/components/coach/BackgroundReviewHost", () => ({ BackgroundReviewHost: () => null }));
-vi.mock("@/components/coach/RepertoireCheckHost", () => ({ default: () => null }));
+vi.mock("@/components/coach/CoachRunnersHost", () => ({ default: () => null }));
 vi.mock("./coach.lazy", () => ({
   ImportDialogsHost: ({ shown }: { shown: boolean }) => (
     <div data-testid="import-dialogs" data-shown={String(shown)} />

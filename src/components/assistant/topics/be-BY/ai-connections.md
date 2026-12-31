@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach і падключэнні ШІ
 summary: Падключыце правайдэра ШІ або лакальную мадэль, каб выкарыстоўваць Coach.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 Падключэнні ШІ забяспечваюць працу Coach на кожнай старонцы і за дошкай. Пытайцеся ў яго пра свае шахматы або пра тое, як працуе Studio. Кіруйце сваімі падключэннямі ў [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

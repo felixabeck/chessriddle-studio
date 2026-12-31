@@ -33,7 +33,10 @@ gap in `docs/coach.md` → "What the Coach cannot do yet" with the reason.**
 
 * Route every Coach write through the change log (`CoachChanges`) with undo, as the existing write
   tools do; a setting the player changes back by hand (`studio_settings`) is the one exception.
-* Treat the player's request as the approval: no extra confirmation step, no "do it yourself".
+* Treat the player's request as the approval: no extra confirmation step, no "do it yourself". This
+  holds for a job over many chapters or games too: the request approves every item.
+* Let a new write into games pass `write_game_items`, where a job's limits (`JobScope`) are enforced,
+  and decide for every new tool whether a job's step may have it (`step_tools`, a closed list).
 * Name new data the Coach reads in the privacy notice (`PersonalCoach.Notice.*`, next
   `personal-coach-notice-accepted-vN`) and the website's privacy text in the same change.
 * Describe a change in `docs/coach.md` in the section of its subject, replacing what it makes false;

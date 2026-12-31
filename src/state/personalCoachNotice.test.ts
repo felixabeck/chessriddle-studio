@@ -35,7 +35,8 @@ const V26_KEY = "personal-coach-notice-accepted-v26";
 const V27_KEY = "personal-coach-notice-accepted-v27";
 const V28_KEY = "personal-coach-notice-accepted-v28";
 const V29_KEY = "personal-coach-notice-accepted-v29";
-const NEW_KEY = "personal-coach-notice-accepted-v30";
+const V30_KEY = "personal-coach-notice-accepted-v30";
+const NEW_KEY = "personal-coach-notice-accepted-v31";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -88,6 +89,8 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         localStorage.setItem(V28_KEY, JSON.stringify(["conn-1"]));
         // Accepted before the Coach explained Studio: asked once more for the setup facts it reads.
         localStorage.setItem(V29_KEY, JSON.stringify(["conn-1"]));
+        // Accepted before jobs: asked once more, as a job sends chapter after chapter by itself.
+        localStorage.setItem(V30_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -187,6 +190,14 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
     test("the notice names ChessDB's evaluations of the repertoire", () => {
         expect(enUS.translation["PersonalCoach.Notice.LookUp.RepertoireCheck"]).toBe(
             "When you ask for a ChessDB check of your repertoire: ChessDB's evaluations of your moves and of its best moves, and the moves you keep on purpose",
+        );
+    });
+
+    test("the notice names the engine's answers and what a job sends by itself", () => {
+        const t = enUS.translation;
+        expect(t["PersonalCoach.Notice.LookUp.Engine"]).toContain("the engine on this computer");
+        expect(t["PersonalCoach.Notice.OnStart.Job"]).toContain(
+            "the text of each chapter or game in it, one after the other, without asking again",
         );
     });
 
@@ -446,6 +457,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V27_KEY,
         V28_KEY,
         V29_KEY,
+        V30_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -466,7 +478,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(30);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(31);
     });
 
     test("without any earlier key nothing has changed", async () => {

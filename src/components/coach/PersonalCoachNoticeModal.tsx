@@ -81,6 +81,7 @@ export function PersonalCoachNoticeModal({
               t("PersonalCoach.Notice.LookUp.Databases"),
               t("PersonalCoach.Notice.LookUp.OpeningBooks"),
               t("PersonalCoach.Notice.LookUp.File"),
+              t("PersonalCoach.Notice.LookUp.Engine"),
             ]}
           />
           <NoticeSection
@@ -97,6 +98,7 @@ export function PersonalCoachNoticeModal({
             id="on-start"
             title={t("PersonalCoach.Notice.OnStart.Title")}
             items={[
+              t("PersonalCoach.Notice.OnStart.Job"),
               t("PersonalCoach.Notice.OnStart.ImportNotes"),
               t("PersonalCoach.Notice.OnStart.GameNotes"),
               t("PersonalCoach.Notice.OnStart.TrackingSheet"),

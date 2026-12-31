@@ -1,10 +1,12 @@
 import { Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
+import { useStore } from "jotai";
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { coachJobUndoAtom, refreshCoachJob } from "@/state/coachJobs";
 import classes from "./CoachPage.module.css";
 import { formatCalendarDate, type NotebookStoreFatalState } from "./coachPageState";
 
@@ -18,6 +20,7 @@ export function NotebookStoreFatalCard({
   onRecovered: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const atoms = useStore();
   const [restorableBackupDate, setRestorableBackupDate] = useState<string | null>(null);
   const [backupCheckFailed, setBackupCheckFailed] = useState(false);
   const [recoveringAction, setRecoveringAction] = useState<"restore" | "empty" | null>(null);
@@ -78,6 +81,9 @@ export function NotebookStoreFatalCard({
         } else {
           await tauri.notebookStartEmpty();
         }
+        // The notebook holds the Coach's job too: the restored one is paused, an empty one has none.
+        atoms.set(coachJobUndoAtom, null);
+        void refreshCoachJob(atoms);
         if (!mountedRef.current) return;
         setRestorableBackupDate(null);
         setBackupCheckFailed(false);
@@ -110,7 +116,7 @@ export function NotebookStoreFatalCard({
         }
       }
     },
-    [onRecovered, onStoreFatalChange, refreshDamagedStatus, t],
+    [atoms, onRecovered, onStoreFatalChange, refreshDamagedStatus, t],
   );
 
   const titleKey =

@@ -104,7 +104,9 @@ Everything goes to the provider of the chosen connection and to nobody else. The
 | `Databases` | Players, games and statistics of the databases not switched off, and the opponent preparation from them |
 | `OpeningBooks` | Names of the ChessBase books in the explorer's list and what they hold for a position |
 | `File` | Of an attached file: name, part titles, search results, the parts read, the pictures whose positions are read |
+| `Engine` | What the engine on this computer answers about any position the Coach asks it about, with or without a board |
 | **`OnStart`** | *Only when the player starts it; practice feedback also by itself once its setting is on* |
+| `Job` | For a job: the instruction, the shared notes and the text of each of its chapters and games, one after the other, without asking again for each. The player's request in the chat starts it |
 | `ImportNotes` | The notes' text part by part; the titles and beginnings of the notebook's own entries, for the comparison. Never the Coach's notes |
 | `GameNotes` | Each chosen annotated game, one at a time, and the names of the kinds of mistake |
 | `TrackingSheet` | The sheet's text part by part. The games are matched on this computer and not sent |
@@ -253,6 +255,7 @@ A job is one task over many chapters or games that Studio works through by itsel
 - **What it may change** is enforced where every game write passes (`write_game_items`, `JobScope`): only its own item, only the allowed kinds, never a new chapter. The target is the handle stored with the job; what the window or the model names never finds it. The item must still have its main line, or the stamp of the job's own last write.
 - **How a step counts** is decided natively at its end (`counted`): done and cannot end the item, a failure of the item is an attempt unless the step changed something, and a wait, a pause or a failure of the provider is no attempt, and counts as a step only when something was written. An item takes `MAX_ITEM_STEPS` steps and `MAX_ITEM_ATTEMPTS` failed ones in a row, then it is an exception. A step that never ended counts at the next start.
 - **One step at a time** over all windows (`JobSteps`), beside the chat's turns. Every pause, stop and undo goes through `JobControl`, which cancels the running step and emits `CoachJobChanged`.
+- **The window's side.** `CoachJobHost` runs the one running job (`jobRunner.ts`) in the first window that gets a step, also after a restart; the others look again every minute. Before each step it checks the notice, the Library and the write switch, and hands over what only a window knows (`jobSteps.ts`): engine, look-up databases, review sources, repertoire files. An item that waits goes behind the others. Failures of the AI service that pass are waited out for up to an hour (`MAX_TROUBLE_MS`); what the player has to settle, or several failed items in a row, pauses the job with its reason. `CoachJobLine` in the Coach panel and on the Coach page shows progress, reason and exceptions, with pause, resume, stop, undo and hide.
 - **The engine gives way.** Interactive analysis, a report the player started, an engine game and a chat turn's `analyse` each hold a `PlayerSearch` while they search (`engine/player_searches.rs`). A step waits up to `ENGINE_WAIT` for none to be left and otherwise ends as waiting. The background review holds none, and an engine that is warm but idle does not count.
 
 ## What the Coach remembers

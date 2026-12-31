@@ -8,7 +8,6 @@ import type { ChessDbPositionAnswer } from "@/utils/chessdb/api";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { indexedChapter, indexedRepertoireFile } from "@/utils/tests/indexedRepertoire";
 import {
-    abortableWait,
     askAgain,
     MAX_UNUSABLE_IN_A_ROW,
     readChessDbAnswers,
@@ -17,6 +16,7 @@ import {
     runRepertoireCheck,
     windowCheckerDeps,
 } from "./repertoireChecker";
+import { abortableWait } from "./retryWait";
 
 const settled = vi.hoisted(() => vi.fn());
 const warnSafely = vi.hoisted(() => vi.fn());

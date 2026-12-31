@@ -7016,7 +7016,10 @@ done
                 "async fn get_best_moves_core<",
                 "process_interactive_search_output(",
             ),
-            ("pub async fn analyze_game(", "analyze_game_for("),
+            (
+                "pub async fn analyze_game(",
+                "analyze_game_for(\n            &tab,",
+            ),
             ("async fn analyze_game_for<", "analyze_game_core("),
             ("async fn analyze_game_core<", "AnalysisSession::start("),
             ("async fn analyze_game_core<", ".analyze("),

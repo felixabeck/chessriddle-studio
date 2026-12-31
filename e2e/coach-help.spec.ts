@@ -52,7 +52,7 @@ const answer: PersonalTurnUpdate = {
 /** A Coach set up before: its notice accepted, its connection and model chosen. */
 async function rememberCoach(page: Page) {
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v30", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v31", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "help-model", effort: null }),

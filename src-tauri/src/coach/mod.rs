@@ -1578,7 +1578,8 @@ async fn start_job_step<R: tauri::Runtime>(
     };
     crate::infra::operations::run_native_operation(operation, "coach_job_step", workflow)
         .await
-        .map_err(|_| CoachError::ProviderFailure)?
+        // The step itself broke; as a failure of the provider the job would try it for an hour.
+        .map_err(|_| CoachError::Storage)?
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 与 AI 连接
 summary: 连接 AI 提供商或本地模型，以启用 Coach。
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 AI 连接为 Coach 提供支持，在每个页面和棋盘上都可使用。您可以向它询问自己的棋艺，也可以询问 Studio 的用法。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的连接。
@@ -70,6 +70,7 @@ AI 连接为 Coach 提供支持，在每个页面和棋盘上都可使用。您�
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ AI 连接为 Coach 提供支持，在每个页面和棋盘上都可使用。您�
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

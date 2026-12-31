@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach und KI-Verbindungen
 summary: Verbinde einen KI-Anbieter oder ein lokales Modell, um den Coach zu nutzen.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 KI-Verbindungen versorgen den Coach, auf jeder Seite und am Brett. Frag ihn zu deinem Schach oder dazu, wie Studio funktioniert. Verwalte deine Verbindungen unter [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ So nutzt du deinen persönlichen Coach:
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ So nutzt du deinen persönlichen Coach:
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

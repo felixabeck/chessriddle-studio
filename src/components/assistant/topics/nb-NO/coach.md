@@ -2,7 +2,7 @@
 id: coach
 title: Trener: dine partier og innsikt
 summary: Analyser egne partier automatisk i bakgrunnen med din lokale motor, følg mønstre på tvers av partier, og vis lagrede analyser uten å kjøre motoren på nytt.
-source: 40ca1002e216200a
+source: 3f71943342a1c917
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken i toppfeltet for å gå gjennom dine egne partier og følge mønstre på tvers av dem. Gjennomgangen kjører lokalt med din egen sjakkmotor, og partiene og gjennomgangene dine blir på denne datamaskinen. Noe går til en KI-leverandør bare når du bruker en KI-tilkobling. Emnet «Coach og KI-tilkoblinger» viser hva som sendes.
@@ -19,6 +19,8 @@ Under {{label:Coach.Status.Title}} er bakgrunnsanalyse på som standard og går 
 - [[setting:background-review-strength]] bestemmer hvor lenge motoren regner på hver stilling: {{label:Settings.BackgroundReview.Strength.Quick}} eller {{label:Settings.BackgroundReview.Strength.Own}}, som bruker grensen du sist valgte for en rapport. Det gjelder partier som analyseres etter det; en sterkere analyse tar lengre tid.
 
 Treneren kan kontrollere repertoaret ditt med ChessDB, en offentlig database med vurderte stillinger. Be om det, og si hvilket repertoar den skal kontrollere og fra hvilket tap et trekk betyr noe for deg. Studio spør da ChessDB i bakgrunnen om hver stilling der du er i trekket, omtrent én i sekundet. Første gang viser det deg hva som sendes, og ingenting sendes før du godtar. En linje i trenerpanelet og på denne siden viser hvor langt kontrollen er kommet, med {{label:Coach.Status.Pause}} og {{label:Common.Stop}}. Spør deretter treneren hva den fant: Den nevner trekkene med lenker til stillingene og kan la motoren din se på de alvorlige tilfellene. Fortell den hvilke trekk du spiller med vilje: De kommer bare tilbake når vurderingen blir klart dårligere.
+
+Treneren kan la motoren din se på en hvilken som helst stilling, på alle sider. Den kan også utføre en stor oppgave på egen hånd, for eksempel oversette kommentarene i et helt repertoar, legge til forklaringer eller legge til varianter i mange partier. Be om det i chatten, og si hvilke kapitler eller partier du mener. Treneren starter da et oppdrag: Mens Studio er åpent, arbeider den i bakgrunnen med ett kapittel eller parti etter det andre, og du trenger ikke be den om å fortsette. Oppdraget endrer bare disse kapitlene og partiene, bare på den måten du ba om, og aldri trekkene som ble spilt. En linje i trenerpanelet og på denne siden viser hvor langt det er kommet, med {{label:Coach.Status.Pause}}, {{label:Coach.Status.Resume}} og {{label:Common.Stop}}. Etter en omstart fortsetter oppdraget. Et kapittel eller parti med ulagrede endringer venter til du lagrer dem, og din egen bruk av motoren går først. Når grensen for AI-abonnementet ditt er nådd, settes oppdraget på pause og husker hvor det var. Til slutt viser linjen hva som ble utelatt. Når oppdraget er på pause eller ferdig, angrer {{label:Coach.Notebook.Changes.Action.UndoAll}} det som ble endret, unntatt i kapitler og partier som er endret igjen siden.
 
 Under {{label:Coach.Insights.Title}} kan du filtrere etter vindu (siste 30 partier, siste 100 partier eller siste 12 måneder), betenkningstid og farge for å se:
 - Samlet nøyaktighet og nøyaktighet per partifase (åpning, midtspill, sluttspill).

@@ -55,8 +55,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * the sources that count as the player's games,
  * `-v28` of the opening books, whose notice names the ChessBase books in the explorer's list,
  * `-v29` of the ChessDB check, whose notice names ChessDB's evaluations of the repertoire,
- * and `-v30` of the help about Studio, whose notice names the version, the system, the language, the
- * engines' names, whether a reference database is chosen, the help texts and the list of settings.
+ * `-v30` of the help about Studio, whose notice names the version, the system, the language, the
+ * engines' names, whether a reference database is chosen, the help texts and the list of settings,
+ * and `-v31` of the jobs, whose notice names their chapters and games and the engine's answers.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -115,6 +116,9 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     // Help about Studio: the version, the system, the language, the engines' names, whether a
     // reference database is chosen, the help texts and the list of settings.
     "personal-coach-notice-accepted-v30",
+    // Jobs: the chapters and games of a job are sent one after the other without a further question.
+    // The engine: its verdict on any position the Coach looks at, with or without a board.
+    "personal-coach-notice-accepted-v31",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

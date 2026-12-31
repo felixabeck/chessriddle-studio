@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach e ligações de IA
 summary: Ligue um fornecedor de IA ou um modelo local para ativar o Coach.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 As ligações de IA alimentam o Coach, em todas as páginas e no tabuleiro. Pergunte-lhe sobre o seu xadrez ou sobre como funciona o Studio. Faça a gestão das suas ligações em [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ Para usar o seu Coach pessoal:
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ Para usar o seu Coach pessoal:
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

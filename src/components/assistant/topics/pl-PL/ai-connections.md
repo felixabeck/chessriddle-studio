@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach i połączenia AI
 summary: Połącz dostawcę AI lub model lokalny, aby włączyć Coach.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 Połączenia AI zasilają Coach na każdej stronie i przy szachownicy. Pytaj go o swoje szachy albo o to, jak działa Studio. Zarządzaj swoimi połączeniami w [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ Aby korzystać ze swojego osobistego Coach:
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ Aby korzystać ze swojego osobistego Coach:
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

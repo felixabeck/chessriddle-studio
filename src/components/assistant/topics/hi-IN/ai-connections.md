@@ -2,7 +2,7 @@
 id: ai-connections
 title: कोच और AI कनेक्शन
 summary: कोच को चालू करने के लिए कोई AI प्रदाता या स्थानीय मॉडल जोड़ें।
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 कोच हर पेज पर और बोर्ड पर AI कनेक्शन से चलता है। उससे अपनी शतरंज के बारे में या Studio कैसे काम करता है, यह पूछें। अपने कनेक्शन [[settings-category:coach]] ({{label:Settings.AI}}) में प्रबंधित करें।
@@ -70,6 +70,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

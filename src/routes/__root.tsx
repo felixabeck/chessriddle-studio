@@ -97,8 +97,8 @@ import {
   type NativeMenuResource,
 } from "./-appMenu";
 
-// Runs only while a ChessDB check exists or its notice is open, so it stays out of the start.
-const RepertoireCheckHost = lazy(() => import("@/components/coach/RepertoireCheckHost"));
+// What the Coach has running in the background; it stays out of the start.
+const CoachRunnersHost = lazy(() => import("@/components/coach/CoachRunnersHost"));
 
 // Mounted only while an import is open. Only the Coach page opens one, so the dialogs come from
 // that page's chunk; a chunk of their own would split the page's shared code.
@@ -606,7 +606,7 @@ function RootShell() {
         <BackgroundReviewHost jotaiStore={jotaiStore} />
         {coachEnabled && (
           <Suspense fallback={null}>
-            <RepertoireCheckHost />
+            <CoachRunnersHost />
           </Suspense>
         )}
         {coachEnabled && importOpen && (

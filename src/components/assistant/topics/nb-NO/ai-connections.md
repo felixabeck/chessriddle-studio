@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach og KI-tilkoblinger
 summary: Koble til en KI-leverandør eller lokal modell for å aktivere Coach.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 KI-tilkoblinger driver Coach, på hver side og ved brettet. Spør den om sjakken din eller om hvordan Studio fungerer. Administrer tilkoblingene dine under [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ Slik bruker du din personlige Coach:
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ Slik bruker du din personlige Coach:
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

@@ -18676,23 +18676,13 @@ async function startCoachHelpModel() {
     const question = JSON.stringify(messages[asked]?.content ?? "");
     const results = messages.slice(asked + 1).filter(({ role }) => role === "tool");
     requests.push({ question, results: results.map(({ content }) => JSON.stringify(content)) });
-    const call = (name, args) => ({
-      tool_calls: [
-        {
-          index: 0,
-          id: `call-${requests.length}`,
-          type: "function",
-          function: { name, arguments: JSON.stringify(args) },
-        },
-      ],
-    });
     // Newest question first: a question carries what was looked up for the ones before it.
     if (question.includes("How do I add an engine?")) {
       return { content: "Add an engine on the Engines page." };
     }
     if (question.includes("shortcut")) {
       return results.length === 0
-        ? call("draft_feedback", {
+        ? modelToolCall("draft_feedback", {
             feedback_type: "suggestion",
             text: COACH_HELP_DRAFT,
             asked: true,
@@ -18701,11 +18691,66 @@ async function startCoachHelpModel() {
     }
     if (question.includes("font size")) {
       return results.length === 0
-        ? call("studio_help", { topics: ["settings"], settings: true })
+        ? modelToolCall("studio_help", { topics: ["settings"], settings: true })
         : { content: "Change it here: [[studio:setting:font-size]]." };
     }
     return { content: "The test model does not know this question." };
   };
+  return { requests, ...(await startTestModel(respond)) };
+}
+
+/** A test model's answer that calls one tool. */
+function modelToolCall(name, args) {
+  return {
+    tool_calls: [
+      {
+        index: 0,
+        id: `call-${randomUUID()}`,
+        type: "function",
+        function: { name, arguments: JSON.stringify(args) },
+      },
+    ],
+  };
+}
+
+/** Refuses to run where a saved connection would reach the desktop's own keyring. */
+function assertPrivateSecretService(appEnvironment) {
+  const bus = appEnvironment?.DBUS_SESSION_BUS_ADDRESS;
+  if (!bus || bus === process.env.DBUS_SESSION_BUS_ADDRESS) {
+    throw new Error("the app does not run on the flow's private Secret Service");
+  }
+}
+
+/** Saves the test model as the Coach's connection, chooses it and reloads the page. */
+async function connectTestModel(session, model, flow) {
+  await waitForRendererIpcReady(session, flow);
+  const saved = await invokeIpc(session, "__verifyCoachModelIPC", "coach_save_api_connection", {
+    connection: { label: `Verify ${flow}`, address: model.address, key: null },
+  });
+  await session.execute(
+    `localStorage.setItem("coach-selection", JSON.stringify({ connection: arguments[0], model: "verify-model", effort: null }));
+     setTimeout(() => location.reload(), 0); return true;`,
+    [saved.connection.handle],
+  );
+  await waitForRendererIpcReady(session, `${flow} reload`);
+}
+
+/** The question field of the Coach's chat beside a page. */
+const COACH_COMPOSER = 'textarea[aria-label="Ask your Coach about your training, games or plan"]';
+
+async function askCoach(session, question) {
+  await waitFor("the Coach's composer", () =>
+    session.execute(`return document.querySelector(${JSON.stringify(COACH_COMPOSER)}) !== null`),
+  );
+  await fillInput(session, COACH_COMPOSER, question);
+  await clickButton(session, "Send", true);
+}
+
+/**
+ * Serves the OpenAI-compatible protocol on this computer: `respond` gets a request's body and
+ * gives the answer's delta, possibly later.
+ */
+async function startTestModel(respond) {
   const server = createServer((request, response) => {
     if (request.method === "GET") {
       response.setHeader("content-type", "application/json");
@@ -18714,8 +18759,8 @@ async function startCoachHelpModel() {
     }
     let text = "";
     request.on("data", (chunk) => (text += chunk));
-    request.on("end", () => {
-      const delta = respond(JSON.parse(text));
+    request.on("end", async () => {
+      const delta = await respond(JSON.parse(text));
       const choice = (fields) =>
         `data: ${JSON.stringify({ choices: [{ index: 0, ...fields }] })}\n\n`;
       response.setHeader("content-type", "text/event-stream");
@@ -18731,7 +18776,6 @@ async function startCoachHelpModel() {
     server.listen(0, "127.0.0.1", resolveListening);
   });
   return {
-    requests,
     address: `http://127.0.0.1:${server.address().port}/v1`,
     close: () => {
       server.closeAllConnections();
@@ -18741,22 +18785,12 @@ async function startCoachHelpModel() {
 }
 
 async function verifyCoachHelp(appEnvironment, screenshotDirectory) {
-  const bus = appEnvironment?.DBUS_SESSION_BUS_ADDRESS;
-  if (!bus || bus === process.env.DBUS_SESSION_BUS_ADDRESS) {
-    throw new Error("the app does not run on the flow's private Secret Service");
-  }
+  assertPrivateSecretService(appEnvironment);
   const model = await startCoachHelpModel();
   let session = null;
   const screenshot = (name) =>
     writeFlowScreenshot("coach-help", screenshotDirectory, `${name}.png`, session);
-  const composer = 'textarea[aria-label="Ask your Coach about your training, games or plan"]';
-  const ask = async (question) => {
-    await waitFor("the Coach's composer", () =>
-      session.execute(`return document.querySelector(${JSON.stringify(composer)}) !== null`),
-    );
-    await fillInput(session, composer, question);
-    await clickButton(session, "Send", true);
-  };
+  const ask = (question) => askCoach(session, question);
   const lastAnswer = (text) =>
     waitFor(`the answer "${text}"`, () =>
       session.execute(
@@ -18780,21 +18814,7 @@ async function verifyCoachHelp(appEnvironment, screenshotDirectory) {
     const ready = await assertion(
       "CH0 the app starts and saves the test model's connection",
       async () => {
-        await waitForRendererIpcReady(session, "coach-help");
-        const saved = await invokeIpc(
-          session,
-          "__verifyCoachHelpIPC",
-          "coach_save_api_connection",
-          {
-            connection: { label: "Verify Coach Help", address: model.address, key: null },
-          },
-        );
-        await session.execute(
-          `localStorage.setItem("coach-selection", JSON.stringify({ connection: arguments[0], model: "verify-model", effort: null }));
-         setTimeout(() => location.reload(), 0); return true;`,
-          [saved.connection.handle],
-        );
-        await waitForRendererIpcReady(session, "coach-help reload");
+        await connectTestModel(session, model, "coach-help");
       },
     );
 
@@ -18910,6 +18930,241 @@ async function verifyCoachHelp(appEnvironment, screenshotDirectory) {
   }
 }
 
+const COACH_JOB_ROOT_ID = "verify-coach-job-db-root";
+const COACH_JOB_FILE = "Job study";
+const COACH_JOB_CHAPTERS = 5;
+/** The chapter the test model says it cannot do. */
+const COACH_JOB_REFUSED = 4;
+/** The chapter during which the flow pauses the job and later closes the app. */
+const COACH_JOB_HELD = 3;
+const COACH_JOB_QUESTION = "Translate all comments of my Job study repertoire into English.";
+
+/**
+ * The Coach's job in the real application with a model of this run: the player asks once, and
+ * every chapter gets a run of its own that changes the file. In between the job is paused, and the
+ * application is closed while a chapter is being worked on.
+ */
+async function verifyCoachJob(profileDirectory, appEnvironment, screenshotDirectory) {
+  assertPrivateSecretService(appEnvironment);
+  const filesWorkspace = join(profileDirectory, "path-owner-fixture", "files-workspace");
+  await mkdir(filesWorkspace, { recursive: true });
+  const studyPath = join(filesWorkspace, `${COACH_JOB_FILE}.pgn`);
+  const german = (chapter) => `Kommentar ${chapter}`;
+  const english = (chapter) => `Comment ${chapter}`;
+  const chapters = Array.from({ length: COACH_JOB_CHAPTERS }, (_, index) => index + 1);
+  await writeFile(
+    studyPath,
+    chapters
+      .map((chapter) =>
+        combineChapterPgn(
+          `Chapter ${chapter}`,
+          `1. e4 { ${german(chapter)} } e5 (1... c5 2. Nf3) 2. Nf3`,
+          '[Orientation "white"]\n',
+        ),
+      )
+      .join("\n"),
+  );
+  await writeFile(
+    join(filesWorkspace, `${COACH_JOB_FILE}.info`),
+    JSON.stringify({ type: "repertoire", tags: [] }),
+  );
+  await writeFile(
+    join(filesWorkspace, "Job reference.pgn"),
+    fixtureGamePgn("Job reference", "Ref White", "Ref Black", "1. e4 e5 2. Nf3 Nc6 *"),
+  );
+  const original = await readFile(studyPath, "utf8");
+
+  // Every step's first request: the chapter, and whether the chat's words came along.
+  const steps = [];
+  let release = null;
+  let hold = true;
+  const model = await startTestModel(async (body) => {
+    const text = JSON.stringify(body.messages ?? []);
+    const answered = body.messages.at(-1)?.role === "tool";
+    const isStep = (body.tools ?? []).some((tool) => tool.function?.name === "finish_job_item");
+    if (!isStep) {
+      if (answered) return { content: "The job runs now." };
+      const alias = new RegExp(`(r\\w+): ${COACH_JOB_FILE}`).exec(text)?.[1];
+      if (!alias) return { content: "The test model found no repertoire." };
+      return modelToolCall("start_job", {
+        title: "Translate Job study",
+        instruction: "Translate every German comment into English.",
+        items: [alias],
+        may_change: ["comments"],
+      });
+    }
+    const chapter = Number(/Kommentar (\d)/.exec(text)?.[1] ?? /Comment (\d)/.exec(text)?.[1]);
+    if (answered) return modelToolCall("finish_job_item", { result: "done", note: "Translated." });
+    steps.push({ chapter, chat: text.includes(COACH_JOB_QUESTION) });
+    if (chapter === COACH_JOB_REFUSED) {
+      return modelToolCall("finish_job_item", { result: "cannot", note: "This one stays German." });
+    }
+    if (chapter === COACH_JOB_HELD && hold) await new Promise((resolve) => (release = resolve));
+    return modelToolCall("write_game_comments", {
+      games: [
+        {
+          game: "item",
+          comments: [
+            { move_number: 1, side: "white", move: "e4", player_comment: english(chapter) },
+          ],
+        },
+      ],
+    });
+  });
+
+  let session = null;
+  const screenshot = (name) =>
+    writeFlowScreenshot("coach-job", screenshotDirectory, `${name}.png`, session);
+  const line = () =>
+    session.execute(
+      `const line = [...document.querySelectorAll('[data-testid="coach-job-line"]')].at(-1);
+       return line ? { text: line.innerText, buttons: [...line.querySelectorAll('button')].map((button) => button.textContent.trim()) } : null;`,
+    );
+  const lineWith = (label, matches, timeoutMs = 30_000) =>
+    waitFor(
+      label,
+      async () => {
+        const shown = await line();
+        return shown && matches(shown) ? shown : false;
+      },
+      { timeoutMs },
+    ).catch(async (error) => {
+      throw new Error(`${error.message}; the line shows ${JSON.stringify(await line())}`);
+    });
+  const clickLine = async (name) => {
+    const button = await reachableStableCoordinates(
+      session,
+      `the job's ${name}`,
+      `[...document.querySelectorAll('[data-testid="coach-job-line"] button')].filter((button) => button.textContent.trim() === arguments[0]).at(-1)`,
+      [name],
+    );
+    await clickAt(session, button.x, button.y);
+  };
+  const held = () => waitFor("the held chapter's step", () => release !== null);
+  const letGo = () => {
+    const resolve = release;
+    release = null;
+    resolve?.();
+  };
+  const translated = async () => {
+    const text = await readFile(studyPath, "utf8");
+    return chapters.filter((chapter) => text.includes(english(chapter)));
+  };
+  const same = (actual, expected, what) => {
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      throw new Error(`${what}: ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
+    }
+  };
+
+  // The session changes with the restart, so each check takes the current one.
+  const check = (label, action) =>
+    flowAssertion("coach-job", screenshotDirectory, session)(label, action);
+  try {
+    await seedDatabaseProfile(profileDirectory, {
+      flow: "coach-job",
+      filesWorkspace,
+      rootId: COACH_JOB_ROOT_ID,
+      databaseFilename: "verify-coach-job-reference.db3",
+      databaseTitle: "verify coach job reference",
+      seedPgnName: "Job reference",
+    });
+    session = await Session.open(APP_BINARY);
+    const started = await check("CJ1 one question starts the job", async () => {
+      await connectTestModel(session, model, "coach-job");
+      await session.call("POST", "/window/rect", { width: 1400, height: 900 });
+      await goToCoach(session);
+      await openHelpEntry(session, "Ask the Coach");
+      await askCoach(session, COACH_JOB_QUESTION);
+      await clickButton(session, "Accept");
+      await held();
+      const shown = await lineWith("two chapters done", ({ text }) => text.includes("2 of 5 done"));
+      if (!shown.text.includes("Translate Job study")) throw new Error(shown.text);
+      // On the page and in the panel beside it.
+      same(
+        await session.execute(
+          `const lines = [...document.querySelectorAll('[data-testid="coach-job-line"]')];
+           return [lines.length, lines.filter((line) => line.closest('[data-testid="coach-dock"]')).length];`,
+        ),
+        [2, 1],
+        "lines on show and in the panel",
+      );
+      same(await translated(), [1, 2], "translated chapters");
+      await screenshot("coach-job-running");
+    });
+
+    const paused = await check(
+      "CJ2 Pause ends the running step without its change, Resume takes the chapter up again",
+      async () => {
+        if (!started) throw new Error("CJ1 failed");
+        await clickLine("Pause");
+        await lineWith("the paused job", ({ buttons }) => buttons.includes("Resume"));
+        letGo();
+        await new Promise((later) => setTimeout(later, 1_500));
+        same(await translated(), [1, 2], "translated chapters while paused");
+        await screenshot("coach-job-paused");
+        await clickLine("Resume");
+        await held();
+        await lineWith("the running job", ({ buttons }) => buttons.includes("Pause"));
+      },
+    );
+
+    const finished = await check(
+      "CJ3 closed during a chapter, the job goes on by itself after the start and lists what it left out",
+      async () => {
+        if (!paused) throw new Error("CJ2 failed");
+        const closed = await closeApplicationThroughTitlebar(session, "coach-job");
+        if (!closed.gone || closed.survivors.length > 0) {
+          throw new Error(`processes survived close: ${closed.survivors.join(", ")}`);
+        }
+        await releaseSession(session, "coach-job");
+        hold = false;
+        letGo();
+        session = null;
+        same(await translated(), [1, 2], "translated chapters after the close");
+        session = await Session.open(APP_BINARY);
+        await waitForRendererIpcReady(session, "coach-job restart");
+        await session.call("POST", "/window/rect", { width: 1400, height: 900 });
+        await goToCoach(session);
+        await lineWith("the finished job", ({ text }) => text.includes("Finished."), 60_000);
+        same(await translated(), [1, 2, 3, 5], "translated chapters at the end");
+        await clickLine("Left out: 1");
+        await lineWith("the reason", ({ text }) => text.includes("This one stays German."));
+        same([...new Set(steps.map(({ chapter }) => chapter))], chapters, "the steps' chapters");
+        if (steps.some(({ chat }) => chat)) throw new Error("a step got the chat");
+        const text = await readFile(studyPath, "utf8");
+        if (text.match(/\(1\.\.\. c5 2\. Nf3/g)?.length !== COACH_JOB_CHAPTERS) {
+          throw new Error(`a variation changed: ${text}`);
+        }
+        await screenshot("coach-job-finished");
+      },
+    );
+
+    await check("CJ4 Undo all takes the job back, except in a chapter changed since", async () => {
+      if (!finished) throw new Error("CJ3 failed");
+      // Another program changes the last chapter's comment.
+      const text = await readFile(studyPath, "utf8");
+      await writeFile(studyPath, text.replace(english(COACH_JOB_CHAPTERS), "Mine now"));
+      await clickLine("Undo all");
+      await lineWith("what the undo left", ({ text: shown }) =>
+        shown.includes("1 could not be undone"),
+      );
+      await waitFor("the chapters taken back", async () => (await translated()).length === 0);
+      // The kept chapter was written once, which sets its comment without the inner spaces.
+      const plain = (pgn) => pgn.replace(/\s+/g, " ").replace(/\{ /g, "{").replace(/ \}/g, "}");
+      same(
+        plain((await readFile(studyPath, "utf8")).replace("Mine now", german(COACH_JOB_CHAPTERS))),
+        plain(original),
+        "the file after the undo",
+      );
+      await screenshot("coach-job-undone");
+    });
+  } finally {
+    letGo();
+    model.close();
+    await session?.quit();
+  }
+}
+
 async function verifyCoachVoice(profileDirectory, appEnvironment, screenshotDirectory) {
   let session = null;
   const { screenshot } = endgameFlowTools("coach-voice", () => session, screenshotDirectory);
@@ -18953,10 +19208,7 @@ async function verifyCoachVoice(profileDirectory, appEnvironment, screenshotDire
         ];
         // The Coach's dock opens only with a connection; this one is never asked. Its keyring must
         // be the flow's private Secret Service, never the desktop's.
-        const bus = appEnvironment?.DBUS_SESSION_BUS_ADDRESS;
-        if (!bus || bus === process.env.DBUS_SESSION_BUS_ADDRESS) {
-          throw new Error("the app does not run on the flow's private Secret Service");
-        }
+        assertPrivateSecretService(appEnvironment);
         await invoke("coach_save_api_connection", {
           connection: {
             label: "Verify Coach Voice",
@@ -19976,6 +20228,16 @@ export const FLOWS = [
     takesPictures: true,
     run: ({ appEnvironment, screenshotDirectory }) =>
       verifyCoachHelp(appEnvironment, screenshotDirectory),
+  },
+  {
+    flag: "--coach-job",
+    summary:
+      "the Coach carries out a job over a repertoire's chapters with a test model on this computer: progress, pause, a close in between, exceptions, one undo",
+    needs: "private keyring",
+    environment: ({ profileDirectory, env }) => startPrivateSecretService(profileDirectory, env),
+    takesPictures: true,
+    run: ({ profileDirectory, appEnvironment, screenshotDirectory }) =>
+      verifyCoachJob(profileDirectory, appEnvironment, screenshotDirectory),
   },
   {
     flag: "--coach-notebook",

@@ -16,12 +16,11 @@ import {
 import { settledRepertoire } from "@/state/settledRepertoire";
 import { type ChessDbPositionAnswer, queryKnownMoves } from "@/utils/chessdb/api";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { abortableWait, FIRST_RETRY_MS, nextRetryMs } from "./retryWait";
 import { checkedRepertoire, filesInScope } from "./repertoireCheck";
 
 /** ChessDB allows about five requests a second from one address; the engine panel uses it too. */
 export const REQUEST_INTERVAL_MS = 1_000;
-const FIRST_RETRY_MS = 5_000;
-const MAX_RETRY_MS = 5 * 60 * 1000;
 /** So many unusable answers in a row mean that ChessDB changed, not that the positions are odd. */
 export const MAX_UNUSABLE_IN_A_ROW = 20;
 /** Must match `MAX_KEYS_PER_READ` in `repertoire_checks.rs`. */
@@ -216,7 +215,7 @@ export async function runRepertoireCheck(
         position: string,
         report: (phase: RepertoireCheckPhase) => void,
     ): Promise<ChessDbPositionAnswer | null> => {
-        for (let retry = FIRST_RETRY_MS; ; retry = Math.min(retry * 2, MAX_RETRY_MS)) {
+        for (let retry = FIRST_RETRY_MS; ; retry = nextRetryMs(retry)) {
             await takeTurn(deps, signal);
             if (signal.aborted || !deps.mayAsk()) return null;
             let phase: RepertoireCheckPhase = "limited";
@@ -302,20 +301,6 @@ export async function runRepertoireCheck(
             report("asking");
         }
     }
-}
-
-/** Resolves after `ms`, or as soon as `signal` aborts. */
-export function abortableWait(ms: number, signal: AbortSignal): Promise<void> {
-    if (ms <= 0 || signal.aborted) return Promise.resolve();
-    return new Promise((resolve) => {
-        const end = () => {
-            clearTimeout(timer);
-            signal.removeEventListener("abort", end);
-            resolve();
-        };
-        const timer = setTimeout(end, ms);
-        signal.addEventListener("abort", end, { once: true });
-    });
 }
 
 /** ChessDB, the native store and the clock, as the app has them. */

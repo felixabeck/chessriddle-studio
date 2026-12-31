@@ -2,7 +2,7 @@
 id: coach
 title: Entrenador: tus partidas y conclusiones
 summary: Analiza automáticamente tus partidas en segundo plano con tu motor local, consulta métricas entre partidas y abre análisis guardados sin volver a analizar.
-source: 40ca1002e216200a
+source: 3f71943342a1c917
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) desde el enlace fijado en la cabecera para revisar tus propias partidas y seguir patrones entre ellas. La revisión se hace localmente con tu propio motor de ajedrez, y tus partidas y revisiones se quedan en este ordenador. Algo va a un proveedor de IA solo cuando usas una conexión de IA. El tema «Coach y conexiones de IA» indica qué se envía.
@@ -19,6 +19,8 @@ En {{label:Coach.Status.Title}}, el análisis en segundo plano está activado de
 - [[setting:background-review-strength]] define cuánto tiempo calcula el motor cada posición: {{label:Settings.BackgroundReview.Strength.Quick}} o {{label:Settings.BackgroundReview.Strength.Own}}, que usa el límite que elegiste por última vez para un informe. Se aplica a las partidas revisadas a partir de entonces; una revisión más fuerte tarda más.
 
 El Coach puede revisar tu repertorio con ChessDB, una base de datos pública de posiciones evaluadas. Pídeselo y dile qué repertorio debe revisar y a partir de qué pérdida te importa una jugada. Studio pregunta entonces a ChessDB en segundo plano por cada posición en la que te toca jugar, más o menos una por segundo. La primera vez te muestra qué se envía, y no se envía nada antes de que aceptes. Una línea en el panel del Coach y en esta página muestra cómo va la revisión, con {{label:Coach.Status.Pause}} y {{label:Common.Stop}}. Después pregunta al Coach qué ha encontrado: nombra las jugadas con enlaces a las posiciones y puede hacer que tu motor mire los casos serios. Dile qué jugadas haces a propósito: solo vuelven cuando su evaluación empeora claramente.
+
+El Coach puede hacer que tu motor mire cualquier posición, en todas las páginas. También puede realizar por su cuenta una tarea grande, por ejemplo traducir los comentarios de un repertorio entero, añadir explicaciones o añadir variantes a muchas partidas. Pídeselo en el chat y di a qué capítulos o partidas te refieres. El Coach inicia entonces un encargo: mientras Studio está abierto, trabaja en segundo plano un capítulo o una partida tras otra, y no tienes que pedirle que continúe. El encargo cambia solo esos capítulos y partidas, solo de la manera que has pedido, y nunca las jugadas que se jugaron. Una línea en el panel del Coach y en esta página muestra por dónde va, con {{label:Coach.Status.Pause}}, {{label:Coach.Status.Resume}} y {{label:Common.Stop}}. Tras un reinicio, el encargo continúa. Un capítulo o una partida con cambios sin guardar espera hasta que los guardes, y tu propio uso del motor tiene prioridad. Cuando se alcanza el límite de tu plan de IA, el encargo se pausa y conserva su lugar. Al final, la línea enumera lo que se ha omitido. Cuando el encargo está en pausa o ha terminado, {{label:Coach.Notebook.Changes.Action.UndoAll}} revierte lo que cambió, salvo en los capítulos y partidas que se han vuelto a cambiar desde entonces.
 
 En {{label:Coach.Insights.Title}}, filtra por ventana (últimas 30 partidas, últimas 100 partidas o últimos 12 meses), control de tiempo y color para ver:
 - Precisión general y precisión por fase de la partida (apertura, medio juego y final).

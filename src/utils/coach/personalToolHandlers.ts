@@ -390,7 +390,10 @@ export async function coachRepertoireFiles(
     workspace: FileWorkspaceHandle | null,
 ): Promise<RepertoireFileInput[]> {
     if (workspace === null) return [];
-    const snapshot = await settledRepertoire(workspace);
+    const snapshot = await settledRepertoire(workspace).catch((cause: unknown) => {
+        warnSafely(`personal Coach: the repertoire failed: ${normalizeError(cause).message}`);
+        return null;
+    });
     if (!snapshot || repertoireUnreadable(snapshot)) {
         warnSafely("personal Coach: the repertoire files could not be read for the turn");
         return [];

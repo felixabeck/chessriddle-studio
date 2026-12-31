@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   notebookExportMarkdown: vi.fn(),
   notebookDamagedStatus: vi.fn(),
   notebookRestoreBackup: vi.fn(),
+  coachJob: vi.fn(),
   notebookStartEmpty: vi.fn(),
   notebookListGameNotes: vi.fn(),
   notebookMistakeTally: vi.fn(),
@@ -109,6 +110,7 @@ vi.mock("@/platform/tauri", () => ({
     notebookExportMarkdown: mocks.notebookExportMarkdown,
     notebookDamagedStatus: mocks.notebookDamagedStatus,
     notebookRestoreBackup: mocks.notebookRestoreBackup,
+    coachJob: mocks.coachJob,
     notebookStartEmpty: mocks.notebookStartEmpty,
     notebookListGameNotes: mocks.notebookListGameNotes,
     notebookMistakeTally: mocks.notebookMistakeTally,
@@ -241,6 +243,7 @@ beforeEach(() => {
   mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
   mocks.notebookExportMarkdown.mockResolvedValue(undefined);
   mocks.notebookRestoreBackup.mockResolvedValue(undefined);
+  mocks.coachJob.mockResolvedValue(null);
   mocks.notebookStartEmpty.mockResolvedValue(undefined);
   mocks.notebookPrincipleCounts.mockResolvedValue([]);
   mocks.notebookListGameNotes.mockResolvedValue({
@@ -1550,6 +1553,7 @@ describe("NotebookSection export, backup date, and recovery (N5, N7)", () => {
     expect(restoreBtn.textContent).toContain("Coach.Notebook.Recovery.RestoreBackup");
     expect(emptyBtn).not.toBeNull();
 
+    mocks.coachJob.mockRejectedValueOnce(new NotebookCommandError("storage"));
     // Next list after recovery succeeds with restored entry
     mocks.notebookListEntries.mockResolvedValueOnce(
       makeListResult({
@@ -1566,6 +1570,8 @@ describe("NotebookSection export, backup date, and recovery (N5, N7)", () => {
     await act(async () => {});
 
     expect(mocks.notebookRestoreBackup).toHaveBeenCalledTimes(1);
+    // The restored notebook has a job of its own, or none; not reading it is no failed recovery.
+    expect(mocks.coachJob).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="notebook-store-damaged"]')).toBeNull();
     expect(host.querySelector('[data-testid="notebook-entry-card-restored-1"]')).not.toBeNull();
   });

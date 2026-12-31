@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach та підключення ШІ
 summary: Підключіть провайдера ШІ або локальну модель, щоб використовувати Coach.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 Підключення ШІ забезпечують роботу Coach на кожній сторінці та за дошкою. Питайте його про свої шахи або про те, як працює Studio. Керуйте своїми підключеннями в розділі [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

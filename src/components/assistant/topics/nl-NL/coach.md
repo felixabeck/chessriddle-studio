@@ -2,7 +2,7 @@
 id: coach
 title: Coach: je partijen en inzichten
 summary: Laat je eigen partijen automatisch op de achtergrond beoordelen met je lokale engine, volg inzichten over je partijen heen en bekijk opgeslagen beoordelingen zonder opnieuw te analyseren.
-source: 40ca1002e216200a
+source: 3f71943342a1c917
 ---
 
 Open [[page:coach]] ({{label:SideBar.Coach}}) via de vaste link bovenaan om je eigen partijen te beoordelen en er patronen in te volgen. De beoordeling draait lokaal met je eigen schaakengine, en je partijen en beoordelingen blijven op deze computer. Er gaat alleen iets naar een AI-aanbieder als je een AI-verbinding gebruikt. Het onderwerp “Coach en AI-verbindingen” vermeldt wat er wordt verstuurd.
@@ -19,6 +19,8 @@ Onder {{label:Coach.Status.Title}} staat de beoordeling op de achtergrond standa
 - [[setting:background-review-strength]] bepaalt hoelang de engine elke stelling doorrekent: {{label:Settings.BackgroundReview.Strength.Quick}} of {{label:Settings.BackgroundReview.Strength.Own}}, met de limiet die je het laatst voor een rapport hebt gekozen. Dit geldt voor partijen die daarna worden beoordeeld; een sterkere beoordeling duurt langer.
 
 De Coach kan je repertoire controleren met ChessDB, een openbare database met beoordeelde stellingen. Vraag het hem en zeg welk repertoire hij moet controleren en vanaf welk verlies een zet voor jou telt. Studio vraagt ChessDB dan op de achtergrond naar elke stelling waarin jij aan zet bent, ongeveer één per seconde. De eerste keer laat het zien wat er wordt verstuurd, en er wordt niets verstuurd voordat je akkoord gaat. Een regel in het Coach-paneel en op deze pagina laat zien hoe ver de controle is, met {{label:Coach.Status.Pause}} en {{label:Common.Stop}}. Vraag de Coach daarna wat hij heeft gevonden: hij noemt de zetten met links naar de stellingen en kan je engine naar de ernstige gevallen laten kijken. Zeg hem welke zetten je bewust speelt: die komen alleen terug als hun beoordeling duidelijk slechter wordt.
+
+De Coach kan je engine naar elke stelling laten kijken, op elke pagina. Hij kan ook zelfstandig een grote taak uitvoeren, bijvoorbeeld de opmerkingen van een heel repertoire vertalen, uitleg toevoegen of varianten aan veel partijen toevoegen. Vraag het in de chat en zeg welke hoofdstukken of partijen je bedoelt. De Coach start dan een opdracht: zolang Studio open is, werkt hij op de achtergrond het ene hoofdstuk of de ene partij na de andere af, en je hoeft hem niet te vragen door te gaan. De opdracht wijzigt alleen deze hoofdstukken en partijen, alleen op de manier die je hebt gevraagd, en nooit de gespeelde zetten. Een regel in het Coach-paneel en op deze pagina laat zien hoe ver de opdracht is, met {{label:Coach.Status.Pause}}, {{label:Coach.Status.Resume}} en {{label:Common.Stop}}. Na een herstart gaat de opdracht verder. Een hoofdstuk of partij met niet-opgeslagen wijzigingen wacht tot je die opslaat, en je eigen gebruik van de engine gaat voor. Als de limiet van je AI-abonnement is bereikt, pauzeert de opdracht en onthoudt hij waar hij was. Aan het eind laat de regel zien wat is overgeslagen. Zodra de opdracht is gepauzeerd of voorbij is, draait {{label:Coach.Notebook.Changes.Action.UndoAll}} de wijzigingen terug, behalve in hoofdstukken en partijen die sindsdien opnieuw zijn gewijzigd.
 
 Filter onder {{label:Coach.Insights.Title}} op periode (laatste 30 partijen, laatste 100 partijen of afgelopen 12 maanden), speeltempo en kleur om dit te zien:
 - Je totale nauwkeurigheid en de nauwkeurigheid per partijfase (opening, middenspel, eindspel).

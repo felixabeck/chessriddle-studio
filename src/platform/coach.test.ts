@@ -15,7 +15,9 @@ test("only the Coach's own error codes survive; anything else becomes providerFa
         const error = new CoachCommandError(foreign);
         expect(error.code).toBe("providerFailure");
         expect(error.message).toBe("providerFailure");
+        expect(error.known).toBe(false);
     }
+    expect(new CoachCommandError("providerFailure").known).toBe(true);
     expect(new CoachCommandError(new Error("Bearer sk-secret")).message).toBe("providerFailure");
 });
 

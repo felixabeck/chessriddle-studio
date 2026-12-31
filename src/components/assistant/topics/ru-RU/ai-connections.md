@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach и подключения ИИ
 summary: Подключение провайдера ИИ или локальной модели для работы Coach.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 Подключения ИИ обеспечивают работу Coach на каждой странице и за доской. Спрашивайте его о своих шахматах или о том, как работает Studio. Управляйте подключениями в разделе [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -70,6 +70,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

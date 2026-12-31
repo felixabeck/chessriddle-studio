@@ -2532,3 +2532,12 @@ finding ids and date.
 - **Ruled out:** Converting the ratings into one common scale: any formula would be an estimate.
 - **Finding:** f-20261230-67.
 - **Date:** 2026-12-31.
+
+## 2026-12-31 — The Coach carries out large tasks by itself and can use the engine everywhere
+
+- **Question:** A player who has the Coach translate a repertoire must type "continue" 20 to 30 times. Should the Coach get jobs that run by themselves, for any large task and not only translations, and the engine without an open board?
+- **Choice (Felix, 2026-12-31, accepting the recommendation):** Yes to both. A job is any task over many chapters or games. The request in the chat is the approval: no trial chapter and no confirmation unless the player asks for one. The job may change only its own chapters and games and only in the ways the task needs. It can be paused, resumed, stopped and undone as a whole, goes on after a restart, waits for unsaved changes and for the player's own use of the engine, and lists what it left out. The closed list stays: no deleting of files or databases, no changing of played moves, nothing sent out on its own, no spending, no access to its own connections, keys and switches.
+- **Felix's words (verbatim, 2026-12-31):** "This is a more general question about something similar. Maybe other users don't want translations, they want to add comments, they want to insert new moves, they just want to do something different. So, is this a general solution for the root cause…" and "I think the coach has to be as autonomous as possible, and so I think this is sensible to give him those additional tools, right?" On the order: "Do everything as you recommend."
+- **Decided by the implementing session (not Felix's words):** One job at a time. The job runs while Studio is open. When the limit of the AI plan is reached, it pauses until the player resumes it. The Coach's notice asks every connection once more, because the engine's verdicts and a job's chapters are now named in it.
+- **Replaces:** the deferral of "long jobs" and of the engine without a board of 2026-12-12. Opponent preparation stays parked (2026-12-20).
+- **Date:** 2026-12-31.

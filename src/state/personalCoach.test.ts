@@ -13,6 +13,8 @@ import type {
 import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
 import type { PersonalMessage } from "./personalCoach";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { fileWorkspaceAtom } from "./atoms/directories";
 
 const mocks = vi.hoisted(() => ({
     coachAvailable: vi.fn(),
@@ -567,7 +569,11 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
             engineId: "e",
             uciOptions: [],
         };
-        mocks.turnEngine.mockResolvedValueOnce(engine);
+        // The player opens another Library while the question is prepared.
+        mocks.turnEngine.mockImplementationOnce(async () => {
+            store.set(fileWorkspaceAtom, { id: { id: "later" }, kind: "fileWorkspace" });
+            return engine;
+        });
 
         const cmd = deferred<PersonalTurnUpdate>();
         let capturedTurnId = "";
@@ -576,6 +582,8 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
             return cmd.promise;
         });
 
+        const library = { id: { id: "library" }, kind: "fileWorkspace" } as const;
+        store.set(fileWorkspaceAtom, library);
         const sendPromise = sendPersonalCoachMessage(store, {
             question: "How is my week?",
             connection: "conn-1",
@@ -590,6 +598,8 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         expect(mocks.personalTurn.mock.calls[0][2].rulesVersion).toBe(REVIEW_RULES_VERSION);
         // A question without a board carries the Coach's engine.
         expect(mocks.personalTurn.mock.calls[0][2].engine).toEqual(engine);
+        // And the Library its repertoire was read from, which a job started in it belongs to.
+        expect(mocks.personalTurn.mock.calls[0][2].workspace).toBe(fileWorkspaceKey(library));
 
         // Stream activity and text.
         applyPersonalTurnEvent(store, {

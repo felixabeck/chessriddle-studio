@@ -15,13 +15,14 @@ import type {
 import { stoppedSegments } from "@/components/assistant/personalCoachMarks";
 import { coachNotebookRevisionAtom } from "@/components/coach/coachPageState";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
-import { normalizeError, warnSafely } from "@/platform/errors";
+import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
 import { loadTurnDatabases } from "@/utils/coach/lookupDatabases";
 import { buildCoachOverview, coachRepertoireFiles } from "@/utils/coach/personalToolHandlers";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import { charCount } from "@/utils/coach/charCount";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import {
     type AiTurnReservation,
     type Atoms,
@@ -193,6 +194,8 @@ type PersonalTurnPrepared = {
     repertoireFiles?: RepertoireFileInput[];
     /** The Coach's engine, for a question without a board part. */
     engine?: PersonalEngineInput;
+    /** The Library folder the parts above were read from; a job started in this turn belongs to it. */
+    workspace?: string;
 };
 
 let nextChangeRequestToken = 0;
@@ -409,6 +412,7 @@ const controller = createAiTurnController<
             if (board === null || personalBoardAbandoned(atoms, boardSend))
                 return { digest: { kind: "cancelled" }, pageText, board };
         }
+        const workspace = atoms.get(fileWorkspaceAtom);
         // A pattern review's packet was read before its start question; it replaces the digest.
         const [digest, { lookup, reviewSources }, overview, repertoireFiles, engine] =
             await Promise.all([
@@ -416,18 +420,11 @@ const controller = createAiTurnController<
                     ? { kind: "packet" as const, text: request.gamesPacket }
                     : loadGamesDigest(request.now),
                 loadTurnDatabases(atoms),
-                buildCoachOverview(atoms.get(fileWorkspaceAtom)).catch(
+                buildCoachOverview(workspace).catch(
                     (): PersonalOverviewInput => ({ kind: "unavailable", reason: "repertoire" }),
                 ),
                 // Without the list the Coach reads and adds to no repertoire file.
-                coachRepertoireFiles(atoms.get(fileWorkspaceAtom)).catch(
-                    (cause: unknown): RepertoireFileInput[] => {
-                        warnSafely(
-                            `personal Coach: the repertoire files could not be read: ${normalizeError(cause).message}`,
-                        );
-                        return [];
-                    },
-                ),
+                coachRepertoireFiles(workspace),
                 board ? undefined : turnEngine(atoms),
             ]);
         // Read last, when the turn is about to start: the stored game behind the board while its
@@ -446,6 +443,7 @@ const controller = createAiTurnController<
             reviewSources,
             repertoireFiles,
             engine,
+            workspace: workspace ? fileWorkspaceKey(workspace) : undefined,
         };
     },
     isPrepareCancelled: (prepared) =>
@@ -467,6 +465,7 @@ const controller = createAiTurnController<
             question: request.question,
             ...(request.pictures?.length ? { pictures: request.pictures } : {}),
             language: request.language,
+            workspace: prepared.workspace,
             digest,
             page: request.page,
             pageText: prepared.pageText,

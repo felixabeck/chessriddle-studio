@@ -2,7 +2,7 @@
 id: ai-connections
 title: コーチと AI 接続
 summary: AI の提供元またはローカルモデルを接続して、コーチを使えるようにします。
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 コーチは、どのページでも盤でも AI 接続を使って動きます。自分のチェスのことも、Studio の使い方も質問できます。接続は [[settings-category:coach]]（{{label:Settings.AI}}）で管理します。
@@ -70,6 +70,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ source: f2694b01cd8bca28
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

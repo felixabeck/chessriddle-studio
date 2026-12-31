@@ -66,6 +66,7 @@ import { fetchValidReviewedWindow } from "@/utils/coach/reviewedWindow";
 import { NotebookSection } from "./NotebookSection";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
 import { RepertoireCheckLine } from "./RepertoireCheckLine";
+import { CoachJobLine } from "./CoachJobLine";
 import { isReviewProblem, ReviewStatusCard } from "./ReviewStatusCard";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { TrainingReviewDialog, type TrainingReviewDialogTarget } from "./TrainingReviewDialog";
@@ -556,6 +557,8 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
               data-testid="coach-section-switch"
             />
           </CoachPinnedRow>
+
+          <CoachJobLine className={classes.checkLine} />
 
           <CoachIntroCard />
 

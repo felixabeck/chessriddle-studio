@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 및 AI 연결
 summary: Coach를 활성화하기 위해 AI 공급자 또는 로컬 모델 연결하기.
-source: f2694b01cd8bca28
+source: cd862880c0171f6e
 ---
 
 Coach는 모든 페이지와 보드에서 AI 연결을 사용합니다. 자신의 체스에 관해서도, Studio 사용법에 관해서도 물어보세요. [[settings-category:coach]] ({{label:Settings.AI}})에서 연결을 관리하세요.
@@ -70,6 +70,7 @@ Coach는 모든 페이지와 보드에서 AI 연결을 사용합니다. 자신�
 - {{label:PersonalCoach.Notice.LookUp.Databases}}
 - {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
 - {{label:PersonalCoach.Notice.LookUp.File}}
+- {{label:PersonalCoach.Notice.LookUp.Engine}}
 
 {{label:PersonalCoach.Notice.Board.Title}}:
 - {{label:PersonalCoach.Notice.Board.Position}}
@@ -78,6 +79,7 @@ Coach는 모든 페이지와 보드에서 AI 연결을 사용합니다. 자신�
 - {{label:PersonalCoach.Notice.Board.Engine}}
 
 {{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.Job}}
 - {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
 - {{label:PersonalCoach.Notice.OnStart.GameNotes}}
 - {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}

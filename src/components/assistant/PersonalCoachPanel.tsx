@@ -42,6 +42,7 @@ import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposa
 import { PersonalFeedbackCard } from "@/components/coach/PersonalFeedbackCard";
 import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksProposalCard";
 import { RepertoireCheckLine } from "@/components/coach/RepertoireCheckLine";
+import { CoachJobLine } from "@/components/coach/CoachJobLine";
 import { repertoireLinkKey } from "@/components/coach/openRepertoireLink";
 import { gameLinkTarget } from "@/components/coach/openReviewedGame";
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
@@ -1111,6 +1112,7 @@ function PersonalCoachPanel({
               onShowCalendar={handleShowCalendar}
             />
           </AiTranscriptFrame>
+          <CoachJobLine className={coachClasses.readingOffer} />
           <RepertoireCheckLine className={coachClasses.readingOffer} />
           <CoachVoiceOffer className={coachClasses.readingOffer} />
           {reading && <CoachReadingBar reading={reading} />}
