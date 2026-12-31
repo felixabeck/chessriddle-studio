@@ -44680,7 +44680,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### After a click on a year, the games chart in the player Overview can turn empty with no way back in the chart
 
-* **ID:** f-20261230-62 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-62 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/home/PersonalCardPanels/OverviewPanel.tsx:335-356 (selectedYear) and :190; src/components/home/Databases.tsx:491-514 (the own card has no key per player); src/components/databases/PlayerCard.tsx:113 (the database card has one).
@@ -44689,6 +44689,11 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** In DateChart, use the chosen year only while the months still contain it; otherwise draw the normal view. Derive this while rendering, without an effect. Do it together with the repair for games dated only by year, in the same function: a year whose games name no month has no month view, and the same check then keeps the year view. A key per player on the panel would not repair the filter case and would also reset the filters.
 * **Proof:** Component test with a chart mock that records its data: choose a year, change the time control to games without that year, and the chart gets rows again; the same after a change of player. A year that is still present stays chosen.
 * **Prior art:** No entry or decision found for selectedYear, DateChart or the year chart. The first review ran both cases in WebKit on the mocked app: 27 games with 0 bars after the filter, 18 games with 0 bars after the player change; the code was read again in the second check.
+* **Fixed (2026-12-31):** DateChart applies the chosen year only while a game has a month in it, derived while rendering; otherwise it draws the normal view. The click and its tooltip hint share one condition (canChooseYear), so an empty year, a year without months and a chart of one year's months offer no click.
+* **Proof:** Component tests for a filter change, a player change, a year that stays chosen, and clicks that must choose nothing; red on the old component. Driven in Chromium with the mocked app: a click on 2014 shows its months, then Rapid shows the months of 2018 instead of an empty chart.
+* **Rejected:** Scoping the chosen year to the player: a year that is still present stays chosen, as this entry's proof asks.
+* **Commit:** 230a9566a (before any rebase)
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"e636f49ea072fa78606eb6968f83833899a65dd649780f988cb571170f905386","header_sha256":"8c1909f4fe47672d116558c87af69e152a36d25ed736bcaffdacc4485ffe6445","header_status":"handled","input_sha256":"91f78801cf7f59442f68189268ac2b48085bb95e23b5b841dc29ac687b2b08d9","kind":"mutation-receipt","operation":"05a086305db0746998ca9cc18fcfa404e992d7e008e6738d67d05494f71ce90b","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-62"],"target":"f-20261230-62","v":1} -->
 
 ### The games-per-year chart in the player Overview leaves out every game whose date has only a year
 
