@@ -1276,6 +1276,82 @@ test("accounts-puzzles-engines: home Ratings offers the linked FIDE history as a
     await expect(ratings.getByText("3 Games", { exact: true })).toBeVisible();
 });
 
+test("accounts-puzzles-engines: the own games and rating charts show their axis labels in full at the largest text size", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2024-12-09T12:00:00Z"));
+    await page.setViewportSize({ width: 1440, height: 1600 });
+    await page.addInitScript(() => {
+        localStorage.setItem("font-size", "200");
+        localStorage.setItem(
+            "sessions",
+            JSON.stringify([
+                {
+                    player: "Alex",
+                    updatedAt: Date.UTC(2026, 9, 4),
+                    lichess: {
+                        username: "alex",
+                        account: { id: "alex", username: "alex", perfs: {} },
+                    },
+                },
+            ]),
+        );
+    });
+    // More than a thousand games in one month: four digits on both charts' axes.
+    const statistics = homeSummaryPlayerStatisticsFixture("alex", 1200);
+    const [site] = statistics.site_stats_data;
+    const [day] = site.daily;
+    const blitzOnly = {
+        ...statistics,
+        site_stats_data: [
+            {
+                ...site,
+                daily: [
+                    { ...day, time_control: "180+0" },
+                    { ...day, date: "2024.11.01", time_control: "180+0", max_player_elo: 1610 },
+                ],
+            },
+        ],
+    };
+    await mockScenario({
+        commands: {
+            list_workspace_databases: { result: { entries: [summaryLichessDatabase], unread: [] } },
+            get_db_info: { result: summaryLichessInfo },
+            get_players: { result: { data: [{ id: 7, name: "alex", elo: 1500 }], count: 1 } },
+            get_players_game_info: { result: blitzOnly },
+        },
+    });
+    await page.goto("/accounts");
+    const expectWholeLabels = async (tab: "Overview" | "Ratings") => {
+        const panel = page.getByRole("tabpanel", { name: tab, exact: true });
+        const labels = panel.locator(
+            ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+        );
+        await expect(labels.filter({ hasText: /^\d{4}$/ }).first()).toBeVisible();
+        const cut = () =>
+            labels.evaluateAll((texts) =>
+                texts
+                    .filter(
+                        (text) =>
+                            text.getBoundingClientRect().left <
+                            text.closest("svg")!.getBoundingClientRect().left,
+                    )
+                    .map((text) => text.textContent),
+            );
+        await expect.poll(cut).toEqual([]);
+        await assertNoHorizontalOverflow();
+    };
+    await expectWholeLabels("Overview");
+    await page.getByRole("tab", { name: "Ratings", exact: true }).click();
+    // The tab starts on the time control with the most rated games.
+    await expect(page.getByRole("textbox", { name: "Time control", exact: true })).toHaveValue(
+        "Blitz",
+    );
+    await expectWholeLabels("Ratings");
+});
+
 for (const corner of [
     { width: 1440, scale: 100, locale: "en-US", copy: english.translation },
     { width: 800, scale: 100, locale: "en-US", copy: english.translation },

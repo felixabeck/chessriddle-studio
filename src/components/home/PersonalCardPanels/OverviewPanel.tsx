@@ -403,7 +403,8 @@ function DateChart({ dataPerMonth }: { dataPerMonth: MonthResults[] }) {
       >
         <CartesianGrid strokeDasharray="3" vertical={false} />
         <XAxis dataKey="name" />
-        <YAxis />
+        {/* Sized to its labels, which grow with the text-size setting. */}
+        <YAxis width="auto" />
         <Tooltip
           content={(props) => <DateChartTooltip {...props} hint={clickHint(props.label)} />}
           cursor={{

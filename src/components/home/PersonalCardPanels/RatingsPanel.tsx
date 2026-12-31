@@ -399,8 +399,8 @@ function RatingsPanel({
                   tickFormatter={formatDate}
                   type="number"
                 />
-                {playerEloDomain == null && <YAxis />}
-                {playerEloDomain != null && <YAxis domain={playerEloDomain} />}
+                {/* Sized to its labels, which grow with the text-size setting. */}
+                <YAxis width="auto" domain={playerEloDomain ?? undefined} />
                 <Tooltip
                   contentStyle={tooltipContentStyle}
                   cursor={tooltipCursorStyle}
