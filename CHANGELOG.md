@@ -16,6 +16,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - Copying from the second window could fail on Windows: a PGN in Info, an engine line, and the game or a variation from the notation. This is fixed.
 
+### Studio
+
+- About has a new button, "Open-source licenses". It shows the licence texts of all libraries in Studio. The same list is in the file `THIRD-PARTY-NOTICES.txt` of every installer.
+
 ## 1.22.0
 
 ### Coach

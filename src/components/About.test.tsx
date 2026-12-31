@@ -26,23 +26,40 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 vi.mock("@mantine/core", () => ({
-  Anchor: ({ children, href }: { children?: React.ReactNode; href?: string }) => (
-    <a href={href}>{children}</a>
-  ),
+  Anchor: ({
+    children,
+    component,
+    href,
+    onClick,
+  }: {
+    children?: React.ReactNode;
+    component?: string;
+    href?: string;
+    onClick?: () => void;
+  }) =>
+    component === "button" ? (
+      <button onClick={onClick}>{children}</button>
+    ) : (
+      <a href={href}>{children}</a>
+    ),
+  Loader: () => <span role="progressbar" />,
   Text: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
 }));
 vi.mock("./common/AppModal", () => ({
   default: ({
     children,
     opened,
+    onClose,
     title,
   }: {
     children?: React.ReactNode;
     opened: boolean;
+    onClose: () => void;
     title: string;
   }) =>
     opened ? (
       <div role="dialog" aria-label={title}>
+        <button aria-label={`Close ${title}`} onClick={onClose} />
         {children}
       </div>
     ) : null,
@@ -113,6 +130,94 @@ test("reports metadata failure and renders translated unknown values", async () 
   expect(notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", failure);
   expect(container.textContent).toContain("Common.Unknown");
 });
+
+// The licence texts come through Vitest's module loader, which took more than a second while all
+// cores were busy. The bound only ends a test that hangs.
+const LOAD = { timeout: 20_000 };
+const LOAD_TEST = { timeout: 30_000 };
+
+const licensesDialog = () =>
+  container.querySelector('[role="dialog"][aria-label="About.OpenSourceLicenses"]');
+
+async function openLicenses() {
+  const button = [...container.querySelectorAll("button")].find(
+    ({ textContent }) => textContent === "About.OpenSourceLicenses",
+  );
+  await act(async () => button?.click());
+}
+
+test(
+  "shows the bundled licence texts, with both notices of the ChessBase reader",
+  LOAD_TEST,
+  async () => {
+    await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
+    expect(licensesDialog()).toBeNull();
+
+    await openLicenses();
+    await vi.waitFor(() => {
+      expect(licensesDialog()?.textContent).toContain("THIRD-PARTY NOTICES");
+    }, LOAD);
+    expect(licensesDialog()?.textContent).toContain("Copyright (c) 2026 cbvault Contributors");
+    expect(licensesDialog()?.textContent).toContain(
+      "Copyright (c) 2026 the oschess-cb-bridge contributors",
+    );
+  },
+);
+
+test("closing About closes the licence texts with it", async () => {
+  const setOpened = vi.fn();
+  await act(async () => root.render(<AboutModal opened setOpened={setOpened} />));
+  await openLicenses();
+  expect(licensesDialog()).not.toBeNull();
+
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Close ChessRiddle Studio"]')?.click(),
+  );
+  expect(setOpened).toHaveBeenCalledWith(false);
+  expect(licensesDialog()).toBeNull();
+});
+
+const NOTICES = "../../THIRD-PARTY-NOTICES.txt?raw";
+
+test("a failed load closes the licence texts and is reported", LOAD_TEST, async () => {
+  vi.doMock(NOTICES, () => Promise.reject(new Error("chunk unavailable")));
+  try {
+    await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
+    await openLicenses();
+    await vi.waitFor(() => expect(notifyUnlessCancelled).toHaveBeenCalledOnce(), LOAD);
+    expect(notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", expect.any(Error));
+    expect(licensesDialog()).toBeNull();
+  } finally {
+    vi.doUnmock(NOTICES);
+  }
+});
+
+test(
+  "a load that fails after the licence texts were closed is not reported",
+  LOAD_TEST,
+  async () => {
+    const load = deferred<never>();
+    const requested = vi.fn(() => load.promise);
+    vi.doMock(NOTICES, requested);
+    try {
+      await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
+      await openLicenses();
+      await vi.waitFor(() => expect(requested).toHaveBeenCalled(), LOAD);
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('[aria-label="Close About.OpenSourceLicenses"]')
+          ?.click(),
+      );
+      await act(async () => {
+        load.reject(new Error("late failure"));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(notifyUnlessCancelled).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock(NOTICES);
+    }
+  },
+);
 
 test("does not update or notify after unmount", async () => {
   let rejectVersion: (error: Error) => void = () => undefined;
@@ -206,10 +311,12 @@ test("keeps newer metadata when an obsolete successful load completes later", as
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
     resolve = resolvePromise;
+    reject = rejectPromise;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 // The test above renders through a mocked `t`, so it proves the notice is rendered and that the

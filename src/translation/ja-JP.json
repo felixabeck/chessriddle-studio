@@ -1,6 +1,7 @@
 {
   "translation": {
     "About.ModificationNotice": "En Croissant の改変版です。{{date}} 以降、Felix Beck が改変しています。GNU General Public License バージョン 3 に基づき、無保証で配布されています。",
+    "About.OpenSourceLicenses": "オープンソースライセンス",
     "About.OperatingSystem": "オペレーティングシステム",
     "About.TauriVersion": "Tauri のバージョン",
     "Accounts.EditName": "プレイヤー名を編集",

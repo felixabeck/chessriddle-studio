@@ -69,7 +69,23 @@ test("settings-responsive: preserves keyboard focus at narrow 200% font scale", 
         "href",
         "https://github.com/felixabeck/chessriddle-studio",
     );
+    const openLicenses = about.getByRole("button", { name: "Open-source licenses", exact: true });
+    await openLicenses.scrollIntoViewIfNeeded();
+    // The label wraps inside the dialog instead of running over its edge.
+    const [labelBox, dialogBox] = await Promise.all([
+        openLicenses.boundingBox(),
+        about.boundingBox(),
+    ]);
+    expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(dialogBox!.x + dialogBox!.width);
     await capture("settings-about-support");
+
+    await openLicenses.click();
+    const licenses = page.getByRole("dialog", { name: "Open-source licenses", exact: true });
+    await expect(licenses.getByText("THIRD-PARTY NOTICES")).toBeVisible();
+    await expect(licenses).toHaveCSS("opacity", "1");
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await capture("settings-about-licenses");
 });
 
 test("settings-responsive: keybinds list the six drawing colours and their right-click modifiers", async ({

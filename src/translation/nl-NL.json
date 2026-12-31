@@ -1,6 +1,7 @@
 {
   "translation": {
     "About.ModificationNotice": "Aangepaste versie van En Croissant, sinds {{date}} aangepast door Felix Beck. Verspreid onder de GNU General Public License versie 3, zonder enige garantie.",
+    "About.OpenSourceLicenses": "Opensourcelicenties",
     "About.OperatingSystem": "Besturingssysteem",
     "About.TauriVersion": "Tauri-versie",
     "Accounts.EditName": "Spelersnaam bewerken",

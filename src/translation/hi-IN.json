@@ -1,6 +1,7 @@
 {
   "translation": {
     "About.ModificationNotice": "En Croissant का संशोधित संस्करण, जिसे Felix Beck ने {{date}} से संशोधित किया है। GNU General Public License संस्करण 3 के अंतर्गत बिना किसी वारंटी के वितरित।",
+    "About.OpenSourceLicenses": "ओपन-सोर्स लाइसेंस",
     "About.OperatingSystem": "ऑपरेटिंग सिस्टम",
     "About.TauriVersion": "Tauri संस्करण",
     "Accounts.EditName": "खिलाड़ी का नाम बदलें",

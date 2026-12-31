@@ -150,3 +150,18 @@ test("Escape closes each list and the calendar of Edit game data before the dial
         await expectEscapeClosesLayerFirst(page, dialog, layer);
     }
 });
+
+test("Escape closes the licence texts before About", async ({ page, mockScenario, capture }) => {
+    await mockScenario({ commands: {} });
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Application menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Help", exact: true }).click();
+    await page.getByRole("menuitem", { name: "About", exact: true }).click();
+    const about = page.getByRole("dialog", { name: "ChessRiddle Studio", exact: true });
+    await about.getByRole("button", { name: "Open-source licenses", exact: true }).click();
+    const licenses = page.getByRole("dialog", { name: "Open-source licenses", exact: true });
+    await expect(licenses).toContainText("Copyright (c) 2026 the oschess-cb-bridge contributors");
+    await expect(licenses).toHaveCSS("opacity", "1");
+    await capture("about-licenses");
+    await expectEscapeClosesLayerFirst(page, about, licenses);
+});

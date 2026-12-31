@@ -1,6 +1,7 @@
 {
   "translation": {
     "About.ModificationNotice": "Versão modificada de En Croissant, modificada por Felix Beck desde {{date}}. Distribuída ao abrigo da GNU General Public License versão 3, sem garantia.",
+    "About.OpenSourceLicenses": "Licenças de código aberto",
     "About.OperatingSystem": "Sistema operativo",
     "About.TauriVersion": "Versão do Tauri",
     "Accounts.EditName": "Editar nome do jogador",

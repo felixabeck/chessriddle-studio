@@ -30,7 +30,7 @@ const temporaryRoot = testTempRoots(after);
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CONTRACT_CHAIN =
-  "pnpm mutation:guard:check && pnpm lint:ci && pnpm tauri:boundary:check && pnpm rust:surface:check && pnpm ui:boundary:check && pnpm gates:routing:check && pnpm tools:parity:check && pnpm workflows:check && pnpm gates:scripts:test && ./scripts/findings.py check && pnpm ipc:consumers:check && pnpm extension:test";
+  "pnpm mutation:guard:check && pnpm lint:ci && pnpm tauri:boundary:check && pnpm rust:surface:check && pnpm ui:boundary:check && pnpm gates:routing:check && pnpm tools:parity:check && pnpm notices:check && pnpm workflows:check && pnpm gates:scripts:test && ./scripts/findings.py check && pnpm ipc:consumers:check && pnpm extension:test";
 
 async function write(root, relativePath, contents) {
   const path = join(root, relativePath);

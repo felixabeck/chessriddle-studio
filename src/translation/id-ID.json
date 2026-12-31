@@ -1,6 +1,7 @@
 {
   "translation": {
     "About.ModificationNotice": "Versi modifikasi dari En Croissant, dimodifikasi oleh Felix Beck sejak {{date}}. Didistribusikan di bawah GNU General Public License versi 3, tanpa jaminan apa pun.",
+    "About.OpenSourceLicenses": "Lisensi sumber terbuka",
     "About.OperatingSystem": "Sistem operasi",
     "About.TauriVersion": "Versi Tauri",
     "Accounts.EditName": "Ubah nama pemain",

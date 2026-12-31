@@ -74,6 +74,12 @@ Do not add repository Cargo configuration. CI does not require sccache.
   Keyring secrets do not follow a file copy: a copied `lichess-accounts.json` lists accounts whose
   tokens live under the release's keyring service, and the first dev launch prunes them.
 
+`pnpm notices:generate`
+
+- Writes `THIRD-PARTY-NOTICES.txt`, the licence texts of all libraries in the application. Run it
+  after every change of a dependency: the contract gate refuses an outdated file. For a package
+  without a licence text it names the file to add in `scripts/third-party-notices/`.
+
 `pnpm test`
 
 - Runs the frontend unit tests (`vitest run`). `pnpm test:coverage` adds the coverage report.

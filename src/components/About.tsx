@@ -1,4 +1,4 @@
-import { Text } from "@mantine/core";
+import { Anchor, Loader, Text } from "@mantine/core";
 import AppModal from "./common/AppModal";
 import ExternalLink from "./common/ExternalLink";
 import { getTauriVersion, getVersion } from "@/platform/native";
@@ -24,6 +24,34 @@ function AboutModal({
     architecture: string;
     osVersion: string;
   } | null>(null);
+  const [licensesOpened, setLicensesOpened] = useState(false);
+  const [licenses, setLicenses] = useState<string | null>(null);
+
+  const licensesShown = opened && licensesOpened;
+
+  useEffect(() => {
+    if (!licensesShown) return;
+    let active = true;
+    async function load() {
+      try {
+        const { default: text } = await import("../../THIRD-PARTY-NOTICES.txt?raw");
+        if (active) setLicenses(text);
+      } catch (error) {
+        if (!active) return;
+        setLicensesOpened(false);
+        notifyUnlessCancelled(errorTitle, error);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [licensesShown, errorTitle]);
+
+  function close() {
+    setLicensesOpened(false);
+    setOpened(false);
+  }
 
   useEffect(() => {
     let active = true;
@@ -48,7 +76,7 @@ function AboutModal({
   }, [errorTitle]);
   const unknown = t("Common.Unknown");
   return (
-    <AppModal centered opened={opened} onClose={() => setOpened(false)} title={PRODUCT_NAME}>
+    <AppModal centered opened={opened} onClose={close} title={PRODUCT_NAME}>
       <Text>
         {t("Common.Version")}: {info?.version ?? unknown}
       </Text>
@@ -69,6 +97,32 @@ function AboutModal({
       <ExternalLink href={REPOSITORY_URL} style={{ overflowWrap: "anywhere" }}>
         {REPOSITORY_URL}
       </ExternalLink>
+
+      <Anchor
+        component="button"
+        type="button"
+        display="block"
+        mt="md"
+        ta="start"
+        onClick={() => setLicensesOpened(true)}
+      >
+        {t("About.OpenSourceLicenses")}
+      </Anchor>
+
+      <AppModal
+        opened={licensesShown}
+        onClose={() => setLicensesOpened(false)}
+        title={t("About.OpenSourceLicenses")}
+        size="xl"
+      >
+        {licenses === null ? (
+          <Loader />
+        ) : (
+          <Text component="pre" size="xs" ff="monospace" m={0} style={{ whiteSpace: "pre-wrap" }}>
+            {licenses}
+          </Text>
+        )}
+      </AppModal>
     </AppModal>
   );
 }
