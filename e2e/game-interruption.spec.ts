@@ -190,6 +190,13 @@ test("play form: an engine opponent without a clock explains its search limit", 
     // opponent's settings that hold it, so the shot keeps the line between its neighbours.
     const form = help.locator("xpath=ancestor::div[contains(@class, 'mantine-Stack-root')][2]");
     await expect(form).toHaveScreenshot("opponent-search-limit-help.png");
+    // Leaving the emptied field keeps the engine's thinking time.
+    const time = page.getByRole("textbox", { name: "Thinking time", exact: true });
+    await expect(time).toHaveValue("3");
+    await time.fill("");
+    await expect(time).toHaveValue("");
+    await time.blur();
+    await expect(time).toHaveValue("3");
 });
 
 test("play form: an engine with a strength limit offers a target rating, and its threads stay under Advanced settings", async ({

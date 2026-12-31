@@ -5,7 +5,8 @@ import type { GoMode } from "@/bindings";
 import { useNumberInputDraft } from "./DraftNumberInput";
 
 export type TimeType = "ms" | "s" | "m" | "h";
-// Native GoMode::validate rejects a zero time.
+// An emptied clock field stores this. As an initial time it is too short to start a game, so Start
+// is disabled with its message (hasStartableTimeControl).
 const EMPTY_FIELD_MS = 1;
 
 function TimeInput({
@@ -17,6 +18,7 @@ function TimeInput({
   id,
   unitLabel,
   ariaLabel,
+  emptyIsNoChange = false,
 }: {
   value: number;
   setValue: (v: GoMode) => void;
@@ -26,6 +28,11 @@ function TimeInput({
   id?: string;
   unitLabel?: string;
   ariaLabel?: string;
+  /**
+   * Clearing the field stores nothing, and leaving it empty shows the stored time again.
+   * Without it a cleared field stores 1 ms at once.
+   */
+  emptyIsNoChange?: boolean;
 }) {
   const [internalTimeType, setInternalTimeType] = useState<TimeType>(defaultType ?? "ms");
   const timeType = type ?? internalTimeType;
@@ -90,7 +97,7 @@ function TimeInput({
           return;
         }
         if (v === "") {
-          setValue({ t: "Time", c: EMPTY_FIELD_MS });
+          if (!emptyIsNoChange) setValue({ t: "Time", c: EMPTY_FIELD_MS });
           return;
         }
         // Mantine passes intermediate text such as "1." or "0.0" as a string.

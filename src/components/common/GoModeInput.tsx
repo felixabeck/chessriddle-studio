@@ -92,6 +92,7 @@ function GoModeInput({
         ))
         .with({ t: "Time" }, (v) => (
           <TimeInput
+            emptyIsNoChange
             value={v.c}
             defaultType={timeUnit}
             ariaLabel={timeLabel}

@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { act } from "react";
+import { act, type SetStateAction } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OpponentSettings } from "@/state/opponentSettings";
@@ -170,4 +170,37 @@ test("each side group scopes its name, time, increment, and unit fields", async 
   expect(namedInput(black, "Board.Opponent.Increment").value).toBe("3");
   expect(namedInput(black, "Board.Opponent.TimeUnit").value).toBe("m");
   expect(namedInput(black, "Board.Opponent.IncrementUnit").value).toBe("s");
+});
+
+test.each([
+  ["GoMode.Time", { seconds: 1, increment: 2000 }],
+  ["Board.Opponent.Increment", { seconds: 180000, increment: 1 }],
+])("clearing the clock field %s stores 1 ms", async (name, timeControl) => {
+  const setOpponent = vi.fn<(update: SetStateAction<OpponentSettings>) => void>();
+  await act(async () => {
+    root.render(
+      <MantineProvider env="test">
+        <OpponentForm
+          sameTimeControl={false}
+          otherOpponent={felixSettings}
+          opponent={felixSettings}
+          setOpponent={setOpponent}
+          setOtherOpponent={vi.fn()}
+          onTypeSwitch={vi.fn()}
+          sideLabel="White"
+        />
+      </MantineProvider>,
+    );
+  });
+
+  const input = namedInput(namedGroup(host, "White"), name);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  expect(setOpponent).toHaveBeenCalledOnce();
+  const update = setOpponent.mock.calls[0]![0];
+  const next = typeof update === "function" ? update(felixSettings) : update;
+  expect(next.timeControl).toEqual(timeControl);
 });

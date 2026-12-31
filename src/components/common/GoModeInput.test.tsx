@@ -267,7 +267,7 @@ test.each([true, false])("the type Select cannot be deselected with gameMode %s"
   );
 });
 
-test.each(["Depth", "Nodes"] as const)(
+test.each(["Time", "Depth", "Nodes"] as const)(
   "clearing %s stores nothing until a number is typed",
   (t) => {
     const setGoMode = vi.fn();
@@ -308,6 +308,27 @@ test("a cleared Depth shows the stored limit again on blur, and switching mode d
     root.render(<GoModeInput goMode={{ t: "Nodes", c: 1_000_000 }} setGoMode={setGoMode} />);
   });
   expect(field().value).toBe("1000000");
+});
+
+test("a cleared Time shows the stored limit again on blur", () => {
+  const setGoMode = vi.fn();
+  act(() => {
+    root.render(
+      <GoModeInput goMode={{ t: "Time", c: 3_000 }} timeUnit="s" setGoMode={setGoMode} />,
+    );
+  });
+  const field = host.querySelector("input")!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(field.value).toBe("");
+  act(() => {
+    field.focus();
+    field.blur();
+  });
+  expect(field.value).toBe("3");
+  expect(setGoMode).not.toHaveBeenCalled();
 });
 
 test("the help line reads under the row only when the place supplies one", () => {

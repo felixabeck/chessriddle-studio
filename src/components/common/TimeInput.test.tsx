@@ -132,6 +132,22 @@ test("clearing the field calls setValue with 1 ms", async () => {
   expect(setValue).toHaveBeenCalledWith({ t: "Time", c: 1 });
 });
 
+test("with emptyIsNoChange, clearing the field stores nothing and blur shows the stored time", async () => {
+  const setValue = vi.fn<(v: GoMode) => void>();
+  await act(async () => {
+    root.render(
+      <MantineProvider env="test">
+        <TimeInput emptyIsNoChange value={90_000} type="m" setValue={setValue} />
+      </MantineProvider>,
+    );
+  });
+  await typeInto(numberField(), "");
+  expect(numberField().value).toBe("");
+  await blurField();
+  expect(numberField().value).toBe("1.5");
+  expect(setValue).not.toHaveBeenCalled();
+});
+
 test("keystroke 1.5 in m keeps the field and stores 90000 ms", async () => {
   const setValue = vi.fn<(v: GoMode) => void>();
   await renderBound({ initial: 300_000, type: "m", setValue });
