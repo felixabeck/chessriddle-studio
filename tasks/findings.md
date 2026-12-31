@@ -44299,7 +44299,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### Error messages in Version history and in the Move dialog appear below the visible part, so the button seems to do nothing
 
-* **ID:** f-20261230-35 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-35 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/components/library/VersionHistoryModal.tsx:321` (after the list, without an alert role); `src/components/files/LibraryDialogs.tsx:121-134` (after the button), used by `src/components/files/FileWorkspaceDialogs.tsx:65-76` and `src/components/databases/DatabaseFolderDialogs.tsx:29-44`; existing alert: `src/components/coach/DialogSaveAlert.tsx`
@@ -44308,6 +44308,11 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Move `DialogSaveAlert` to `src/components/common/` and use it in both; it has the alert role and scrolls itself into view when it appears. In Version history place it above the list, in Move directly above the button. Both clear the old message before each try, so a repeated failure mounts it again and scrolls again; keep that.
 * **Proof:** Browser test at 1280x800 with 30 versions and with 20 folders: `toBeInViewport()` on the message, and in Move on the button too (red today). jsdom has no layout and cannot show it.
 * **Prior art:** f-20261229-47 (handled) repaired the same defect in the Coach's dialogs. How it was checked: mocked app, 1280x800. Versions, WebKit and Chromium: message at y=2285, no alert on the page. Move, WebKit: dialog ends at y=760, message at y=494 with 8 folders, 746 with 15, 759 with 20.
+* **Resolution (2026-12-31, drain):** Fixed in "fix(dialogs): show a failed action's message where the player can see it". `DialogSaveAlert` lives in `src/components/common/`; Version history shows it above the list, Move directly above the button (files and databases share the dialog).
+* **Found on the way and fixed:** `BoardLayoutModal` wrote a refused rename or delete above up to 20 saved layouts; the message now stands in that layout's row. In Version history the message of an earlier failure stayed over the restore question and over the list after Cancel.
+* **Rejected:** a counter that remounts the alert after every synchronous refusal: in the Move and layout dialogs it stands beside the pressed button.
+* **Proof:** Browser tests at 1280x800 with 30 versions, 20 folders and 20 layouts, each red without its fix ("viewport ratio 0"). Component tests for the dropped message and the refused delete's row. Four move-refusal snapshots at 320px and 200% re-recorded.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"80daeaaf2326fbae646e2b2ae781f4e20fd981d489a7c83f89d26c1b6cefed38","header_sha256":"318b4f56fe895a854ab6567a01cda07ef572aedaeaa3a3a5f9b662dd8f3fa147","header_status":"handled","input_sha256":"526a05c85d27270afebbdd3045a34e253e82685d624a1f926ed4084d5d6d1944","kind":"mutation-receipt","operation":"769a2612c49c24c8b649650d0f0e79940dfe0a660c6d324c0c861c92a0e82ffe","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-35"],"target":"f-20261230-35","v":1} -->
 
 ### A dialog opened from a menu can lose the keyboard focus to the menu's button, and after closing the focus is often lost on pages without a board
 
