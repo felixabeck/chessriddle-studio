@@ -1855,10 +1855,23 @@ test("workspace-tabs: native menu is suppressed on a plain surface and preserved
     const input = page
         .getByRole("dialog")
         .getByRole("textbox", { name: "Rename tab", exact: true });
-    await expect(input).toBeVisible();
+    await expect(input).toBeFocused();
     await input.click({ button: "right" });
     await expect(page.locator("html")).toHaveAttribute("data-context-menu-prevented", "false");
     await expect(page.locator("html")).toHaveAttribute("data-context-menu-trusted", "true");
+    await page.keyboard.press("Escape");
+    await expect(input).toHaveCount(0);
+
+    // Chosen from the menu too, the dialog takes what is typed without a click into the field.
+    const shownTab = page.locator("header [role='tablist'] [role='tab'][aria-selected='true']");
+    await shownTab.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename tab", exact: true }).click();
+    await expect(input).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("Najdorf");
+    await page.keyboard.press("Enter");
+    await expect(input).toHaveCount(0);
+    await expect(shownTab).toHaveAccessibleName(/Najdorf/);
 });
 
 test("workspace-tabs: refuses failed creation and close until durable retry", async ({
@@ -2147,9 +2160,13 @@ test("workspace-tabs: F2 and Shift+F10 reach rename and the tab menu", async ({ 
     await tab.focus();
     await page.keyboard.press("F2");
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("textbox", { name: "Rename tab", exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
+    // The field, not the close button, has the focus: typing and Enter rename without a click.
+    await expect(dialog.getByRole("textbox", { name: "Rename tab", exact: true })).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("Najdorf");
+    await page.keyboard.press("Enter");
     await expect(dialog).toHaveCount(0);
+    await expect(tab).toHaveAccessibleName(/Najdorf/);
     await tab.focus();
     await page.keyboard.press("Shift+F10");
     const menu = page.getByRole("menu");

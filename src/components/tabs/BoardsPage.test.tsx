@@ -692,6 +692,28 @@ test.each(["current", "next"] as const)(
   },
 );
 
+test("Enter saves the new name, but not while an input method composes", async () => {
+  fixtures.mountPanels = false;
+  await renderPage();
+  await act(async () => latest!.renameTab("current"));
+  await act(async () => enterRename("Najdorf"));
+  const pressEnter = (isComposing: boolean) =>
+    act(async () =>
+      container
+        .querySelector('input[aria-label="Tab.Rename"]')!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing })),
+    );
+  const nameOfCurrent = () => store.get(tabsAtom).find((tab) => tab.value === "current")?.name;
+
+  await pressEnter(true);
+  expect(nameOfCurrent()).toBe("Current");
+  expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+
+  await pressEnter(false);
+  expect(nameOfCurrent()).toBe("Najdorf");
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+});
+
 test.each(["current", "next"] as const)("close command closes %s", async (target) => {
   fixtures.mountPanels = false;
   await renderPage();

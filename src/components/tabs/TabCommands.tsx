@@ -744,12 +744,12 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
         title={t("Tab.Rename", { defaultValue: "Rename tab" })}
       >
         <TextInput
-          autoFocus
+          data-autofocus
           label={t("Tab.Rename", { defaultValue: "Rename tab" })}
           value={renameValue}
           onChange={(event) => setRenameValue(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") saveRename();
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) saveRename();
           }}
         />
         <Group justify="end" mt="md">
