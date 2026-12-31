@@ -45606,7 +45606,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The daily mutation run is red: cancelling the flush timer in `discardPending` has no effect a test could see
 
-* **ID:** f-20261231-07 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-07 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 52940556457
 * **Repair owner:** 95b5bdd4-1d9d-40d7-921f-82a9df5ebf78 on tuxedo-atlas, 2026-12-31T11:33:09Z
@@ -45616,3 +45616,5 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** The job `frontend-mutation (workspace-storage)` stays red, and every code push from every session is refused until a handled finding cites the run.
 * **Fix direction:** Remove the block.
 * **Proof:** The tests of the wipe stay green, among them the one that a waiting tree does not come back on `beforeunload`.
+* **Done:** 2026-12-31, 7b723e35e. The block is gone; the 1,485 tests of the stores and the settings pass, and a review of every path found no write that was not there before.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"a03c1a1e262ab78a0c19b98f857868329b368d759bf4f8e82e3a06147a1edae9","header_sha256":"f5074e9a22de54e7d62806e4835fa3bb8d7c4f4e6bae8c22534f276eb3f52b10","header_status":"handled","input_sha256":"34a69c31d77c7feb81a024216ff93f57badf6bbc54502adca7e3d359bdd29964","kind":"mutation-receipt","operation":"3ac4231560b928bd3e1b2e643123d745a457458fb6f05d08ff12566e2ed5cbdf","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-07"],"target":"f-20261231-07","v":1} -->
