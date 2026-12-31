@@ -45760,7 +45760,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A board turned in the Library's game preview is silently not saved when another file is selected at once
 
-* **ID:** f-20261231-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-12 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 0515c979-c9b5-4af1-916c-bef596bcd235
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-31, root-cause lens on the diff for f-20261230-88.
@@ -45770,6 +45770,10 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Always notify, and name the file in the title. Keep the mounted check for the card's own state (preview identity, rows, reload).
 * **Proof:** A test that rejects the write after the card was unmounted: one message with the file's name; the same with the card still there.
 * **Prior art:** Related: f-20261230-88 and the entry on game deletions filed the same day (src/components/databases/useDeleteDatabaseGame.ts). No decision gives a reason for the silence.
+* **Closed (2026-12-31):** 7e3147af1. `persistPreviewOrientation` in `FileCard.tsx` reports every failure, also after another file was selected: the fresh read that fails, the game that had changed, and the write that fails. All its notices are titled with the file's name. The mounted check stays on the card's own state (preview identity, rows, reload). A chapter move from the same card (`onMoveLines`) was always reported, but under "Error"; it names the file now.
+* **Proof:** `FileCard.test.tsx` runs each failure with the card left for another file and with the card still there: one notice with the file's name, a reload only where the card remains, and the rejection the preview needs to turn its board back. A cancelled read or write stays silent. With only `FileCard.tsx` reverted, 18 tests of the first version were red. Lenses on agy: correctness, root-cause, error-handling, tests, code-quality, minimalism; closure round approved.
+* **Not changed:** the "file changed" refusal of a delete in the board's game list (`GameSelectorAccordion.tsx`, `showStaleRefusal`) is still dropped when its tab is no longer the active one. The delete dialog blocks the window and the tab keys while the delete runs, so no everyday path to it was found. The native text of an unconfirmed save is noted on f-20261230-98.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"6b6b03b9654d1c27fdc8a2af2fc8b0ba63d2780a13a8e0db1fdcc9e701419dc1","header_sha256":"6bb19b820e71b0e104a88a9df986cceffb5e0f3be681bdd8bf969305f2efd5ac","header_status":"handled","input_sha256":"f20478dbd2972bfe345a1dd0936cdfc05829e2e5b0df067029bbc02a6fb0831b","kind":"mutation-receipt","operation":"62582b22666df4c126f5c16a993e612bcdba5d54daa7a468ddae0ee26f3c0e93","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-12"],"target":"f-20261231-12","v":1} -->
 
 ### A link handoff test fails on a slow Windows runner because it waits only 0.3 seconds for the answer
 
