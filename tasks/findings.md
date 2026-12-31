@@ -44759,7 +44759,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The player Overview shows one Peak, one Latest, one average opponent and one performance across rating scales that cannot be compared
 
-* **ID:** f-20261230-67 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261230-67 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/home/PersonalCardPanels/overviewStatistics.ts:245-284 (peak, latest) and :330-350 (average, performance); src/components/home/PersonalCardPanels/OverviewPanel.tsx:163-188.
@@ -44776,6 +44776,8 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
   * **Product impact:** Players with several websites or time controls see a few short lines in place of two mixed numbers.
   * **Session:** 86479d6f-3a83-4358-a28f-b9f061e44249
 * **Decision made:** Option 1: one short line per website and time control, each with its own peak and latest rating. Average opponent and performance appear only when the filters leave one scale. — Felix: Felix, 2026-12-31: "Record all the decisions as you recommend so that the drain can pick them up later."
+* **Tier (2026-12-31):** build → lens. The open question that set the tier is answered: Felix chose option 1 on 2026-12-31 (Decision made, above). What remains is one derivation (`deriveOverviewStatistics`), its panel and one additive native field, in one area. Lenses: review-correctness, review-root-cause, review-tests, review-pgn-index, review-ipc-contract on the staged diff.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"1c96e10a611d73b60d9d3618a6ad7859915cfdaba55fb9708d988e3b940ffcea","header_sha256":"f077f6dde022acd4031db4910f773e78fb74912268d42cfd1fa1983ce8095598","header_status":"open","input_sha256":"7b39094eff861fefcc0ac6e4a108d0b0c436c6ac27275123c601049ade82d104","kind":"mutation-receipt","operation":"ecda5025095166e9ea97d981879d3df51ee2a115b1715fe04a98f7128902c330","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261230-67"],"target":"f-20261230-67","v":1} -->
 
 ### With a large text size the rating axis on the Accounts page loses its first digit, so 1500 reads 500, and small games charts count fractions of a game
 
