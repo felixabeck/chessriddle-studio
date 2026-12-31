@@ -44852,6 +44852,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
   * **Rejected:** Blurring the field for Save as well, because the cursor must stay.
 <!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"984597018f82fc23fabd09773f2d04c15842ddd7654960321504d5a9b56fca3a","header_sha256":"d29aeaf27bbdaa5836bdcddbd2fe156f368e30c3c3ec409abb8a7eb90a0f4b30","header_status":"handled","input_sha256":"1655456f0d67da5937481d4549a237883852c17b417c40e7aecd6e8ea7215afc","kind":"mutation-receipt","operation":"7fb6e34cbe8f0fb3006206f1256e055e3fad9587bf5a1e59f1e8eef1dd718650","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-72"],"target":"f-20261230-72","v":1} -->
 
+* **Correction:** 2026-12-31. The Entry ceiling is 692,000 B under d-20261231-10, which replaced d-20261231-09 after d-20261231-07 took the same 691,000 B for the Coach's jobs.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"4386ca3a066cbae6ae0cfe8dd7f0806f03159b806f2438c6360149cf27eb6b49","input_sha256":"67460d93c142fdd10035a0c74431d5e696aa89cae62c8bd812d9f2a27a88fcf4","kind":"mutation-receipt","operation":"6d6492a05d49dc587faaadabc00eed24454fffae595c088a2f7aeac40a96735e","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-72"],"target":"f-20261230-72","v":1} -->
+
 ### Recording a shortcut in Settings swallows typing on the whole page, and the recorded shortcut cannot be saved with the keyboard
 
 * **ID:** f-20261230-73 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
