@@ -2,12 +2,81 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.22.0
 
-### Databases
+### Coach
+
+- New: the Coach can work through a large task by itself, for example over many chapters of a repertoire or many games. It takes one chapter or game after the other, so you do not have to type "continue". A line in the Coach shows the progress, with pause, resume and stop. The job goes on after a restart, waits for games with unsaved changes and lists what it left out. Once it is paused or finished, "Undo all" takes back its changes, except where something was changed since.
+- The Coach now also answers questions about Studio itself: how something works and where a setting is, with links to the page. It replaces the Assistant. With an AI connection set up, Help → "Ask the Coach" opens it.
+- When Studio falls short, or when you ask for it, the Coach can prepare a message to Felix, who makes Studio. You can read it first, and it is sent only when you click "Send to Felix", or "Send" in the form that "Change" opens.
+- The Coach can ask your engine about any position in every chat, not only at an analysis board.
+- Moves, lines and links in an answer work while the answer is still being written.
+- The Coach can change more settings for you, among them the theme, the language, spell check, the colour of the last move and automatic review.
+- The Coach can edit the comment before a variation, and rename folders of PGN files.
+- When the Coach lists the moves of a repertoire check that lose a certain amount, it asks ChessDB again about moves at or near that limit whose answer is older than an hour. Each listed move shows when ChessDB answered.
+- Because the Coach sends new kinds of data, it shows its notice once more for each connection before your next question.
+- When the sign-in of your chosen AI connection has ended, Studio says so and offers to sign in again. It no longer sends your question to another connection.
+- "Notes from my annotated games…" leaves out games that were already read without a saved note, so they are not sent again. The checkbox "Include the games read before" adds them again.
+- "Notes from my tracking sheet…" now also finds older games, shows more details to tell similar games apart, and says why an entry has no game.
+- After you run a report on a game or change your repertoire, automatic review brings Insights up to date. New games are reviewed first.
+- Insights says how often you left your repertoire only when at least one game could be compared with it.
+- A review you asked the Coach for still runs when you edit the comments of that game in the meantime.
+- Proposed training tasks you unticked stay unticked.
+- In a narrow window, the Coach closes when a link in it opens a page, so you can see the page.
+- When the sound output goes away while an answer is read aloud, the reading ends and the next one works again.
+- When your microphone is disconnected during a dictation, what you said until then is written down. Large numbers, dates and times are read aloud correctly.
+- On Windows, all voices of the Coach load again. Before, only the Chinese one did.
+
+### Repertoires and training
+
+- New setting "Default Panel for Repertoires": choose the panel a repertoire opens on. This setting and "Default Panel" now also offer the Report and the Coach.
+- When the notation shows only part of a repertoire, the line above it names the position after which it starts. The arrow keys and "Go to end" stay on the lines you see.
+- Drawn arrows and marked squares stay when you play a move. A click on an empty square still clears them.
+- "Snap Arrows" and "Erase Drawables On Click" now also apply to the training boards and the position editor.
+- In mixed training, the answers to "What type of puzzle is this?" stand directly under the question.
+- A repertoire practice without a time limit that you continue on the next day counts for that day in the training log.
+
+### Tabs, shortcuts and windows
+
+- Open a game, a Library file or a link in a Coach answer in a background tab: click it with the mouse wheel, or hold Ctrl (Cmd on macOS) while clicking. In lists where Ctrl+click selects rows, use the mouse wheel.
+- Save, New tab, Open File, Close tab and other window shortcuts now also work on Linux and Windows while the cursor is in a comment or another text field.
+- Space presses the button you reached with the Tab key, also on an analysis board and in a practice session.
+- Settings no longer lets you assign keys that Studio itself uses, such as Ctrl+1 to Ctrl+9 or F11, and says what they do.
+- On macOS, shortcuts that the menu bar cannot handle, such as the + and − of the number pad, punctuation or Enter, now work for the menu's commands.
+- Menu entries stay in place while a submenu is open.
+- When one board tab crashes, the other tabs keep working. "Retry" loads only the broken tab again.
+- Escape closes an open list or calendar first, and only then the dialog around it.
+- Feedback, the custom pattern editor and the engine forms ask before they discard what you typed.
+
+### Library and import
+
+- Folders of PGN files can be renamed. The folder "Online games" keeps its name and is listed last.
+- A single pasted game opens as an unsaved tab instead of leaving a file in the Library. Text that cannot be read is explained in the dialog.
+- Your own games with Black open from Black's side when you open them by link, from the browser extension or from a scoresheet photo.
+- The browser extension, from version 1.0.1, also shows its button on Chess.com's short game addresses, and no longer on the analysis page of a running game.
+- A removed file you restore gets its type and tags back, and a repertoire also its practice progress.
+- Text you typed into the PGN field of the Info panel is kept when you switch to another panel or tab.
+- Changes the Coach makes to a PGN file show in the Library at once.
+
+### Databases and players
 
 - Add database → Web offers Ajedrez Data Correspondence as a cleaned file, without repeated games and without unusable ones, such as games without moves: 1,584,389 games instead of 1,660,476. An installed copy offers Update, which, after a confirmation, deletes it (including games you added to it) and installs the new file.
 - Importing a PGN file no longer leaves out standard games that WinBoard or XBoard tagged as variant "normal".
+- A player's Overview shows ratings separately for each website and time control, or for each kind of FIDE rating in a tournament database, instead of mixing them. For a player of a tournament database who has games over the board, it leaves out ratings from online games.
+- Your own Ratings open on the website and time control you play most.
+- The games chart counts games dated only by year, and the charts show long axis labels in full.
+- A database or puzzle set you deleted can be downloaded again right away.
+
+### Engines, updates and system
+
+- An update no longer restarts Studio by itself. A notice shows the download, and you choose "Restart now" when it suits you. This applies to updates after this one.
+- On Windows, engines find your endgame tablebases again when they could not read the folder's path.
+- Emptying the Time field of an engine limit no longer sets it to almost zero.
+- Spell Check now works on Linux when Studio finds a Hunspell dictionary for your languages. Settings says when it finds none.
+- The Linux AppImage contains the current version of its web engine, with two and a half years of fixes.
+- The language list shows every language under its own name, and more notices, such as the one for full storage, appear in your language.
+- "Clear saved data" says what it deletes and how many games have unsaved changes.
+- Screen readers announce errors in more dialogs and the number of settings a search found.
 
 ## 1.21.0
 
