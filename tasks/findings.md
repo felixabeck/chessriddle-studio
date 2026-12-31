@@ -45742,7 +45742,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A game deletion that fails is never reported once its tab was left
 
-* **ID:** f-20261231-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-11 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 0515c979-c9b5-4af1-916c-bef596bcd235
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-31, root-cause lens on the diff for f-20261230-88.
@@ -45752,6 +45752,11 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Always notify, and name the database or file in the title, because another one may be on screen by then. Keep the mounted check for the hook's own state (setDeleting, onRefreshed). Correct the comment.
 * **Proof:** A test that rejects the deletion after the hook's owner was unmounted: one message with the name; the same with the owner still there.
 * **Prior art:** f73533fe2 (2026-12-06) wrote the comment; no decision gives a reason for the silence. Related: f-20261230-88.
+* **Closed (2026-12-31):** 0f5e91d48. `useDeleteDatabaseGame` always reports a refused or failed delete and a failed reload after it, titled with the name of the database the delete was asked for; only its own state and `onRefreshed` still depend on the owner. The `shouldNotify` option of `refreshDatabaseGameQueriesOrNotify` had no other user and is gone. A delete that finds the database folder missing now uses the translated sentence.
+* **Same loss fixed beside it:** `EditGameDataModal.tsx` dropped every failed save once the dialog was gone. It now reports them under the database's name, with one new sentence in 20 languages for a game that was changed elsewhere (`Databases.Game.EditStaleNotSaved`). While the dialog is open it behaves as before, except that its notices name the database.
+* **Proof:** the new tests are red with the mounted guards back (2 in `GameCard.test.tsx`, 1 in `TournamentCard.test.tsx`) and with the closed-dialog guard removed (1 in `EditGameDataModal.test.tsx`); the related tests pass (17823). In Chromium, a delete that fails after going back to the Library shows one notice with the database's name at 1440 and 320 px. Lenses on agy: correctness, root-cause, tests, error-handling, minimalism, code-quality; no finding is left open after repairs.
+* **Not changed:** the saved board orientation in `FileCard.tsx` loses its failures the same way and stays with f-20261231-12.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"7c314f0cb8780026708912b153332c9c7d396fcc5f81e838697841f5f93fd13e","header_sha256":"fa4585fb24b962389aeef540d88e4aa4ea6d74acc2115d8cb1e7db1189d5177a","header_status":"handled","input_sha256":"a11fc88b3e44b1b2ddd63252e0b715b679013829c4b4a833b1b2a65936d46de8","kind":"mutation-receipt","operation":"d829b72814527d22402e3b8843d5cf427696c5fc7e49b24691d73a5c95908582","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-11"],"target":"f-20261231-11","v":1} -->
 
 ### A board turned in the Library's game preview is silently not saved when another file is selected at once
 
