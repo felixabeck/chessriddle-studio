@@ -44709,7 +44709,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The player Overview shows one Peak, one Latest, one average opponent and one performance across rating scales that cannot be compared
 
-* **ID:** f-20261230-67 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** felix-decision
+* **ID:** f-20261230-67 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/home/PersonalCardPanels/overviewStatistics.ts:245-284 (peak, latest) and :330-350 (average, performance); src/components/home/PersonalCardPanels/OverviewPanel.tsx:163-188.
@@ -44725,6 +44725,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
   * **Recommend:** Option 1. It is right for every player, and with one website and one time control it looks as it does today.
   * **Product impact:** Players with several websites or time controls see a few short lines in place of two mixed numbers.
   * **Session:** 86479d6f-3a83-4358-a28f-b9f061e44249
+* **Decision made:** Option 1: one short line per website and time control, each with its own peak and latest rating. Average opponent and performance appear only when the filters leave one scale. — Felix: Felix, 2026-12-31: "Record all the decisions as you recommend so that the drain can pick them up later."
 
 ### With a large text size the rating axis on the Accounts page loses its first digit, so 1500 reads 500, and small games charts count fractions of a game
 
@@ -44878,7 +44879,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A deleted repertoire restored from Settings has lost its practice progress, although Studio still stores it
 
-* **ID:** f-20261230-80 · **Status:** open · **Area:** native-fs · **Root:** removed-file-restore-is-a-bare-copy · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261230-80 · **Status:** open · **Area:** native-fs · **Root:** removed-file-restore-is-a-bare-copy · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src-tauri/src/version_history/commands.rs:305-352 (the copy leaves the practice progress out); src-tauri/src/pgn.rs:2624-2645 (each version saves the cards); src-tauri/src/practice.rs:453-459, :1336-1350 (practice files are bound to the file's key), :2353-2405, :2459-2500 (save and restore under the same key); src/components/settings/VersionHistorySetting.tsx:77-116, :186-205
@@ -44894,6 +44895,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
   * **Recommend:** A. The progress is left out of copies because the original keeps it, and here there is no original.
   * **Product impact:** With A the player goes on training where they stopped. With B every position starts as new, but the player knows it beforehand.
   * **Session:** 86479d6f-3a83-4358-a28f-b9f061e44249
+* **Decision made:** A: Yes. The restored repertoire has the newest practice progress Studio still stores. A copy of a file that still exists stays without progress. — Felix: Felix, 2026-12-31: "Record all the decisions as you recommend so that the drain can pick them up later."
 
 ### In the application menu the longest entry touches its shortcut, for example "Hide the headerctrl+shift+f"
 
@@ -45213,7 +45215,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### An accepted update shows no progress and then restarts Studio by itself, also in the middle of a game or a Coach import
 
-* **ID:** f-20261230-106 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261230-106 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/App.tsx:103-118` (`shouldDeferUpdateRestart`), `:136-191` (`installUpdate`: `update.download()` without a progress callback, then the restart), `:215-217` (a failed `relaunch()` is only logged); `src/state/quitGate.ts:134-206` (`scanBlockingTabs`); `src/utils/tabs.ts:147-150`; `src/state/atoms/game.ts:69,95-99`; `src/state/importDialogs.ts:3-12`; text `Updater.Available` in `src/translation/en-US.json:4880`
@@ -45228,6 +45230,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
   * **Recommend:** The Restart now button
   * **Product impact:** The player always decides when Studio closes, so nothing begun in the meantime is lost without their doing. The cost is one more click for each update.
   * **Session:** 86479d6f-3a83-4358-a28f-b9f061e44249
+* **Decision made:** Show that the update is ready, with a Restart now button, and never restart by itself. Without a click the new version is active after the next start (on Windows the update is offered again then). — Felix: Felix, 2026-12-31: "Record all the decisions as you recommend so that the drain can pick them up later."
 
 ### Save, Save a copy and Print in the menu do nothing on tabs without an analysis board
 
