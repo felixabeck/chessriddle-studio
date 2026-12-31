@@ -28,11 +28,7 @@ import { coachUsableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { keyMapAtom } from "@/state/keybinds";
 import { requiresChessRiddleConnection } from "@/platform/chessriddle";
-import {
-  explainedAnswer,
-  trainingEntranceSquares,
-  trainingNeedsConfirmation,
-} from "@/utils/chessRiddleTraining";
+import { explainedAnswer, trainingEntranceSquares } from "@/utils/chessRiddleTraining";
 import { numberedMove, visualizationType } from "@/utils/trainingVisualization";
 import { uciLineTree } from "@/utils/uciLine";
 import { createTab, runTabCreation } from "@/utils/tabs";
@@ -120,7 +116,6 @@ export default function ChessRiddleTraining({
         : difficultyLabel;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   // The attempt whose note Next asked for (`attemptKey`), so that no later attempt opens it.
   const [askedNote, setAskedNote] = useState<string | null>(null);
   const website = useWebsitePage();
@@ -203,11 +198,7 @@ export default function ChessRiddleTraining({
   const canPlay = ((solving && !isEvaluation) || phase === "verdict") && !atStart;
   // The hint belongs to the position it was asked for and is gone once the position changes.
   const hintHere = solving && !atStart && hint !== null && hint.fen === node?.fen ? hint : null;
-  const submit = () => {
-    if (!sessions.canSubmit(id) || !tree) return;
-    if (trainingNeedsConfirmation(tree.root)) setConfirmSubmitOpen(true);
-    else void sessions.submit(id);
-  };
+  const submit = () => void sessions.submit(id);
   const waiting = phase === "idle" || phase === "loading" || phase === "submitting";
   const actions = sessions.actions(id, state);
   // Only a training session has an exercise that can stay without a puzzle.
@@ -533,28 +524,6 @@ export default function ChessRiddleTraining({
           onGoOn={goOn}
         />
       )}
-      <AppModal
-        opened={confirmSubmitOpen}
-        onClose={() => setConfirmSubmitOpen(false)}
-        title={t("Training.IncompleteVariationTitle")}
-      >
-        <Stack>
-          <Text>{t("Training.IncompleteVariationMessage")}</Text>
-          <Group justify="flex-end">
-            <Button variant="default" onClick={() => setConfirmSubmitOpen(false)}>
-              {t("Common.Cancel")}
-            </Button>
-            <Button
-              onClick={() => {
-                setConfirmSubmitOpen(false);
-                void sessions.submit(id);
-              }}
-            >
-              {t("Training.Submit")}
-            </Button>
-          </Group>
-        </Stack>
-      </AppModal>
       <AppModal
         opened={state.replacement !== null}
         onClose={() => sessions.settleReplacement(id, false)}

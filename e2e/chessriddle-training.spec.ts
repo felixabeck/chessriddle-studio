@@ -66,6 +66,16 @@ const verdict: TrainingVerdict = {
     correctMove: null,
     incorrectMovePath: null,
 };
+// As in `src-tauri/src/chessriddle_training_samples/verdict_too_short.json`.
+const tooShortVerdict: TrainingVerdict = {
+    ...verdict,
+    isCorrect: false,
+    tooShort: true,
+    ratingChange: 0,
+    playerRating: null,
+    feedback: { code: "lineTooShort" },
+    correctVariation: [],
+};
 const settings: TrainingSettings = {
     difficulty: 0,
     motif: null,
@@ -1326,16 +1336,7 @@ test("solution length toggles preserve too-short recovery and require a changed 
                 })),
             },
             chessriddle_training_submit: {
-                outcomes: [
-                    {
-                        result: {
-                            ...verdict,
-                            tooShort: true,
-                            isCorrect: false,
-                            correctVariation: [],
-                        },
-                    },
-                ],
+                outcomes: [{ result: tooShortVerdict }],
                 result: verdict,
             },
         },
@@ -1418,45 +1419,48 @@ async function changeSolutionLength(page: Page, checked: boolean) {
     await expect(dialog).toHaveCount(0);
 }
 
-test("opponent-ending branches require confirmation and cancellation keeps the tree editable", async ({
+test("a line ending on an opponent move submits at once and stays open when it is too short", async ({
     page,
     mockScenario,
 }) => {
-    await mockScenario({ commands: connectedCommands });
+    await mockScenario({
+        commands: {
+            ...connectedCommands,
+            chessriddle_training_submit: {
+                outcomes: [{ result: tooShortVerdict }],
+                result: verdict,
+            },
+        },
+    });
     await page.goto("/");
     await page.getByRole("button", { name: "Puzzles", exact: true }).click();
     const panel = page.locator("[data-training-panel]");
     const board = page.locator("#left cg-board");
+    const submit = panel.getByRole("button", { name: "Submit solution", exact: true });
     await playOrientedBoardMove(page, board, "e7", "e5");
     await playOrientedBoardMove(page, board, "g1", "f3");
-    await panel.getByRole("button", { name: "Submit solution", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText(en.translation["Training.IncompleteVariationMessage"]);
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(dialog).toHaveCount(0);
-    expect(
-        await page.evaluate(() =>
-            window.__E2E_TAURI__
-                .invocations()
-                .filter((call) => call.command === "chessriddle_training_submit"),
-        ),
-    ).toHaveLength(0);
+    await submit.click();
     await expect(
-        page.locator(
-            '[data-training-tree] [data-notation-current="true"] button[aria-current="true"]',
-        ),
-    ).toHaveText(/[N♘]f3/);
-    await panel.getByRole("button", { name: "Submit solution", exact: true }).click();
-    await dialog.getByRole("button", { name: "Submit", exact: true }).click();
+        panel.getByText(en.translation["Training.TooShort"], { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await submittedRequests(page)).toMatchObject([
+        { request: { tree: { move: "e7e5", children: [{ move: "g1f3", children: [] }] } } },
+    ]);
+    // The line stays as entered: the solver adds the missing move and submits again.
+    await expect(submit).toBeDisabled();
+    await playOrientedBoardMove(page, board, "b8", "c6");
+    await submit.click();
     await expect(panel.getByText("Correct! Well analysed!", { exact: true })).toBeVisible();
-    const sent = await page.evaluate(() =>
-        window.__E2E_TAURI__
-            .invocations()
-            .filter((call) => call.command === "chessriddle_training_submit"),
-    );
-    expect(sent).toHaveLength(1);
-    expect(sent[0].args).toMatchObject({
-        request: { tree: { move: "e7e5", children: [{ move: "g1f3", children: [] }] } },
+    const sent = await submittedRequests(page);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({
+        request: {
+            tree: {
+                move: "e7e5",
+                children: [{ move: "g1f3", children: [{ move: "b8c6", children: [] }] }],
+            },
+        },
     });
 });
 
@@ -2467,13 +2471,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 chessriddle_training_submit: {
                     outcomes: [
                         {
-                            result: {
-                                ...verdict,
-                                tooShort: true,
-                                isCorrect: false,
-                                correctVariation: [],
-                                feedback: { code: "lineTooShort" },
-                            },
+                            result: tooShortVerdict,
                         },
                         {
                             result: {

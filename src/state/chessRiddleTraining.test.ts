@@ -383,6 +383,20 @@ test.each([false, true])(
     },
 );
 
+test("a too-short verdict drops the notice about the move limit it lifts", async () => {
+    const { sessions, settings, api } = fixture();
+    await settings.load();
+    settings.change({ showMoveCounter: true });
+    await settings.settled();
+    await sessions.next("tab");
+    fill(sessions);
+    sessions.append("tab", "f1c4");
+    expect(sessions.get("tab")?.inputNotice).toBe("inputLimit");
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({ ...verdict, tooShort: true });
+    await sessions.submit("tab");
+    expect(sessions.get("tab")).toMatchObject({ phase: "solving", inputNotice: null });
+});
+
 test.each(["e1g1", "e1h1"])(
     "castling entry %s stores and submits standard UCI and both gestures revisit its node",
     async (firstGesture) => {
@@ -765,7 +779,8 @@ test.each([false, true])(
             correctVariation: [],
         });
         await sessions.submit("tab");
-        expect(sessions.actions("tab")).toEqual(["continue"]);
+        expect(sessions.get("tab")?.phase).toBe("solving");
+        expect(sessions.actions("tab")).toEqual([]);
         expect(sessions.canSubmit("tab")).toBe(false);
         await sessions.submit("tab");
         expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(1);

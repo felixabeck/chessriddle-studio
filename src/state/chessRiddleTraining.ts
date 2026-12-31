@@ -984,6 +984,8 @@ export function createChessRiddleTrainingSessions(
             error: null,
             failedOperation: null,
             frozenSubmission: request,
+            // It spoke about a move before this answer, and a too-short line lifts the move limit.
+            inputNotice: null,
             ...LEFT_START,
             hint: null,
             hintPending: false,
@@ -1209,7 +1211,7 @@ export function createChessRiddleTrainingSessions(
             await send(tabId, entry, frozenSubmission);
         else await next(tabId);
     };
-    const actions = (tabId: string, snapshot = get(tabId)): ("retry" | "next" | "continue")[] => {
+    const actions = (tabId: string, snapshot = get(tabId)): ("retry" | "next")[] => {
         const state = snapshot;
         if (!state) return [];
         if (state.phase === "error") {
@@ -1219,8 +1221,7 @@ export function createChessRiddleTrainingSessions(
                 return ["next"];
             return state.error && retryable.has(state.error) ? ["retry"] : [];
         }
-        if (state.phase === "verdict" || state.phase === "empty") return ["next"];
-        return state.phase === "solving" && state.verdict?.tooShort ? ["continue"] : [];
+        return state.phase === "verdict" || state.phase === "empty" ? ["next"] : [];
     };
     return {
         get,

@@ -22,7 +22,6 @@ import {
     trainingSubmissionTree,
     trainingLine,
     trainingMoveNotice,
-    trainingNeedsConfirmation,
     trainingDepth,
     trainingVerdictTree,
 } from "./chessRiddleTraining";
@@ -98,12 +97,6 @@ test("tree input gate navigates existing moves and enforces solver, depth and ch
     expect(canSubmitTraining(tree, 3)).toBe(true);
     expect(canSubmitTraining(tree, 4)).toBe(false);
     expect(trainingDepth(tree.root)).toBe(3);
-    expect(trainingNeedsConfirmation(tree.root)).toBe(false);
-    tree.root.children[0].children.push(
-        trainingTree({ ...puzzle, decisionFen: tree.root.children[0].fen }, ["f1c4"]).root
-            .children[0],
-    );
-    expect(trainingNeedsConfirmation(tree.root)).toBe(true);
     tree.root.children[0].children = Array(10).fill(tree.root.children[0].children[0]);
     tree.position = [0];
     expect(trainingMoveNotice(tree, "d2d4", 7)).toEqual({ notice: "inputLimit" });

@@ -17,8 +17,6 @@ const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
 
 // Added since 44d7e34e0 by phases 1 and 2 of the training tree plan.
 const phaseKeys = [
-    "Training.IncompleteVariationMessage",
-    "Training.IncompleteVariationTitle",
     "Training.InputLimit",
     "Training.OnlyOneMoveAllowed",
     "Training.Settings.Categories.All",

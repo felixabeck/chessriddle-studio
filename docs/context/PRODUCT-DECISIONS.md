@@ -2541,3 +2541,11 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** One job at a time. The job runs while Studio is open. When the limit of the AI plan is reached, it pauses until the player resumes it. The Coach's notice asks every connection once more, because the engine's verdicts and a job's chapters are now named in it.
 - **Replaces:** the deferral of "long jobs" and of the engine without a board of 2026-12-12. Opponent preparation stays parked (2026-12-20).
 - **Date:** 2026-12-31.
+
+## 2026-12-31 — A puzzle line that ends with an opponent move submits without a question
+
+- **Question:** Studio asked "At least one variation ends with an opponent move. Submit anyway?" before it sent such a line. The website and the mobile app no longer ask. Should Studio stop asking too?
+- **Choice (Felix, 2026-12-31, accepting the recommendation):** Yes. Studio submits at once, as the website and the mobile app do. A correct line that is too short stays open: Studio says that the line is too short, and the player adds moves and submits again.
+- **Felix's words (verbatim, 2026-12-31):** "Do everything as you recommend."
+- **Precedent:** Felix's decision of 2026-11-11 for the website and the mobile app (ChessRiddle issue #332).
+- **Date:** 2026-12-31.

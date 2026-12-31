@@ -82,12 +82,6 @@ export function trainingLine(tree: Pick<TreeState, "root" | "position">): string
     return line;
 }
 
-export function trainingNeedsConfirmation(root: TreeNode, depth = 0): boolean {
-    return root.children.length
-        ? root.children.some((child) => trainingNeedsConfirmation(child, depth + 1))
-        : depth > 0 && depth % 2 === 0;
-}
-
 export function canSubmitTraining(
     tree: Pick<TreeState, "root" | "position">,
     threshold: number,

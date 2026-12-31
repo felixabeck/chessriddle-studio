@@ -4,6 +4,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Puzzles
+
+- A puzzle line that ends with an opponent move is submitted at once, without the "Incomplete variation" question. If a correct line is too short, the puzzle stays open and you add the missing moves.
+- After "Your line is too short", the message that the move limit has been reached no longer stays on screen.
+
 ### Databases
 
 - Add database → Web offers Ajedrez Data Correspondence as a cleaned file, without repeated games and without unusable ones, such as games without moves: 1,584,389 games instead of 1,660,476. An installed copy offers Update, which, after a confirmation, deletes it (including games you added to it) and installs the new file.
