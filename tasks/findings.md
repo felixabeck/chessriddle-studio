@@ -44915,7 +44915,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### On macOS, seven menu commands get no working key when a keypad, punctuation or umlaut key is recorded for them
 
-* **ID:** f-20261230-77 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-77 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/state/keybinds.ts:34-37 (nativeMenuAccelerator), :351-370 (firedByNativeMenu); src/routes/__root.tsx:124-131; callers of firedByNativeMenu in src/routes/__root.tsx:437-455, src/components/tabs/TabCommands.tsx:703-707 and src/components/boards/BoardAnalysis.tsx:423, :591
@@ -44924,6 +44924,10 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Let nativeMenuAccelerator give a key to the menu only if it is a Latin letter, a digit, F1 to F24 or one of the named keys the parser knows, together with modifiers, and nothing otherwise. Let firedByNativeMenu look at the binding as well as the action and be false in the other cases, so the page's handler takes it. Cmd+, for Settings is a fixed menu entry and must keep its accelerator, so apply the check to changeable bindings only.
 * **Proof:** src/state/keybinds.macos.test.tsx: for meta+add, meta+semicolon and a modifier alone the menu gets no accelerator and the page's handler runs once; meta+t and f5 stay with the menu and the page's handler is off; cmd+, still reaches the menu.
 * **Prior art:** No entry found for a key the menu cannot read.
+* **Resolution (2026-12-31):** `nativeMenuAccelerator` in `src/state/keybinds.ts` returns an accelerator only for a Latin letter, a digit, F1 to F24, the arrows, Home, End, Page Up, Page Down, Space, Escape, Backspace and Delete, each with modifiers, and `undefined` otherwise. `firedByNativeMenu` takes the binding too and is false when there is no accelerator, so the page's handler runs it. The fixed Settings entry keeps `cmd+comma`.
+* **Difference from the fix direction:** Enter and Tab also stay with the page. The menu's parser accepts them, but muda 0.17.1 (`platform_impl/macos/accelerator.rs`) turns Enter into the keypad Enter character and Tab into the symbol "⇥", which the Tab key does not send. Insert, which Mac keyboards do not have, stays with the page as well.
+* **Proof:** `src/state/keybinds.macos.test.tsx` records each press and checks that either the menu or the page has it, never both and never neither. With the old `keybinds.ts` 8 of its tests fail. Read from source and tested in jsdom, not tried on a Mac.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"f0933814039309fad9c562a85a4ef1df686911d1f869b5e85cee369d37d26dac","header_sha256":"343e732e2ff95931d972a511408c7bc3865f23f5734838fe7e73604fe0759247","header_status":"handled","input_sha256":"0cb97a49ea69d1d6ec9295d39ddaf45f62f2dff201f8a435756d76087a015b1e","kind":"mutation-receipt","operation":"715337a93488613364e99ea5df28bd736efb8b73d79f1881ea89dedddf621668","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-77"],"target":"f-20261230-77","v":1} -->
 
 ### One click on the Reset icon deletes all of a player's own shortcuts without asking
 
