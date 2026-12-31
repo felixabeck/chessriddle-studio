@@ -45065,7 +45065,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### Replace player name closes as if it had worked when no game has the typed name
 
-* **ID:** f-20261230-87 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-87 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/library/LinkedCollection.tsx:369-422 (free text, closes on success), :95-96 and :136; src-tauri/src/db/linked_collections/edits.rs:210-211 and :240-252 (exact comparison, no count)
@@ -45074,6 +45074,10 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Use PlayerSearchInput (isField, onNameChange) with the collection's index database for the existing name, as Merge players does, and enable Replace only while a found player is chosen. The index stores the name decoded in the same way as the rename compares it, and the edit is refused when the file has changed since, so a chosen name matches. Do not offer the entry with ID 0 ('Unknown'), which stands for a missing name and is not in the file. The new name stays free text. The native command and its other callers (cleanup, deleting games) stay as they are. Accepted limit: a player who occurs only in games the index leaves out cannot be chosen; the pane already shows how many those are.
 * **Proof:** Component test: a typed name that is no found player keeps Replace disabled; choosing 'Carlsen, Magnus' sends exactly that spelling; 'Unknown' is not offered; a refused replacement still keeps the dialog and both names.
 * **Prior art:** docs/context/PRODUCT-DECISIONS.md, 2026-12-19, moved the action into a dialog. Nothing on a name without a match.
+* **Handled 2026-12-31 (`fix(library): replace only a player the file has`):** The existing name is chosen with `PlayerSearchInput` from the collection's index and sent in the file's spelling; Replace is disabled without a chosen player. A choice is tied to database and generation: the 2 s file check can advance the generation behind the open dialog, so an old choice could otherwise be sent with the new generation and match nothing. The dialog state is dropped when the index goes away. `playerSource.search` asks for exact matches when its page of five is full and lacks the typed name, which also helps Merge players and the other player searches. `useDatabaseNameSearch` keys on the handle's identity, not the object.
+* **Not added:** a renderer filter for 'Unknown'. The native player query already leaves out the absent-name markers (`get_players_blocking`, test `player_and_event_lists_hide_legacy_absent_names_and_keep_nulls`).
+* **Closing proof:** component tests, red without the fix; database-files e2e 107 passed, no snapshot moved; the default `pnpm verify:app` replaced a name in the real window.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"dd31de37b601c0f127d2c8d7261541aab6b07b90a74b985900bedd1f145cc292","header_sha256":"8d81367e692e7c23ef0fde7fc966dcca7fc281157062e968f66c8edceea34ac5","header_status":"handled","input_sha256":"2bfa9011c6455f198ba187e7bb1e26695d46bc00b80d119d3244ebd77752f77c","kind":"mutation-receipt","operation":"910fe1190696c054cc62c54f0dc8b5219c9814a8cb7c23f02c1f99884a8cabf2","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-87"],"target":"f-20261230-87","v":1} -->
 
 ### A failed action on a games file is never reported once another file is selected
 
