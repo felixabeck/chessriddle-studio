@@ -3413,3 +3413,19 @@ export async function expectButtonUncut(
     }
     await container.evaluate((element) => element.style.removeProperty("width"));
 }
+
+/**
+ * Records what the open page copies, and returns a reader of the texts. The headless Chromium
+ * refuses every clipboard write. Call it after the page has loaded.
+ */
+export async function recordClipboardWrites(page: Page): Promise<() => Promise<string[]>> {
+    const copied = await page.evaluateHandle(() => {
+        const texts: string[] = [];
+        Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText: async (text: string) => void texts.push(text) },
+        });
+        return texts;
+    });
+    return () => copied.jsonValue();
+}

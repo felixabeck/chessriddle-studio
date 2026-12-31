@@ -12,6 +12,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - When chessriddle.com is still analyzing your line, Studio says so, keeps the line on the board and shows the result by itself as soon as it is there. You can go on at any time.
 - When a puzzle can't be checked reliably, Studio says that it has been removed and that your attempt doesn't count.
 
+### Board
+
+- Copying from the second window could fail on Windows: a PGN in Info, an engine line, and the game or a variation from the notation. This is fixed.
+
 ## 1.22.0
 
 ### Coach

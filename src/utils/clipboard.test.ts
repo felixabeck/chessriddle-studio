@@ -2,6 +2,7 @@ import { notifications } from "@mantine/notifications";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import i18n from "@/i18n";
 import { createTreeStore } from "@/state/store/tree";
+import { openSecondDocument } from "@/tests/secondDocument";
 import enUSCatalogue from "@/translation/en-US.json";
 import { getPGN } from "@/utils/chess";
 import { writeClipboardText } from "./clipboard";
@@ -118,4 +119,40 @@ test("clipboard helper rejects unavailable access with the recovery error", asyn
     await expect(writeClipboardText("saved bytes")).rejects.toThrow(
         "Clipboard access is unavailable.",
     );
+});
+
+test("a copy goes through the clipboard of the window that has the focus", async () => {
+    const second = openSecondDocument();
+    try {
+        const secondWriteText = vi
+            .fn<(text: string) => Promise<void>>()
+            .mockResolvedValue(undefined);
+        const clipboard = { writeText: secondWriteText };
+        let available = true;
+        Object.defineProperty(second.view.navigator, "clipboard", {
+            configurable: true,
+            get: () => (available ? clipboard : undefined),
+        });
+        const hasFocus = vi.spyOn(second.page, "hasFocus").mockReturnValue(true);
+        await writeClipboardText("from the second window");
+        expect(secondWriteText).toHaveBeenCalledExactlyOnceWith("from the second window");
+
+        // A failure there is reported and never sent to the main window's clipboard instead.
+        secondWriteText.mockRejectedValueOnce(new Error("denied"));
+        await expect(writeClipboardText("refused")).rejects.toThrow("denied");
+        available = false;
+        await expect(writeClipboardText("unavailable")).rejects.toThrow(
+            "Clipboard access is unavailable.",
+        );
+        expect(writeText).not.toHaveBeenCalled();
+
+        available = true;
+        secondWriteText.mockClear();
+        hasFocus.mockReturnValue(false);
+        await writeClipboardText("from the main window");
+        expect(writeText).toHaveBeenCalledExactlyOnceWith("from the main window");
+        expect(secondWriteText).not.toHaveBeenCalled();
+    } finally {
+        second.close();
+    }
 });

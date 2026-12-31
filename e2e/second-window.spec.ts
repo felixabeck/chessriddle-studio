@@ -5,6 +5,7 @@ import {
     expect,
     openApplicationSubmenu,
     preserveStorageForReload,
+    recordClipboardWrites,
     seedAnalysisEngines,
     test,
 } from "./fixtures";
@@ -326,4 +327,20 @@ test("second-window: an engine and the notation move there, and editing a positi
         .getByRole("button", { name: "Return to the main window" })
         .click();
     await expect(page.locator('[data-engine-card-id="two"]')).toBeVisible();
+});
+
+test("second-window: Copy there writes through that window's own clipboard", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: COMMANDS });
+    await openAnalysisBoard(page);
+    const second = await moveOut(page, "Info");
+    // Chromium refuses a write through the clipboard of a window the user did not click in.
+    const copiedHere = await recordClipboardWrites(page);
+    const copiedThere = await recordClipboardWrites(second);
+
+    await second.getByRole("button", { name: "Copy", exact: true }).click();
+    await expect.poll(copiedThere).toEqual([expect.stringContaining("[Event ")]);
+    expect(await copiedHere()).toEqual([]);
 });

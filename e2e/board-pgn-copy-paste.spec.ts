@@ -1,4 +1,10 @@
-import { chooseBoardMoreAction, expect, playBoardMove, test } from "./fixtures";
+import {
+    chooseBoardMoreAction,
+    expect,
+    playBoardMove,
+    recordClipboardWrites,
+    test,
+} from "./fixtures";
 
 const workspaceTabs = (page: import("@playwright/test").Page) =>
     page.locator("header [role='tablist'] [role='tab']");
@@ -21,20 +27,8 @@ test("board-pgn-copy-paste: the board's ⋯ menu copies the game and pastes a PG
     mockScenario,
 }, testInfo) => {
     await mockScenario({ commands: { read_clipboard_game: { result: PASTED_GAME } } });
-    // Chromium refuses clipboard writes without a grant; the copied text is what matters here.
-    await page.addInitScript(() => {
-        const copied: string[] = [];
-        Object.defineProperty(window, "__copiedTexts", { value: copied });
-        Object.defineProperty(navigator, "clipboard", {
-            configurable: true,
-            value: {
-                writeText: async (text: string) => {
-                    copied.push(text);
-                },
-            },
-        });
-    });
     await page.goto("/");
+    const copiedTexts = await recordClipboardWrites(page);
     await page.getByRole("button", { name: /^Analysis Board$/ }).click();
     const board = page.locator("cg-board");
     await playBoardMove(page, board, "e2", "e4");
@@ -52,11 +46,7 @@ test("board-pgn-copy-paste: the board's ⋯ menu copies the game and pastes a PG
 
     await copy.click();
     await expect(page.getByText("PGN copied", { exact: true })).toBeVisible();
-    await expect
-        .poll(() =>
-            page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts),
-        )
-        .toEqual([expect.stringMatching(/1\. e4\s+\*/)]);
+    await expect.poll(copiedTexts).toEqual([expect.stringMatching(/1\. e4\s+\*/)]);
 
     // The unsaved move asks first, in the wording of replacing the game.
     await chooseBoardMoreAction(page, /^Paste PGN or FEN/);

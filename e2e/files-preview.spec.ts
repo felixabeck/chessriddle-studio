@@ -8,6 +8,7 @@ import {
     filesWorkspaceFixture,
     paintedText,
     pgnFileCommands,
+    recordClipboardWrites,
     selectFilesTreeRow,
     test,
     gameOpeningCommands,
@@ -1167,14 +1168,8 @@ test("files-preview: a right click on the board offers flip, copy PGN and copy F
     capture,
 }) => {
     await mockScenario({ commands: filesWorkspaceCommands([[repertoireFile]], pgnFileCommands) });
-    await page.addInitScript(() => {
-        const copied: string[] = [];
-        Object.assign(window, { __copied: copied });
-        Object.defineProperty(navigator, "clipboard", {
-            value: { writeText: async (text: string) => void copied.push(text) },
-        });
-    });
     await page.goto("/library");
+    const copiedTexts = await recordClipboardWrites(page);
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
     const board = page.locator("cg-board");
@@ -1227,9 +1222,9 @@ test("files-preview: a right click on the board offers flip, copy PGN and copy F
     await board.click({ button: "right" });
     await copy.click();
     await expect(copy).toHaveCount(0);
-    expect(
-        await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied),
-    ).toEqual(["rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]);
+    expect(await copiedTexts()).toEqual([
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    ]);
     await expect(page.locator("svg.cg-shapes g[cgHash] rect.cg-square-mark")).toHaveCount(0);
 });
 
