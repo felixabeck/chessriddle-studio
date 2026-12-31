@@ -192,6 +192,51 @@ impl PathAuthority {
         Ok(acquired.path)
     }
 
+    /// The PGN entries stored for `path`. While nothing is there, each names a file that was
+    /// removed or renamed outside Studio.
+    pub(crate) fn pgn_entries_at(&self, path: &Path) -> BTreeSet<String> {
+        self.persistent
+            .iter()
+            .filter(|(_, entry)| {
+                entry.stored.purpose == Some(EntryPurpose::PgnFile)
+                    && entry
+                        .stored
+                        .path
+                        .to_path()
+                        .is_ok_and(|stored| stored == path)
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Drops those of `stale` (the entries at a path before Studio created a file there) whose
+    /// identity the file system gave to the created file. Their own file is gone for good, and the
+    /// new file must not take over its handle and storage key. An entry with another identity
+    /// stays: its file may live on under a new name, which a listing resolves.
+    pub(crate) fn drop_entries_replaced_by_created_file(
+        &mut self,
+        stale: &BTreeSet<String>,
+        (a, b): (u64, u64),
+    ) -> Result<(), Error> {
+        let created = Identity { a, b };
+        let mut candidate = self.persistent.clone();
+        candidate.retain(|id, entry| !(stale.contains(id) && entry.stored.identity == created));
+        if candidate.len() < self.persistent.len() {
+            // Registering the created file saves the registry again and answers for its durability.
+            let _ = self.commit_candidate(candidate, None)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_identity_for_test(&mut self, id: &str, (a, b): (u64, u64)) {
+        self.persistent
+            .get_mut(id)
+            .expect("test registry entry")
+            .stored
+            .identity = Identity { a, b };
+    }
+
     /// Persists an opaque child handle for an entry observed through a retained directory
     /// descriptor. The supplied identity is the one captured during enumeration.
     pub(crate) fn register_workspace_child_observed_with_parent(

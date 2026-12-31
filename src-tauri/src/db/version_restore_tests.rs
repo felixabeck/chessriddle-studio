@@ -1148,6 +1148,62 @@ fn restore_repertoire(
     (practice_missing, copy_key)
 }
 
+/// ext4 often gives a new file the inode of the one deleted just before it. With another inode
+/// the old entry stays, since the old file may live on under a new name.
+#[tokio::test]
+async fn a_restored_file_with_the_inode_of_the_removed_one_is_still_a_new_file() {
+    for same_inode in [true, false] {
+        let (dir, app, _handle, _database) = blocking_database_case();
+        let state = app.state::<AppState>();
+        let practice = || {
+            ensure_app_owned_default_dir(
+                &AppDataDir::for_test(dir.path()),
+                AppOwnedDefaultRoot::Practice,
+            )
+            .unwrap()
+        };
+        state
+            .pgn_repository
+            .initialize_practice(practice())
+            .unwrap();
+        let (workspace, file, root, key) = library_repertoire(&state, dir.path());
+        let store = state.pgn_repository.open_test_version_history(dir.path());
+        let deck = r#"{"positions":[{"due":"2027-01-05","fen":"trained"}]}"#;
+        crate::practice::create_practice_file_deck_in(&practice(), &key, None, &[], deck).unwrap();
+        append_game(&state, &file).await;
+        let version = store.list(&key).unwrap().remove(0);
+        remove_file_and_metadata(&root, "Najdorf");
+
+        let authority = state.pgn_path_authority.clone();
+        let old_entry = file.path_ref().id.clone();
+        crate::file_workspace::on_next_created_file(move |(volume, inode)| {
+            let old = (volume, if same_inode { inode } else { !inode });
+            authority
+                .with_mut(|authority| authority.set_identity_for_test(&old_entry, old))
+                .unwrap();
+        });
+        let removed = crate::version_history::commands::VersionSource::Removed {
+            bucket: crate::version_history::store::bucket_leaf(&key),
+        };
+        let (missing, restored) =
+            restore_repertoire(&state, &store, &workspace, &removed, &version.id, "Najdorf");
+
+        assert!(!missing);
+        assert_ne!(restored, key);
+        let cards = crate::practice::load_file_deck_in(&practice(), &restored)
+            .unwrap()
+            .deck
+            .map(|deck| deck.positions_document);
+        assert_eq!(cards.as_deref(), Some(deck));
+        let old_paths = state
+            .pgn_path_authority
+            .with_mut(|authority| authority.storage_key_paths(&key))
+            .unwrap()
+            .unwrap();
+        assert_eq!(old_paths.len(), usize::from(!same_inode));
+    }
+}
+
 #[tokio::test]
 async fn a_removed_repertoire_is_copied_back_with_its_practice_progress() {
     let (dir, app, _handle, _database) = blocking_database_case();

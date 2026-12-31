@@ -864,6 +864,18 @@ std::thread_local! {
 type WorkspaceFileWriteHook =
     Box<dyn FnOnce(&crate::infra::inode_ownership::OwnedFile) -> Result<(), Error>>;
 
+/// Runs `hook` with the identity of the next file this thread creates in a workspace, once its
+/// bytes are written and before it has its name and its registry entry.
+#[cfg(test)]
+pub(crate) fn on_next_created_file(hook: impl FnOnce((u64, u64)) + 'static) {
+    WORKSPACE_CREATED_FILE_POST_WRITE_HOOK.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(move |file| {
+            hook(crate::infra::path_authority::opened_file_identity(file)?);
+            Ok(())
+        }));
+    });
+}
+
 #[cfg(test)]
 type WorkspaceRebindHook = Box<dyn FnOnce() -> Result<(), Error>>;
 
@@ -1653,6 +1665,8 @@ pub fn create_owned_workspace_file_blocking(
             crate::error::WORKSPACE_FILE_NAME_TAKEN.into(),
         ));
     }
+    let stale_entries =
+        pgn_path_authority.with_mut(|authority| authority.pgn_entries_at(&target))?;
     let source_snapshot = match &content {
         None
         | Some(WorkspaceFileContent::Text { .. })
@@ -1818,15 +1832,24 @@ pub fn create_owned_workspace_file_blocking(
             return Err(Error::with_cleanup(error, cleanup));
         }
     };
-    let handle = match register_created_entry(
-        pgn_path_authority,
-        &workspace,
-        &target,
-        name.clone(),
-        installed.identity,
-        parent_target.identity,
-        false,
-    ) {
+    let registered = pgn_path_authority
+        .with_mut(|authority| {
+            authority.drop_entries_replaced_by_created_file(&stale_entries, installed.identity)
+        })
+        .map_err(Error::from)
+        .and_then(|dropped| dropped)
+        .and_then(|()| {
+            register_created_entry(
+                pgn_path_authority,
+                &workspace,
+                &target,
+                name.clone(),
+                installed.identity,
+                parent_target.identity,
+                false,
+            )
+        });
+    let handle = match registered {
         Ok(handle) => handle,
         Err(Error::CommittedDurabilityUncertain(stage)) => {
             return Err(Error::CommittedDurabilityUncertain(
