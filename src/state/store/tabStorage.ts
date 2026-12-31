@@ -1533,10 +1533,7 @@ export class TabStorageRepository {
      * flush on `beforeunload` would write those trees back into the empty storage.
      */
     discardPending() {
-        if (this.flushTimeout) {
-            clearTimeout(this.flushTimeout);
-            this.flushTimeout = null;
-        }
+        // A flush that is still scheduled then finds nothing to write.
         this.pending.clear();
     }
 
