@@ -45693,7 +45693,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A feedback screenshot can come out empty in WebKit, the engine Studio runs in, and the test that sees it turns master red
 
-* **ID:** f-20261231-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-09 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** ae81ba2a-ada8-49b8-9647-8dd0078edfbe
 * **Impact class:** behaviour
 * **CI run:** 52974067415
@@ -45705,3 +45705,6 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Find out by repeated runs why the picture is empty, and take it again until the page is drawn, with a limit and the existing message when it stays empty.
 * **Proof:** The WebKit project passes in repeated runs in the e2e container; a unit test with an empty first picture shows that a second one is taken.
 * **Prior art:** f-20261230-103 (handled) made the picture bright and complete; f-20261231-01 is about another step of the same test.
+* **Handled 2026-12-31. The title and the defect above are wrong:** the feedback picture was not empty. The page screenshot of the failed CI run shows it complete and bright in the dialog; only the test read an empty canvas, because WebKit can draw nothing for the image on the page right after its `decode()`. Players were not affected and `FeedbackModal.tsx` is unchanged. The test now decodes the picture's own bytes with `createImageBitmap`.
+* **Proof:** 24 of 24 repeated runs in the e2e container pass. The old test also passed 24 of 24 there, so the failure itself was not reproduced; the CI screenshot is the evidence. Commit "test(feedback): read the screenshot's own bytes, not the page's image".
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"12e71e08784aaf561e48841d43c0b66dae4912d015e6ac4e981b009d73ded2eb","header_sha256":"d14daa899ebccfed0e468b01ec5c4f7ce5956c478c9429d17f429ee2e23804ce","header_status":"handled","input_sha256":"696942c495b5cf9a4ff755a56f357cb2386f37e2366069fe36a412ff41098040","kind":"mutation-receipt","operation":"be2750828564695cc6708ba39740e86a482390ab875f9e03c190fc0744c02091","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-09"],"target":"f-20261231-09","v":1} -->
