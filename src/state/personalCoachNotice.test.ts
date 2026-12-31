@@ -1,6 +1,6 @@
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { StudioSettingKey } from "@/bindings/generated";
+import type { StudioSettingKey } from "@/bindings";
 import { supportedLocales } from "@/i18n";
 import { shippedCatalogues } from "@/tests/catalogues";
 import enGB from "@/translation/en-GB.json";
