@@ -45854,7 +45854,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### CI job rust-windows-test red: a Library sync test deletes a file while the worker still reads it
 
-* **ID:** f-20261231-16 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261231-16 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** fa3418b5-d59d-47a0-abb8-ab00c49b92c8
 * **Impact class:** tooling
 * **CI run:** 53037395820
@@ -45866,3 +45866,6 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Use `change_while_syncing`, which retries within the hang guard, at every such call of the module, not only at the one that failed.
 * **Proof:** The module's tests pass on Linux and the Windows type check passes; `rust-windows-test` is green on the pushed commit.
 * **Prior art:** f-20261208-03 and f-20261209-02 (handled) repaired reads and edits of the same kind and left the plain deletions.
+* **Handled (2026-12-31, drain, Claude Code Opus 5.6, agy lenses):** 75747cf50. Every deletion, rename and overwrite of a synced file under a running worker retries within the hang guard. Proven here by 131 module tests on Linux and the Windows lint; the Windows run itself is only proven by `rust-windows-test` on the pushed commit, and one green run cannot rule out a race.
+* **Probable holder, not proven:** the scan's `auth.resolve(ReadPgn)` reads the path's identity through `windows_identity` (`src-tauri/src/infra/path_authority/mod.rs`), whose `open_windows_nofollow` does not share deletion for that instant. A virus scanner on the runner would look the same. Left unchanged: nobody has reported a refused deletion in the app, and the open is on a security path. If one is reported, sharing deletion in `windows_identity` is the place to start.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"bb46568ceb8c5e5d572cfc3f846592edf9df52ea96f70700a3438dd60452b54f","header_sha256":"4a8f077bf5518792e057b8c04a0ba1f5c49ef55c1380e856cff58f19f38697f0","header_status":"handled","input_sha256":"74e581f682b51ec6e640b7da9b121f2f4c828c686e6cde7f7c72dd291ab4ce94","kind":"mutation-receipt","operation":"2a138ff92e63d4121332d3249a1b698b4cd493094accd057f9635f1e09d0b8b2","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-16"],"target":"f-20261231-16","v":1} -->
