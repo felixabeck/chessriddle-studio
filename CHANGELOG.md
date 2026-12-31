@@ -83,6 +83,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Linux AppImage contains the current version of its web engine, with two and a half years of fixes.
 - The language list shows every language under its own name, and more notices, such as the one for full storage, appear in your language.
 - "Clear saved data" says what it deletes and how many games have unsaved changes.
+- The installers now include the licence notice of the library that reads ChessBase files, cbvault.
 - Screen readers announce errors in more dialogs and the number of settings a search found.
 
 ## 1.21.0
