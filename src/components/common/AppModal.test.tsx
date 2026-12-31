@@ -1,7 +1,7 @@
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, onTestFinished, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { dispatchEscape } from "@/tests/keyboard";
@@ -138,6 +138,86 @@ test("plain Escape closes while defaultPrevented, stopped, composing, and marked
 
   dispatchEscape(plainBtn);
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+type ListState = "shown" | "hidden" | "missing";
+
+/** A field with an open list; as after a real key press, the marker is gone before the bubble phase. */
+function FieldWithList({ list }: { list: ListState }) {
+  return (
+    <>
+      <input
+        aria-controls="list"
+        data-mantine-stop-propagation="true"
+        onKeyDown={(event) => event.currentTarget.removeAttribute("data-mantine-stop-propagation")}
+      />
+      {list !== "missing" && (
+        <div
+          id="list"
+          ref={(element) => {
+            if (element) {
+              const rects = list === "shown" ? [new DOMRect(0, 0, 100, 20)] : [];
+              element.getClientRects = () => rects as unknown as DOMRectList;
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+test.each<{ list: ListState; closedAfter: number[] }>([
+  { list: "shown", closedAfter: [0, 1] },
+  { list: "hidden", closedAfter: [1, 2] },
+  { list: "missing", closedAfter: [1, 2] },
+])(
+  "only a list on screen keeps the Escape from the dialog: $list",
+  async ({ list, closedAfter }) => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <AppModal opened onClose={onClose} title="Dialog">
+            <FieldWithList list={list} />
+          </AppModal>
+        </MantineProvider>,
+      );
+    });
+
+    const field = host.querySelector("input")!;
+    for (const calls of closedAfter) {
+      dispatchEscape(field);
+      expect(onClose).toHaveBeenCalledTimes(calls);
+    }
+  },
+);
+
+test("a closed dialog leaves no keydown listener on the window", async () => {
+  const add = vi.spyOn(window, "addEventListener");
+  const remove = vi.spyOn(window, "removeEventListener");
+  onTestFinished(() => {
+    add.mockRestore();
+    remove.mockRestore();
+  });
+  const keydownCalls = (calls: typeof add.mock.calls) =>
+    calls.filter(([type]) => type === "keydown");
+  const render = (opened: boolean) =>
+    act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <AppModal opened={opened} onClose={vi.fn()} title="Dialog" />
+        </MantineProvider>,
+      );
+    });
+
+  await render(false);
+  add.mockClear();
+  remove.mockClear();
+  await render(true);
+  const added = keydownCalls(add.mock.calls);
+  expect(added.length).toBeGreaterThanOrEqual(2);
+  await render(false);
+  expect(keydownCalls(remove.mock.calls)).toEqual(expect.arrayContaining(added));
 });
 
 test("non-Escape keydown on window or body does not call onClose", async () => {

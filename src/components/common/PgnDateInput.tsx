@@ -41,7 +41,6 @@ export function PgnDateInput({
   documentId,
   onChange,
   readOnly,
-  onOpenChange,
   inputClassName,
   "aria-label": ariaLabel,
 }: {
@@ -49,7 +48,6 @@ export function PgnDateInput({
   documentId: number | string;
   onChange: (date: string | undefined) => void;
   readOnly: boolean;
-  onOpenChange?: (open: boolean) => void;
   inputClassName?: string;
   "aria-label": string;
 }) {
@@ -60,7 +58,6 @@ export function PgnDateInput({
   const changeOpened = (next: boolean) => {
     if (next === opened || (next && readOnly)) return;
     setOpened(next);
-    onOpenChange?.(next);
   };
   const combobox = useCombobox({ opened, onOpenedChange: changeOpened });
   const store = (date: string) => {
@@ -130,6 +127,8 @@ export function PgnDateInput({
             field.end();
           }}
           onKeyDown={handleKeyDown}
+          // The Escape that closes the calendar must not also close a dialog around it (AppModal).
+          data-mantine-stop-propagation={opened || undefined}
         />
       </Combobox.DropdownTarget>
       {/* A press in the calendar keeps the focus in the field, so it is no blur. The padding is a

@@ -35,6 +35,27 @@ function isTopmostEscapeModal(token: symbol): boolean {
 }
 
 /**
+ * True when the key press belongs to an open list, calendar or menu: the element it is aimed at
+ * carries Mantine's marker. A list without entries counts as open for Mantine although
+ * nothing is on screen, so a list named by `aria-controls` must also be shown.
+ */
+function isOwnedByInnerLayer(event: KeyboardEvent): boolean {
+  const { target } = event;
+  if (
+    !(target instanceof Element) ||
+    target.getAttribute("data-mantine-stop-propagation") !== "true"
+  ) {
+    return false;
+  }
+  const listId = target.getAttribute("aria-controls");
+  if (listId === null) {
+    return true;
+  }
+  const list = target.ownerDocument.getElementById(listId);
+  return list !== null && list.getClientRects().length > 0;
+}
+
+/**
  * Shared dialog contract: every close button is named, pending work cannot be dismissed, and
  * Escape acts only on the topmost open modal in the window bubble phase (doing nothing if the
  * topmost modal is pending so modals beneath are never dismissed).
@@ -63,6 +84,12 @@ export function AppModal({ pending = false, ...props }: AppModalProps) {
     const token = Symbol("AppModal");
     const openSeq = openSeqRef.current ?? nextOpenSeq++;
     openEscapeStack.push({ token, openSeq });
+    // Asked in the capture phase: by the bubble phase React has closed the list and removed its
+    // marker. Remembering the event itself leaves nothing stale for the next key press.
+    let innerLayerEvent: KeyboardEvent | null = null;
+    const handleKeyDownCapture = (event: KeyboardEvent) => {
+      innerLayerEvent = isPlainEscape(event) && isOwnedByInnerLayer(event) ? event : null;
+    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isTopmostEscapeModal(token)) {
         return;
@@ -70,10 +97,7 @@ export function AppModal({ pending = false, ...props }: AppModalProps) {
       if (!isPlainEscape(event) || event.defaultPrevented) {
         return;
       }
-      if (
-        event.target instanceof Element &&
-        event.target.getAttribute("data-mantine-stop-propagation") === "true"
-      ) {
+      if (event === innerLayerEvent) {
         return;
       }
       event.preventDefault();
@@ -82,8 +106,10 @@ export function AppModal({ pending = false, ...props }: AppModalProps) {
       }
       onCloseRef.current();
     };
+    window.addEventListener("keydown", handleKeyDownCapture, true);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
+      window.removeEventListener("keydown", handleKeyDownCapture, true);
       window.removeEventListener("keydown", handleKeyDown);
       const index = openEscapeStack.findIndex((entry) => entry.token === token);
       if (index >= 0) {

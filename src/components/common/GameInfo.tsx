@@ -15,13 +15,12 @@ import {
 } from "@mantine/core";
 import cx from "clsx";
 import type { TFunction } from "i18next";
-import { memo, useContext, useEffect, useId, useRef, useState } from "react";
+import { memo, useContext, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createStore, useStore } from "zustand";
 import type { Outcome } from "@/bindings";
 import type { Color } from "chessops";
 import { resolveTimeControl, resolveTimeControlTag } from "@/utils/clock";
-import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { lineTitleOf, titleValue } from "@/utils/lineTitle";
 import {
   eventNameClasses,
@@ -101,25 +100,6 @@ function GameInfo({
   const disabled = !isDraft && store === EMPTY_STORE;
   const resultId = useId();
   const draftTextAttr = isDraft ? { "data-draft-text-input": "true" } : undefined;
-  const [dateOpen, setDateOpen] = useState(false);
-  const [resultOpen, setResultOpen] = useState(false);
-  const [timeControlOpen, setTimeControlOpen] = useState(false);
-
-  // In draft mode (inside a modal), an open Date calendar, Result list, or Time control list owns
-  // Escape: preventDefault in the capture phase so AppModal's bubble listener does not dismiss the
-  // dialog while the control closes its own popup.
-  const hasOpenDraftPopup = isDraft && (dateOpen || resultOpen || timeControlOpen);
-  useEffect(() => {
-    if (!hasOpenDraftPopup) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isPlainEscape(event)) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [hasOpenDraftPopup]);
-
   const [fideColor, setFideColor] = useState<Color | null>(null);
   const eloInputValue = (elo: number | null | undefined) =>
     elo === 0 ? t("GameInfo.Unrated") : String(elo || "");
@@ -339,7 +319,6 @@ function GameInfo({
               documentId={documentId}
               onChange={(date) => setHeaders({ ...headers, date })}
               readOnly={disabled}
-              onOpenChange={isDraft ? setDateOpen : undefined}
               inputClassName={classes.dateInput}
             />
           </Group>
@@ -388,7 +367,6 @@ function GameInfo({
               id={resultId}
               value={headers.result}
               locked={disabled}
-              onDropdownOpenChange={isDraft ? setResultOpen : undefined}
               onChange={(result) =>
                 setHeaders({
                   ...headers,
@@ -428,7 +406,6 @@ function GameInfo({
             setHeaders={setHeaders}
             headers={headers}
             readOnly={disabled || timeControlReadOnly}
-            onDropdownOpenChange={isDraft ? setTimeControlOpen : undefined}
           />
         </div>
       )}
@@ -450,14 +427,12 @@ function ResultField({
   id,
   value,
   locked,
-  onDropdownOpenChange,
   onChange,
 }: {
   id: string;
   value: Outcome;
   /** Read-only game info: the result shows but never opens. */
   locked: boolean;
-  onDropdownOpenChange?: (open: boolean) => void;
   onChange: (result: Outcome) => void;
 }) {
   /** Set by pointerdown, read and cleared by the focus that pointerdown causes. */
@@ -465,11 +440,9 @@ function ResultField({
   const combobox = useCombobox({
     onDropdownOpen: () => {
       combobox.updateSelectedOptionIndex("active");
-      onDropdownOpenChange?.(true);
     },
     onDropdownClose: () => {
       combobox.resetSelectedOption();
-      onDropdownOpenChange?.(false);
     },
   });
 
@@ -895,13 +868,11 @@ export function TimeControlField({
   setHeaders,
   headers,
   readOnly,
-  onDropdownOpenChange,
 }: {
   documentId: number | string;
   setHeaders: (headers: GameHeaders) => void;
   headers: GameHeaders;
   readOnly: boolean;
-  onDropdownOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext);
@@ -1026,8 +997,6 @@ export function TimeControlField({
         placeholder={placeholder}
         data={selectData}
         onChange={handleSelectChange}
-        onDropdownOpen={onDropdownOpenChange ? () => onDropdownOpenChange(true) : undefined}
-        onDropdownClose={onDropdownOpenChange ? () => onDropdownOpenChange(false) : undefined}
       />
       {summary && (customOpen || !hasSharedPreset) && (
         <Text size="xs" c="dimmed" className={classes.timeControlSummary}>

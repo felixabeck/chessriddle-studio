@@ -4,7 +4,7 @@ import customParseFormat from "dayjs/plugin/customParseFormat";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import useSWR, { SWRConfig, type State } from "swr";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, onTestFinished, vi } from "vitest";
 import type { DatabaseHandle, NormalizedGame } from "@/bindings";
 import { cancellationError, TauriCommandError } from "@/platform/tauri";
 import english from "@/translation/en-US.json";
@@ -472,6 +472,11 @@ describe("EditGameDataModal", () => {
   });
 
   test("Escape in open Date calendar, Result dropdown, and Time control dropdown leaves the dialog open without discard prompt", async () => {
+    // jsdom lays nothing out, and AppModal asks whether an open list is shown.
+    const rects = vi
+      .spyOn(Element.prototype, "getClientRects")
+      .mockReturnValue([new DOMRect(0, 0, 100, 20)] as unknown as DOMRectList);
+    onTestFinished(() => rects.mockRestore());
     await render();
     await act(async () => setNativeInputValue(eventInput(), "Dirty"));
 
@@ -489,7 +494,6 @@ describe("EditGameDataModal", () => {
     await act(async () => {
       date.dispatchEvent(dateEsc);
     });
-    expect(dateEsc.defaultPrevented).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     expect(dialogs()).toHaveLength(1);
 
@@ -505,7 +509,6 @@ describe("EditGameDataModal", () => {
     await act(async () => {
       result.dispatchEvent(resultEsc);
     });
-    expect(resultEsc.defaultPrevented).toBe(true);
     expect(result.getAttribute("aria-expanded")).toBe("false");
     expect(onClose).not.toHaveBeenCalled();
     expect(dialogs()).toHaveLength(1);
@@ -522,7 +525,6 @@ describe("EditGameDataModal", () => {
     await act(async () => {
       tc.dispatchEvent(tcEsc);
     });
-    expect(tcEsc.defaultPrevented).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     expect(dialogs()).toHaveLength(1);
 

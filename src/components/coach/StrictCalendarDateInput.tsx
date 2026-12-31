@@ -1,4 +1,5 @@
 import { DateInput } from "@mantine/dates";
+import { useState } from "react";
 import { isValidCalendarDate } from "@/utils/coach/week";
 
 function strictCalendarDateParser(input: string): string | null {
@@ -29,6 +30,7 @@ export function StrictCalendarDateInput({
   disabled?: boolean;
   testId: string;
 }) {
+  const [calendarOpen, setCalendarOpen] = useState(false);
   return (
     <DateInput
       label={label}
@@ -42,6 +44,13 @@ export function StrictCalendarDateInput({
       required={required}
       clearable={clearable}
       disabled={disabled}
+      popoverProps={{
+        onOpen: () => setCalendarOpen(true),
+        onClose: () => setCalendarOpen(false),
+      }}
+      // Mantine marks the field of an open list, but not that of an open calendar; AppModal leaves
+      // the Escape of a marked field to it.
+      data-mantine-stop-propagation={calendarOpen || undefined}
       data-testid={testId}
     />
   );
