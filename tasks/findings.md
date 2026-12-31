@@ -43817,7 +43817,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The hosted Ajedrez Data Correspondence database still has about 48,000 empty or repeated games, although the docs say every file ships cleaned
 
-* **ID:** f-20261230-09 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-09 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `src/catalogs/databases.json`, entry "Ajedrez Data Correspondence"; `docs/catalog-databases.md:15-31` ("Every file ships cleaned")
@@ -43833,6 +43833,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Product impact:** everyone who installs this database sees shorter lists without repeated and empty games, and statistics that no longer count copies.
   * **Session:** 4efc129b-765b-4a3d-acb5-11ee125548ce
 * **Decision made:** (a) Publish the cleaned Ajedrez Data Correspondence file as data release 2024-08.2. — Felix: Felix, 2026-12-31, on the recommendation to publish the cleaned file as release 2024-08.2: "Do everything as you recommend."
+* **Done:** 2026-12-31, dc5135939. Published data release `data-ajcorr-2024-08.2` (1,660,476 games in, 1,584,389 kept; 22,745 without moves dropped, 53,263 copies merged), catalog entry with edition 2 and `cleaned`, catalog signed. Proof: hosted sha256 equals the catalog; the release app offered the update to an installed 2024-08 copy and installed the new file, and Remove Duplicates then removed 0 games. TCEC 2026-06 stays: the same rule removes 0 of its 6,681 games, and the docs name it as the exception. Ajedrez Data offers no newer correspondence file than AJ-CORR-001 (August 2024).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3cf65dc4912e409c61f7a18e34ae474a76eb70de96fb8e5a33da1f024968a521","header_sha256":"dec66ef845b40b37077bfae86794b37baadd5f017bb937c65f101cf86d41f9bd","header_status":"handled","input_sha256":"caf7c03ab4d90d77319388ccd1cd5e86d1e7b43278e73a8c30bc9ea4f05a3355","kind":"mutation-receipt","operation":"d8532d6baf33f6d45b9e6fa001fba43a1c73e1dfb1a19b86fc540fdd1a2f0934","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-09"],"target":"f-20261230-09","v":1} -->
 
 ### Four build commands in file headers run no test since the crate split, and the manifest document describes the database credit wrongly
 
