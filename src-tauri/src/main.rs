@@ -4161,13 +4161,18 @@ mod blocking_offload_scans {
     fn s7_analyze_game_kills_the_engine_before_the_novelty_lookup() {
         let chess = include_str!("chess.rs");
         let command = body_at_indent(chess, "pub async fn analyze_game(");
-        assert_eq!(
-            command.matches("analyze_game_core(").count(),
-            1,
-            "{command}"
-        );
+        assert_eq!(command.matches("analyze_game_for(").count(), 1, "{command}");
+        assert!(!command.contains("analyze_game_core("), "{command}");
         assert!(command.contains("run_native_operation("), "{command}");
         assert!(!command.contains("novelty_lookup_blocking("), "{command}");
+        // Between the command and the analysis stands only the count of the player's searches.
+        let counted = body_at_indent(chess, "async fn analyze_game_for<");
+        assert_eq!(
+            counted.matches("analyze_game_core(").count(),
+            1,
+            "{counted}"
+        );
+        assert!(!counted.contains("novelty_lookup_blocking("), "{counted}");
         let body = body_at_indent(chess, "async fn analyze_game_core<");
         assert_offloads(
             chess,
