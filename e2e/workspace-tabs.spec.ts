@@ -2303,6 +2303,71 @@ test("application menu: one line per entry, View and Help open beside it", async
     await assertNoHorizontalOverflow();
 });
 
+for (const width of [1280, 320]) {
+    test(`application menu: opening View or Help moves no entry at ${width}px`, async ({
+        page,
+        mockScenario,
+    }) => {
+        await mockScenario({});
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto("/library");
+        await page.getByRole("button", { name: "Application menu", exact: true }).click();
+        const root = page.getByRole("menu", { name: "Application menu", exact: true });
+        const entry = (name: string) => root.getByRole("menuitem", { name, exact: true });
+        await expect(entry("Exit")).toBeVisible();
+        const positions = async () => {
+            const tops: Record<string, number> = {};
+            for (const name of ["View", "Help", "Exit"])
+                tops[name] = (await entry(name).boundingBox())!.y;
+            return tops;
+        };
+        const closed = await positions();
+        // Help first: at 320px the open View list covers Help, so the pointer cannot go on to it.
+        for (const name of ["Help", "View"]) {
+            await entry(name).hover();
+            await expect(page.getByRole("menu", { name, exact: true })).toBeVisible();
+            await expect(page.getByRole("menu")).toHaveCount(2);
+            expect(await positions(), `positions with ${name} open`).toEqual(closed);
+        }
+    });
+}
+
+test("application menu: a shortcut keeps its distance from the longest label", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({});
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Application menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "View", exact: true }).hover();
+    const entries = page.getByRole("menu", { name: "View", exact: true }).getByRole("menuitem");
+    await expect(entries).toHaveCount(2);
+    const { gaps, spacing } = await entries.evaluateAll((items) => {
+        const probe = document.createElement("div");
+        probe.style.width = "var(--mantine-spacing-xs)";
+        document.body.append(probe);
+        const spacing = probe.getBoundingClientRect().width;
+        probe.remove();
+        const gaps = items.map((item) => {
+            // The contents, not the element: the section's box includes the gap as its padding.
+            const textBox = (selector: string) => {
+                const range = document.createRange();
+                range.selectNodeContents(item.querySelector(selector)!);
+                return range.getBoundingClientRect();
+            };
+            return (
+                textBox('.mantine-Menu-itemSection[data-position="right"]').left -
+                textBox(".mantine-Menu-itemLabel").right
+            );
+        });
+        return { gaps, spacing };
+    });
+    expect(spacing).toBeGreaterThan(0);
+    // Half a pixel for rounding of the text widths.
+    expect(Math.min(...gaps), `gaps ${gaps.join(", ")}`).toBeGreaterThanOrEqual(spacing - 0.5);
+});
+
 test("application menu: a language with long labels widens the menu instead of wrapping", async ({
     page,
     mockScenario,

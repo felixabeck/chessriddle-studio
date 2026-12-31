@@ -353,19 +353,18 @@
 
 .menuDropdown :global(.mantine-Menu-itemSection[data-position="right"]) {
   margin-inline-start: auto;
+  /* The auto margin adds nothing to the menu's own width, so the longest entry needs this gap. */
+  padding-inline-start: var(--mantine-spacing-xs);
 }
 
 .compactMenu {
+  --menu-item-gap: 0.125rem;
   padding: 0.25rem;
 }
 
 .compactMenu :global(.mantine-Menu-item) {
   padding: 0.25rem 0.5rem;
   min-height: 0;
-}
-
-.compactMenu :global(.mantine-Menu-item) + :global(.mantine-Menu-item) {
-  margin-top: 0.125rem;
 }
 
 .compactMenu :global(.mantine-Menu-divider) {

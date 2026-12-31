@@ -7,9 +7,12 @@
   color: var(--menu-item-color, var(--mantine-color-dimmed));
 }
 
-/* Same separation as Combobox options: hovered and checked items must not touch. */
-.item + .item {
-  margin-top: 4px;
+/* Same separation as Combobox options: hovered and checked items must not touch. An open submenu
+   floats, but in the DOM it sits between its entry and the next one, which must keep its gap. A
+   denser menu sets --menu-item-gap. */
+.item + .item,
+.item + [data-menu-dropdown] + .item {
+  margin-top: var(--menu-item-gap, 4px);
 }
 
 /* Mantine 8 marks the pointer or keyboard item with :hover/:focus (no data-hovered) and
