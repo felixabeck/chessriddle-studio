@@ -1488,7 +1488,8 @@ mod unix_hooks {
             Mode::from_raw_mode(mode as _),
             registration.token,
         );
-        match opened.and_then(|file| file.handoff_sqlite(registration)) {
+        let holds_locks = leaf.as_bytes().ends_with(b"-shm");
+        match opened.and_then(|file| file.handoff_sqlite(registration, holds_locks)) {
             Ok(fd) => {
                 set_opened_name(registration, leaf);
                 fd
@@ -3188,6 +3189,112 @@ mod tests {
                 primary_descriptors(identity).is_empty(),
                 "retirement must close the physical pin"
             );
+        });
+    }
+
+    /// The Coach's stores keep one connection for the whole run and write in rollback mode, where
+    /// every transaction creates and deletes its own journal file.
+    #[cfg(unix)]
+    #[test]
+    fn deleted_rollback_journals_do_not_add_up_on_an_open_connection() {
+        let name = "db::bound_sqlite::tests::deleted_rollback_journals_do_not_add_up_on_an_open_connection";
+        crate::db::test_support::run_isolated(name, || {
+            let open_descriptors = || {
+                let directory = if cfg!(target_os = "linux") {
+                    "/proc/self/fd"
+                } else {
+                    "/dev/fd"
+                };
+                std::fs::read_dir(directory).unwrap().count()
+            };
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("rollback.db3");
+            std::fs::write(&path, b"").unwrap();
+            let target = DatabaseFileTarget::for_test_path(&path).unwrap();
+            let open = || open_bound_rusqlite(&target, SqliteMode::ReadWrite, "test").unwrap();
+            let writer = open();
+            let reader = open();
+            writer
+                .execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE T (v INTEGER);")
+                .unwrap();
+            let count_rows = || -> i64 {
+                reader
+                    .query_row("SELECT count(*) FROM T", [], |row| row.get(0))
+                    .unwrap()
+            };
+            assert_eq!(count_rows(), 0);
+            let before = open_descriptors();
+            for _ in 0..50 {
+                writer.execute("INSERT INTO T VALUES (1)", []).unwrap();
+            }
+            assert_eq!(count_rows(), 50);
+            assert_eq!(
+                open_descriptors(),
+                before,
+                "deleted journals must not add up while the connection stays open"
+            );
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_deleted_sidecars_without_locks_give_up_their_pin() {
+        let name = "db::bound_sqlite::tests::only_deleted_sidecars_without_locks_give_up_their_pin";
+        crate::db::test_support::run_isolated(name, || {
+            use crate::infra::inode_ownership::open_descriptor_fds;
+            use std::os::fd::FromRawFd;
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("pins.db3");
+            std::fs::write(&path, b"database").unwrap();
+            let bound =
+                BoundDatabase::acquire(&DatabaseFileTarget::for_test_path(&path).unwrap()).unwrap();
+            let _lifetime = bound.connection_lifetime().unwrap();
+            let create = |suffix: &str| {
+                let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL;
+                let fd = open_bound_sidecar_for_test(&bound, suffix, flags).unwrap();
+                let file = unsafe { File::from_raw_fd(fd) };
+                let identity = opened_file_identity(&file).unwrap();
+                (file, identity)
+            };
+            let journal_path = root.path().join("pins.db3-journal");
+
+            // Both files are gone from the folder, but SQLite may still hold locks on the first.
+            let (_shm, shm) = create("-shm");
+            std::fs::remove_file(root.path().join("pins.db3-shm")).unwrap();
+            let (journal, deleted) = create("-journal");
+            drop(journal);
+            std::fs::remove_file(&journal_path).unwrap();
+            assert_eq!(open_descriptor_fds(deleted).len(), 1);
+
+            // This journal keeps a second name, so it still exists after its own is removed.
+            let (journal, linked) = create("-journal");
+            drop(journal);
+            assert_eq!(open_descriptor_fds(deleted).len(), 0, "deleted journal");
+            std::fs::hard_link(&journal_path, root.path().join("second-name")).unwrap();
+            std::fs::remove_file(&journal_path).unwrap();
+
+            let _next = create("-journal");
+            assert_eq!(
+                open_descriptor_fds(linked).len(),
+                1,
+                "journal still on disk"
+            );
+            assert_eq!(open_descriptor_fds(shm).len(), 2, "lock-bearing sidecar");
+            std::fs::remove_file(&journal_path).unwrap();
+
+            // One file opened under both names counts as lock-bearing, whichever came first.
+            for (first, second) in [("-journal", "-shm"), ("-shm", "-journal")] {
+                let name = |suffix: &str| root.path().join(format!("pins.db3{suffix}"));
+                let (file, both) = create(first);
+                std::fs::hard_link(name(first), name(second)).unwrap();
+                let fd = open_bound_sidecar_for_test(&bound, second, libc::O_RDWR).unwrap();
+                drop((file, unsafe { File::from_raw_fd(fd) }));
+                std::fs::remove_file(name(first)).unwrap();
+                std::fs::remove_file(name(second)).unwrap();
+                drop(create("-journal"));
+                assert_eq!(open_descriptor_fds(both).len(), 1, "{first} then {second}");
+                std::fs::remove_file(&journal_path).unwrap();
+            }
         });
     }
 

@@ -120,7 +120,14 @@ thread_local! {
 #[derive(Default)]
 struct SidecarOwners {
     connections: usize,
-    files: HashMap<(u64, u64), OwnedFile>,
+    files: HashMap<(u64, u64), SidecarPin>,
+}
+
+#[cfg(unix)]
+struct SidecarPin {
+    file: OwnedFile,
+    /// SQLite locks byte ranges of the `-shm` file. Closing any descriptor of that inode drops them.
+    holds_locks: bool,
 }
 
 #[cfg(unix)]
@@ -152,8 +159,8 @@ pub(crate) fn finish_connection(token: u64) {
             }
         })
         .unwrap_or_default();
-    for mut owner in files.into_values() {
-        owner.close_under(&mut registry);
+    for mut pin in files.into_values() {
+        pin.file.close_under(&mut registry);
     }
 }
 
@@ -207,9 +214,36 @@ impl Registry {
     #[cfg(unix)]
     pub(crate) fn remove_sidecars(&mut self, token: u64) {
         if let Some(owners) = self.sqlite_sidecars.remove(&token) {
-            for mut owner in owners.files.into_values() {
-                owner.close_under(self);
+            for mut pin in owners.files.into_values() {
+                pin.file.close_under(self);
             }
+        }
+    }
+
+    /// Closes the pins of deleted sidecars. In rollback mode every write transaction creates and
+    /// deletes its own journal file, so on a connection that stays open their pins would add up to
+    /// the process's descriptor limit. A deleted file has no name left to open it by, so it needs
+    /// no owner any more.
+    #[cfg(unix)]
+    fn release_deleted_sidecars(&mut self, token: u64) {
+        let Some(owners) = self.sqlite_sidecars.get_mut(&token) else {
+            return;
+        };
+        let deleted: Vec<_> = owners
+            .files
+            .iter()
+            .filter(|(_, pin)| {
+                !pin.holds_locks
+                    && rustix::fs::fstat(&pin.file).is_ok_and(|stat| stat.st_nlink == 0)
+            })
+            .map(|(identity, _)| *identity)
+            .collect();
+        let pins: Vec<_> = deleted
+            .iter()
+            .filter_map(|identity| owners.files.remove(identity))
+            .collect();
+        for mut pin in pins {
+            pin.file.close_under(self);
         }
     }
     #[cfg(unix)]
@@ -537,28 +571,38 @@ impl OwnedFile {
     pub(crate) fn handoff_sqlite(
         mut self,
         registration: &Registration,
+        holds_locks: bool,
     ) -> Result<std::os::fd::RawFd, Error> {
         use std::os::fd::IntoRawFd;
         let mut registry = lock()?;
+        registry.release_deleted_sidecars(registration.token);
         let identity = self.identity;
         let owners = registry
             .sqlite_sidecars
             .entry(registration.token)
             .or_default();
-        if let std::collections::hash_map::Entry::Vacant(entry) = owners.files.entry(identity) {
-            // Pin the inode without closing any newly opened descriptor. SQLite takes the
-            // original descriptor, and this duplicate closes only after its last connection.
-            let pin = self.file()?.try_clone()?;
-            let native = self.file.replace(pin).ok_or_else(|| {
-                Error::Conflict("SQLite sidecar descriptor is unavailable".into())
-            })?;
-            entry.insert(self);
-            Ok(native.into_raw_fd())
-        } else {
+        if let Some(pin) = owners.files.get_mut(&identity) {
+            pin.holds_locks |= holds_locks;
             let native = self.file.take().ok_or_else(|| {
                 Error::Conflict("SQLite sidecar descriptor is unavailable".into())
             })?;
             self.close_under(&mut registry);
+            Ok(native.into_raw_fd())
+        } else {
+            // Pin the inode without closing any newly opened descriptor. SQLite takes the original
+            // descriptor. This duplicate closes after the last connection, or once the file is
+            // deleted and holds no locks.
+            let pin = self.file()?.try_clone()?;
+            let native = self.file.replace(pin).ok_or_else(|| {
+                Error::Conflict("SQLite sidecar descriptor is unavailable".into())
+            })?;
+            owners.files.insert(
+                identity,
+                SidecarPin {
+                    file: self,
+                    holds_locks,
+                },
+            );
             Ok(native.into_raw_fd())
         }
     }
