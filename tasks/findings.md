@@ -45587,7 +45587,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The Windows test of a restored Coach job fails, and the `rust-windows-test` job is red
 
-* **ID:** f-20261231-06 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-06 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 52949262877
 * **Repair owner:** 95b5bdd4-1d9d-40d7-921f-82a9df5ebf78 on tuxedo-atlas, 2026-12-31T11:09:55Z
@@ -45597,6 +45597,8 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** The `rust-windows-test` job is red, so every code push from every session is refused until it is green. The application is not affected: it has one store, which closes its own handles before it moves the file.
 * **Fix direction:** Shut the first store down before the damaged file is written, as the other restore tests do.
 * **Proof:** `rust-windows-test` green on the pushed commit.
+* **Done:** 2026-12-31, 93c3a394e. The test shuts its first store down before the damaged file is written. The Windows run of the push confirms it; it cannot run on this machine.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"62dea7e9632f49de81fefb9bb97933ea80426b169093a6ef13e1131e47495bab","header_sha256":"03bffa4835899d37352c3e29340bd17392a3448383a30c470c4667bdf3c6eeda","header_status":"handled","input_sha256":"e7503e29904e218a13107ccdf1c4180f32ba5d88e5b6b49704ece43564cab03a","kind":"mutation-receipt","operation":"1f4f3d616554eed40d1005e718a788eb4f29a7cf5fb6d40f136814c9c6796dcc","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-06"],"target":"f-20261231-06","v":1} -->
 
 ---
 
