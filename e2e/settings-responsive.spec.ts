@@ -81,7 +81,12 @@ test("settings-responsive: preserves keyboard focus at narrow 200% font scale", 
 
     await openLicenses.click();
     const licenses = page.getByRole("dialog", { name: "Open-source licenses", exact: true });
-    await expect(licenses.getByText("THIRD-PARTY NOTICES")).toBeVisible();
+    // Case-sensitive: the Apache licence texts repeat the phrase in lower case.
+    const firstBlock = licenses.getByText(/THIRD-PARTY NOTICES/);
+    await expect(firstBlock).toBeVisible();
+    // Off-screen blocks are not laid out, and a long address wraps instead of being cut off.
+    await expect(firstBlock).toHaveCSS("content-visibility", "auto");
+    await expect(firstBlock).toHaveCSS("overflow-wrap", "anywhere");
     await expect(licenses).toHaveCSS("opacity", "1");
     await assertNoHorizontalOverflow();
     await assertAccessible();

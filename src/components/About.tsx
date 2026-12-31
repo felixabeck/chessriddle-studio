@@ -8,6 +8,20 @@ import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { PRODUCT_NAME, REPOSITORY_URL } from "@/utils/product.json";
 
+// The text has over 23,000 lines. Chromium needs seconds to lay it out as one text node, and the
+// window is frozen meanwhile, so it is shown in blocks that are laid out only near the visible part.
+const LICENSE_BLOCK_LINES = 100;
+
+function splitIntoBlocks(text: string): string[] {
+  // Each line keeps its line break, or an empty line at the end of a block would not be shown.
+  const lines = text.split(/(?<=\n)/);
+  const blocks: string[] = [];
+  for (let start = 0; start < lines.length; start += LICENSE_BLOCK_LINES) {
+    blocks.push(lines.slice(start, start + LICENSE_BLOCK_LINES).join(""));
+  }
+  return blocks;
+}
+
 function AboutModal({
   opened,
   setOpened,
@@ -25,7 +39,7 @@ function AboutModal({
     osVersion: string;
   } | null>(null);
   const [licensesOpened, setLicensesOpened] = useState(false);
-  const [licenses, setLicenses] = useState<string | null>(null);
+  const [licenseBlocks, setLicenseBlocks] = useState<string[] | null>(null);
 
   const licensesShown = opened && licensesOpened;
 
@@ -35,7 +49,7 @@ function AboutModal({
     async function load() {
       try {
         const { default: text } = await import("../../THIRD-PARTY-NOTICES.txt?raw");
-        if (active) setLicenses(text);
+        if (active) setLicenseBlocks(splitIntoBlocks(text));
       } catch (error) {
         if (!active) return;
         setLicensesOpened(false);
@@ -115,12 +129,27 @@ function AboutModal({
         title={t("About.OpenSourceLicenses")}
         size="xl"
       >
-        {licenses === null ? (
+        {licenseBlocks === null ? (
           <Loader />
         ) : (
-          <Text component="pre" size="xs" ff="monospace" m={0} style={{ whiteSpace: "pre-wrap" }}>
-            {licenses}
-          </Text>
+          licenseBlocks.map((block, index) => (
+            <Text
+              key={index}
+              component="pre"
+              size="xs"
+              ff="monospace"
+              m={0}
+              style={{
+                whiteSpace: "pre-wrap",
+                // contentVisibility clips what runs over the edge, so a long address has to wrap.
+                overflowWrap: "anywhere",
+                contentVisibility: "auto",
+                containIntrinsicHeight: `auto ${LICENSE_BLOCK_LINES}lh`,
+              }}
+            >
+              {block}
+            </Text>
+          ))
         )}
       </AppModal>
     </AppModal>

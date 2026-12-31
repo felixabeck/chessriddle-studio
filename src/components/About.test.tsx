@@ -15,7 +15,8 @@ const licenseText = vi.hoisted(() => vi.fn<() => string>());
 let translatedErrorTitle = "Common.Error";
 
 vi.mock("@/platform/native", () => native);
-// One mock for the whole file: `vi.doMock` per test raced with an import another test had left open.
+// A test must not end while its import is open: vitest gives an import that overlaps another one of
+// the same module the real file instead of this mock.
 vi.mock("../../THIRD-PARTY-NOTICES.txt?raw", () => ({
   get default() {
     return licenseText();
@@ -160,11 +161,27 @@ test("loads the licence texts when they are opened, and shows them", async () =>
   await vi.waitFor(() => expect(licensesDialog()?.textContent).toContain("THIRD-PARTY NOTICES"));
 });
 
+test("shows a long licence text completely, in blocks of at most 100 lines", async () => {
+  const lines = Array.from({ length: 250 }, (_, index) => `line ${index}`);
+  licenseText.mockReturnValue(lines.join("\n"));
+  await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
+  await openLicenses();
+  await vi.waitFor(() => expect(licensesDialog()?.textContent).toContain("line 249"));
+
+  // The mocked Text renders every block as a paragraph.
+  const blocks = [...licensesDialog()!.querySelectorAll("p")].map(({ textContent }) => textContent);
+  expect(blocks).toEqual([
+    `${lines.slice(0, 100).join("\n")}\n`,
+    `${lines.slice(100, 200).join("\n")}\n`,
+    lines.slice(200).join("\n"),
+  ]);
+});
+
 test("closing About closes the licence texts with it", async () => {
   const setOpened = vi.fn();
   await act(async () => root.render(<AboutModal opened setOpened={setOpened} />));
   await openLicenses();
-  expect(licensesDialog()).not.toBeNull();
+  await vi.waitFor(() => expect(licensesDialog()?.textContent).toContain("THIRD-PARTY NOTICES"));
 
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[aria-label="Close ChessRiddle Studio"]')?.click(),
