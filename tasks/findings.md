@@ -45883,3 +45883,20 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Handled (2026-12-31, drain, Claude Code Opus 5.6, agy lenses):** 75747cf50. Every deletion, rename and overwrite of a synced file under a running worker retries within the hang guard. Proven here by 131 module tests on Linux and the Windows lint; the Windows run itself is only proven by `rust-windows-test` on the pushed commit, and one green run cannot rule out a race.
 * **Probable holder, not proven:** the scan's `auth.resolve(ReadPgn)` reads the path's identity through `windows_identity` (`src-tauri/src/infra/path_authority/mod.rs`), whose `open_windows_nofollow` does not share deletion for that instant. A virus scanner on the runner would look the same. Left unchanged: nobody has reported a refused deletion in the app, and the open is on a security path. If one is reported, sharing deletion in `windows_identity` is the place to start.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"bb46568ceb8c5e5d572cfc3f846592edf9df52ea96f70700a3438dd60452b54f","header_sha256":"4a8f077bf5518792e057b8c04a0ba1f5c49ef55c1380e856cff58f19f38697f0","header_status":"handled","input_sha256":"74e581f682b51ec6e640b7da9b121f2f4c828c686e6cde7f7c72dd291ab4ce94","kind":"mutation-receipt","operation":"2a138ff92e63d4121332d3249a1b698b4cd493094accd057f9635f1e09d0b8b2","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-16"],"target":"f-20261231-16","v":1} -->
+
+---
+
+## 2027-01-01 — filed through the inbox spool
+
+### After a dependency patch is swapped, vitest can load the old and the new package side by side
+
+* **ID:** f-20270101-01 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 8b6d4e3d-5472-49e5-aa28-9263c241bed8
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-31, drain session for f-20261230-36
+* **Where:** `vite.config.ts` (`createVitestCacheKeyPlugin`, `experimental.fsModuleCache`), cache in `node_modules/.experimental-vitest-cache`
+* **Defect:** The persistent module cache can keep the resolved `.pnpm/<package>_patch_hash=…` path of a dependency. pnpm leaves the directory of the previous patch in place, so the old path still loads. The cache key holds tsconfig, platform, source and config, not the lockfile.
+* **Failure scenario:** Seen on 2026-12-31 while proving a change of `patches/@mantine__hooks@8.3.14.patch`: the patch was reverted and `pnpm install --frozen-lockfile` run, yet tests of the patched hook passed on the old patch, and tests of `AppModal` failed with "MantineProvider was not found in component tree" because two copies of `@mantine/core` were loaded. Both repeated on a second run and were gone after deleting the cache directory. A fix-revert proof for a dependency patch is therefore wrong in both directions.
+* **Not reproduced:** A green run on the old patch followed by the change to the new one (what a pull does) stayed green, 345 tests. Why that order differs was not found out.
+* **Fix direction:** Add the text of `pnpm-lock.yaml` to the cache key, as tsconfig already is, with a test beside "Vitest cache key includes config-level transform inputs" in `scripts/vite-worker-budget.test.mjs`. Repeat the revert above to prove it.
+* **Prior art:** f-20261220-05 (handled) repaired another stale entry of the same cache, for `import.meta.glob`.
