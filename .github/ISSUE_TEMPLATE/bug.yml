@@ -1,6 +1,6 @@
 name: Bug Report
 description: Report a bug
-labels: ['type: bug']
+labels: ['bug']
 
 body:
   - type: markdown
@@ -8,7 +8,7 @@ body:
       value: |
         ## First of all
         1. Please search for [existing issues](https://github.com/felixabeck/chessriddle-studio/issues?q=is%3Aissue) about this problem first.
-        2. Please reproduce the problem with the latest source from this repository and include the commit you built.
+        2. Please check that the problem is still there in the [latest version of Studio](https://github.com/felixabeck/chessriddle-studio/releases/latest).
 
   - type: textarea
     id: description
@@ -34,8 +34,8 @@ body:
   - type: textarea
     id: info
     attributes:
-      label: Platform and versions
-      description: 'Please include with information about your Operating System such as version and/or specific distribution if revelant.'
+      label: Studio version and operating system
+      description: Both are shown in Studio under Help > About (on macOS, in the application menu). If Studio does not start, give the name of the installer file you downloaded and your operating system with its version.
     validations:
       required: true
 
@@ -43,4 +43,5 @@ body:
     id: logs
     attributes:
       label: Stack trace
+      description: Optional. If Studio showed an error page with a "Copy stack trace" button, use it and paste the text here.
       render: Shell
