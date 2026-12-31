@@ -44176,7 +44176,7 @@ Handled (drain, 2026-12-30). Commit 4e82b1835 removes `proxy-memoize`, `@types/l
 
 ### Mozilla Add-ons still shows the old privacy policy of the browser extension
 
-* **ID:** f-20261230-29 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** human-store-submission
+* **ID:** f-20261230-29 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 3199276c-375d-46e0-82fd-29037f5473d0
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, while closing f-20261230-17.
@@ -44187,6 +44187,9 @@ Handled (drain, 2026-12-30). Commit 4e82b1835 removes `proxy-memoize`, `@types/l
 * **Precondition:** Felix orders the store submission and signs in to the Mozilla account; a session cannot do either.
 * **Proof:** the API address above returns the new text, and the listing shows version 1.0.1.
 * **Prior art:** f-20261230-17, f-20261230-16, d-20261122-16.
+
+**Unblocked (2026-12-31):** Felix ordered the submission of version 1.0.1 to both stores and the change of the Mozilla policy in this session. He signs in to the stores himself.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"8c48e94d55199638f66ce8103ecee1ed79a4ebc0cf836ea9453c803de9bc8642","header_sha256":"fe3efee2627f9b9230d731f61d8e9da4b9374b5433e108665321850cbf7c9463","header_status":"open","input_sha256":"05a41769efdd5811ccad0e4c18be7deabd5958d48589ecca0f65a3aa66d09242","kind":"mutation-receipt","operation":"011a75cbc0ffd10fb6cfac51d283b30f3b6fc17a87848af2154ba1b8801a1732","options":{"headers":{"Blocked":"none"},"section":null},"request_id_sha256":null,"results":["f-20261230-29"],"target":"f-20261230-29","v":1} -->
 
 ---
 
