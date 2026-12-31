@@ -978,6 +978,18 @@ async secondWindowScreenConnected(screen: SecondWindowScreen) : Promise<Result<b
 }
 },
 /**
+ * Switches spell checking on or off in the running web view, for the app's language and the
+ * system's. The second window shares the main window's web context.
+ */
+async setSpellCheck(enabled: boolean, language: string) : Promise<Result<SpellCheckOutcome, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_spell_check", { enabled, language }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Verifies a detached minisign signature over the exact UTF-8 bytes of a bundled catalog
  * document. It authenticates the bytes only; callers parse the document afterwards.
  */
@@ -7823,6 +7835,11 @@ export type SpeechPlaybackKind =
  * The job ended; `error` only with `failed`.
  */
 { type: "ended"; reason: PlaybackEndReason; error?: ErrorPayload | null }
+export type SpellCheckOutcome = "applied" | 
+/**
+ * Spell checking is wanted, but the system has no dictionary for any of the languages.
+ */
+"noDictionary"
 export type StampedGame = { pgn: string; stamp: string; revision: string; present: boolean; omission?: GameOmission | null; linked?: LinkedGameLocator | null }
 export type StartupPathOwners = { retainedIds: PathRef[]; trustedFamilies: PathOwnerFamily[] }
 /**
@@ -7857,7 +7874,11 @@ export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardIma
 /**
  * The system's title bar instead of Studio's; only where Settings offers the choice.
  */
-"nativeTitleBar" | "restoreOpenTabs" | "spellCheck" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "lastMoveHighlightColor" | "lastMoveHighlightOpacity" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "defaultRepertoirePanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | 
+"nativeTitleBar" | "restoreOpenTabs" | "spellCheck" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "lastMoveHighlightColor" | "lastMoveHighlightOpacity" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "defaultRepertoirePanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | 
+/**
+ * Whether the Coach starts its feedback by itself after a repertoire Practice session.
+ */
+"practiceCoachFeedback" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | 
 /**
  * The offline puzzles' lowest and highest rating.
  */

@@ -50,6 +50,7 @@ import {
     offersTitleBarChoice,
     pieceSetAtom,
     pieceSizeAtom,
+    practiceCoachFeedbackAlwaysAtom,
     practiceGradingAtom,
     practiceNewPerSessionAtom,
     practiceTrainMinutesAtom,
@@ -72,6 +73,7 @@ import {
     trackPuzzleTimeAtom,
 } from "@/state/atoms";
 import { BOARD_IMAGES, PIECE_SET_VALUES } from "@/state/artworkCatalog";
+import { applySpellCheck } from "@/utils/spellCheck";
 import { BACKGROUND_REVIEW_STRENGTHS } from "@/state/backgroundReviewSettings";
 import { COORDINATE_MODES } from "@/state/boardSurround";
 import { coachColorSchemeAtom } from "@/state/coachToolHost";
@@ -116,6 +118,11 @@ export type StudioSetting<T = unknown> = {
     show?: (value: T) => string;
     /** Whether this window offers the setting; absent means always. */
     available?: (atoms: Atoms) => boolean;
+    /**
+     * Applies the value just stored to the window where storing alone does not show whether it
+     * works; says what the player must know about it, or `null`.
+     */
+    applyStored?: (value: T) => Promise<string | null>;
 };
 
 function setting<T>(typed: StudioSetting<T>) {
@@ -228,6 +235,23 @@ const theme = setting({
     },
 });
 
+/** Linux underlines nothing without a dictionary, so the Coach must not call that done. */
+const spellCheck: StudioSetting = {
+    ...flag(spellCheckAtom),
+    applyStored: async (enabled) => {
+        if (enabled !== true) return null;
+        try {
+            if ((await applySpellCheck(true)) === "applied") return null;
+            return "this system has no dictionary for the player's languages, so nothing is underlined until one is installed and Studio is restarted";
+        } catch (cause) {
+            warnSafely(
+                `personal Coach: spell checking was not applied: ${normalizeError(cause).message}`,
+            );
+            return "stored, but spell checking could not be switched on in this window";
+        }
+    },
+};
+
 /** The app's language, kept by i18next and no atom. */
 const language = setting({
     ...oneOf(supportedLocales),
@@ -278,7 +302,7 @@ export const STUDIO_SETTINGS: Record<StudioSettingKey, StudioSetting> = {
         available: () => offersTitleBarChoice(import.meta.env.VITE_PLATFORM),
     },
     restoreOpenTabs: flag(restoreOpenTabsAtom),
-    spellCheck: flag(spellCheckAtom),
+    spellCheck,
     moveMethod: choice(moveMethodAtom, MOVE_METHODS),
     moveInput: flag(moveInputAtom),
     autoPromote: flag(autoPromoteAtom),
@@ -318,6 +342,7 @@ export const STUDIO_SETTINGS: Record<StudioSettingKey, StudioSetting> = {
         PRACTICE_NEW_PER_SESSION.min,
         PRACTICE_NEW_PER_SESSION.max,
     ),
+    practiceCoachFeedback: flag(practiceCoachFeedbackAlwaysAtom),
     practiceTrainMinutes: choice(practiceTrainMinutesAtom, PRACTICE_TRAIN_MINUTES),
     // The stored schema bounds it below only; a safe integer is its own upper bound.
     // The fewest games a move needs to count: fewer means a deeper repertoire.

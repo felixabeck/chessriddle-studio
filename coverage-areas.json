@@ -192,6 +192,7 @@
         "src/utils/files.ts",
         "src/utils/fileGameWrite.ts",
         "src/utils/inTurn.ts",
+        "src/utils/spellCheck.ts",
         "src/utils/lineTitle.ts",
         "src/utils/openFile.ts",
         "src/utils/openGesture.ts",

@@ -2,11 +2,13 @@ import { parseUci } from "chessops";
 import { MantineProvider } from "@mantine/core";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
+import { getDefaultStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useStore } from "zustand";
 import { supportedLocales } from "@/i18n";
+import { spellCheckAtom } from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -413,6 +415,34 @@ test.each(supportedLocales)(
     }
   },
 );
+
+test("the name, place and rating fields are never spell checked", async () => {
+  await act(async () => root.render(<Editor />));
+  const labels = [
+    "Databases.Game.Event",
+    "GameInfo.Round",
+    "Fen.White",
+    "Databases.Game.Site",
+    "Fen.Black",
+    "GameInfo.WhiteElo",
+    "GameInfo.BlackElo",
+  ];
+  const fields = labels.map((label) => [
+    label,
+    host.querySelector(`input[aria-label="${label}"]`)?.getAttribute("spellcheck"),
+  ]);
+  expect(fields).toEqual(labels.map((label) => [label, "false"]));
+});
+
+test("a repertoire line's name is never spell checked, and its idea follows the setting", async () => {
+  await act(async () => root.render(<Editor simplified />));
+  const checked = (label: string) =>
+    host.querySelector(`input[aria-label="${label}"]`)?.getAttribute("spellcheck");
+  expect([checked("GameInfo.LineName"), checked("GameInfo.Idea")]).toEqual(["false", "false"]);
+  await act(async () => getDefaultStore().set(spellCheckAtom, true));
+  expect([checked("GameInfo.LineName"), checked("GameInfo.Idea")]).toEqual(["false", "true"]);
+  await act(async () => getDefaultStore().set(spellCheckAtom, false));
+});
 
 test("clearing the round keeps the field mounted so it can be retyped", async () => {
   store.getState().setHeaders({ ...defaultTree().headers, round: "3" });

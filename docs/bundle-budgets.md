@@ -10,7 +10,7 @@
 
 ## Current ceilings
 
-Entry 689,000 B (`d-20261229-22`: opening games, files and Coach links in a background tab, a gesture on every list that opens a tab) and largest lazy 946,000 B (`d-20261231-01`: a crash boundary around each board tab). The largest lazy import is the board route, `src/routes/index.lazy.tsx`. The measurement of 2026-12-31 was 688,418 B Entry and 944,397 B largest lazy.
+Entry 690,000 B (`d-20261231-04`: spell checking that works on Linux and says when no dictionary is found) and largest lazy 946,000 B (`d-20261231-01`: a crash boundary around each board tab). The largest lazy import is the board route, `src/routes/index.lazy.tsx`. The measurement of 2026-12-31 was 689,014 B Entry and 945,080 B largest lazy.
 
 The route tree owns dynamic imports, so navigation waits only for the selected feature route; sidebar intent-preload may warm the destination a user is about to select, without eagerly downloading every route.
 

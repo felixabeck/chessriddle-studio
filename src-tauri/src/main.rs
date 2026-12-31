@@ -18,6 +18,7 @@ mod feedback;
 mod library_sync;
 mod pgn_drop;
 mod second_window;
+mod spell_check;
 mod studio_state;
 mod system_appearance;
 mod unsaved_games;
@@ -917,6 +918,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             second_window::close_second_window,
             second_window::focus_second_window,
             second_window::second_window_screen_connected,
+            spell_check::set_spell_check,
             verify_signed_bytes,
             app_state::prepare_native_read,
             app_state::cancel_native_read,
@@ -6152,6 +6154,11 @@ mod blocking_offload_scans {
             (
                 "second_window_screen_connected",
                 "compares the connected screens' names only; touches no local root",
+            ),
+            // spell_check.rs (the web view's spell checking only)
+            (
+                "set_spell_check",
+                "sets the web view's spell checking; reads the system's dictionaries only",
             ),
         ];
 

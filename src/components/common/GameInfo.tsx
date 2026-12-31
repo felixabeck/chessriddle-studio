@@ -14,12 +14,14 @@ import {
   useCombobox,
 } from "@mantine/core";
 import cx from "clsx";
+import { useAtomValue } from "jotai";
 import type { TFunction } from "i18next";
 import { memo, useContext, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createStore, useStore } from "zustand";
 import type { Outcome } from "@/bindings";
 import type { Color } from "chessops";
+import { spellCheckAtom } from "@/state/atoms";
 import { resolveTimeControl, resolveTimeControlTag } from "@/utils/clock";
 import { lineTitleOf, titleValue } from "@/utils/lineTitle";
 import {
@@ -99,7 +101,13 @@ function GameInfo({
   const isDraft = onHeadersChange !== undefined;
   const disabled = !isDraft && store === EMPTY_STORE;
   const resultId = useId();
-  const draftTextAttr = isDraft ? { "data-draft-text-input": "true" } : undefined;
+  // The idea of a repertoire line is prose, so it follows the setting like a comment.
+  const spellCheck = useAtomValue(spellCheckAtom);
+  // Names, places and ratings are rarely in a dictionary, whatever the Spell Check setting says.
+  const headerTextProps = {
+    spellCheck: false,
+    ...(isDraft ? { "data-draft-text-input": "true" } : undefined),
+  };
   const [fideColor, setFideColor] = useState<Color | null>(null);
   const eloInputValue = (elo: number | null | undefined) =>
     elo === 0 ? t("GameInfo.Unrated") : String(elo || "");
@@ -144,6 +152,7 @@ function GameInfo({
         <Group w="100%" wrap="nowrap">
           <Group wrap="nowrap" justify="start" w="100%">
             <InlineInput
+              spellCheck={false}
               disabled={disabled}
               value={lineNameDraft.text}
               aria-label={t("GameInfo.LineName")}
@@ -158,6 +167,7 @@ function GameInfo({
             />
             <Text component="span" c="dimmed" size="sm" style={{ minWidth: 0 }}>
               <InlineInput
+                spellCheck={spellCheck}
                 disabled={disabled}
                 value={nameInputValue(headers.black)}
                 aria-label={t("GameInfo.Idea")}
@@ -226,7 +236,7 @@ function GameInfo({
               style={{ rowGap: 0, columnGap: "var(--mantine-spacing-xs)" }}
             >
               <InlineInput
-                {...draftTextAttr}
+                {...headerTextProps}
                 disabled={disabled}
                 value={event}
                 aria-label={t("Databases.Game.Event")}
@@ -246,7 +256,7 @@ function GameInfo({
                     {t("GameInfo.Round")}
                   </Text>
                   <input
-                    {...draftTextAttr}
+                    {...headerTextProps}
                     className={classes.roundInput}
                     placeholder="?"
                     aria-label={t("GameInfo.Round")}
@@ -275,7 +285,7 @@ function GameInfo({
             </Text>
           </div>
           <input
-            {...draftTextAttr}
+            {...headerTextProps}
             data-autofocus={isDraft ? true : undefined}
             className={cx(classes.textInput, classes.white)}
             placeholder="?"
@@ -298,7 +308,7 @@ function GameInfo({
               </a>
             ) : (
               <InlineInput
-                {...draftTextAttr}
+                {...headerTextProps}
                 className={classes.input}
                 aria-label={t("Databases.Game.Site")}
                 placeholder={t("GameInfo.UnknownSite")}
@@ -323,7 +333,7 @@ function GameInfo({
             />
           </Group>
           <input
-            {...draftTextAttr}
+            {...headerTextProps}
             className={cx(classes.textInput, classes.right, classes.black)}
             placeholder="?"
             aria-label={t("Fen.Black")}
@@ -337,7 +347,7 @@ function GameInfo({
             disabled={disabled}
           />
           <input
-            {...draftTextAttr}
+            {...headerTextProps}
             className={cx(classes.textInput, classes.whiteElo)}
             aria-label={t("GameInfo.WhiteElo")}
             placeholder={t("GameInfo.UnknownElo")}
@@ -379,7 +389,7 @@ function GameInfo({
             )}
           </Box>
           <input
-            {...draftTextAttr}
+            {...headerTextProps}
             className={cx(classes.textInput, classes.right, classes.blackElo)}
             aria-label={t("GameInfo.BlackElo")}
             placeholder={t("GameInfo.UnknownElo")}

@@ -165,6 +165,8 @@ pub(crate) enum StudioSettingKey {
     PracticeGrading,
     PracticeNewPerSession,
     PracticeTrainMinutes,
+    /// Whether the Coach starts its feedback by itself after a repertoire Practice session.
+    PracticeCoachFeedback,
     RepertoireDepth,
     HidePuzzleRating,
     ProgressivePuzzles,

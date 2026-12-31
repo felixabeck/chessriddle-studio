@@ -73,6 +73,7 @@ import {
   showVariationArrowsAtom,
   snapArrowsAtom,
   spellCheckAtom,
+  spellCheckDictionaryMissingAtom,
   tabsAtom,
   fileWorkspaceAtom,
   fileWorkspaceDisplayNameAtom,
@@ -325,6 +326,7 @@ export default function Page() {
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const moveHighlight = useAtomValue(moveHighlightAtom);
   const boardBorder = useAtomValue(boardBorderAtom);
+  const spellCheckDictionaryMissing = useAtomValue(spellCheckDictionaryMissingAtom);
   const categories = useMemo(() => visibleSettingCategories({ coachEnabled }), [coachEnabled]);
   const categoryGroups = useMemo(
     () => visibleSettingCategoryGroups({ coachEnabled }),
@@ -339,8 +341,9 @@ export default function Page() {
       describeSettings(t, {
         platform: import.meta.env.VITE_PLATFORM,
         coachEnabled,
+        spellCheckDictionaryMissing,
       }).filter((setting) => setting.shown),
-    [t, coachEnabled],
+    [t, coachEnabled, spellCheckDictionaryMissing],
   );
 
   const defaultPanelChoices = useMemo(() => {

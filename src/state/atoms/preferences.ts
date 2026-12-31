@@ -194,6 +194,8 @@ export const spellCheckAtom = atomWithStorage<boolean>(
     false,
     createPreferenceStorage(false),
 );
+/** Spell checking is on, but this system has no dictionary for the player's languages. */
+export const spellCheckDictionaryMissingAtom = atom(false);
 export const moveInputAtom = atomWithStorage<boolean>(
     "move-input",
     false,

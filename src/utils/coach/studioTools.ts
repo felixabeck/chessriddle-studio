@@ -305,7 +305,8 @@ export async function studioSettings(
     if (signal.aborted) return stopped();
     const stored = await setting.store(atoms, value, signal);
     if (!stored) return error("notStored");
+    const remark = await setting.applyStored?.(stored.after);
     return ok(
-        `${request.key}: ${shown(setting, stored.before)} -> ${shown(setting, stored.after)}`,
+        `${request.key}: ${shown(setting, stored.before)} -> ${shown(setting, stored.after)}${remark ? ` (${remark})` : ""}`,
     );
 }

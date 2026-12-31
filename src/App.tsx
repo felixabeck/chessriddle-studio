@@ -47,6 +47,7 @@ import { useLibrarySyncWrites } from "@/hooks/useLibrarySyncWrites";
 import { type StudioNavigate, useCoachToolHost } from "@/state/coachToolHost";
 import { useDatabaseContentValidation } from "@/hooks/useDatabaseContentValidation";
 import { useDocumentLanguage } from "@/hooks/useDocumentLanguage";
+import { useSpellCheck } from "@/hooks/useSpellCheck";
 import { routeTree } from "./routeTree.gen";
 import { appCssVariablesResolver, createAppTheme } from "./styles/theme";
 import { initializePathOwners } from "./state/pathOwners";
@@ -278,6 +279,7 @@ export default function App() {
 
   useAppStartup();
   useDocumentLanguage();
+  useSpellCheck();
   useConversionProgress();
   useLibrarySyncWrites();
   useCoachToolHost(navigateRouter);

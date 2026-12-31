@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   boardBorderAtom,
+  spellCheckDictionaryMissingAtom,
   defaultPanelTabAtom,
   defaultRepertoirePanelTabAtom,
   fileWorkspaceAtom,
@@ -829,6 +830,15 @@ test.each([false, true])(
     expect(renderedIds).toHaveLength(expectedIds.length);
   },
 );
+
+test("the spell check row names the missing dictionary once it is known", async () => {
+  const { atoms, host } = await renderSettingsPage();
+  await searchSettings(host, "spell");
+  const row = () => host.querySelector('[data-setting-id="spell-check"]')?.textContent;
+  expect(row()).toContain("Settings.Inputs.SpellCheck.Desc");
+  await act(async () => atoms.set(spellCheckDictionaryMissingAtom, true));
+  expect(row()).toContain("Settings.Inputs.SpellCheck.NoDictionary");
+});
 
 test("a request for a setting selects its category, marks its row, scrolls it into view and clears an entered search", async () => {
   const { atoms, host } = await renderSettingsPage();

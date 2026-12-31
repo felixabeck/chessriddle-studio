@@ -18,6 +18,7 @@ import {
     moveInputAtom,
     pieceSizeAtom,
     practiceStartRequestFamily,
+    practiceCoachFeedbackAlwaysAtom,
     practiceTrainMinutesAtom,
     backgroundReviewEnabledAtom,
     backgroundReviewIncludeOlderAtom,
@@ -61,6 +62,7 @@ const mocks = vi.hoisted(() => ({
     resolveLinkedGame: vi.fn(),
     lexPgn: vi.fn(),
     warnSafely: vi.fn(),
+    setSpellCheck: vi.fn(async () => "applied"),
 }));
 
 vi.mock("@/platform/errors", async (importOriginal) => ({
@@ -81,6 +83,7 @@ vi.mock("@/platform/tauri", async (importOriginal) => ({
         getGames: mocks.getGames,
         resolveLinkedGame: mocks.resolveLinkedGame,
         lexPgn: mocks.lexPgn,
+        setSpellCheck: mocks.setSpellCheck,
     },
 }));
 
@@ -942,6 +945,7 @@ describe("studio_settings", () => {
             ["lastMoveHighlightOpacity", "40", "55", lastMoveHighlightOpacityAtom],
             ["boardBorderColor", BOARD_BORDER_COLOR_DEFAULT, "#aa8866", boardBorderColorAtom],
             ["spellCheck", "false", "true", spellCheckAtom],
+            ["practiceCoachFeedback", "false", "true", practiceCoachFeedbackAlwaysAtom],
             ["restoreOpenTabs", "true", "false", restoreOpenTabsAtom],
             ["replyPace", "normal", "slow", replyPaceAtom],
             ["puzzleRatingRange", "1000-1500", "1200-1800", puzzleRatingRangeAtom],
@@ -953,6 +957,35 @@ describe("studio_settings", () => {
             ).toEqual({ kind: "ok", text: `${key}: ${before} -> ${after}` });
             const stored = readStored(store, atom as Atom<unknown>);
             expect(Array.isArray(stored) ? stored.join("-") : String(stored)).toBe(after);
+        }
+    });
+
+    test("spell checking that underlines nothing is not reported as done", async () => {
+        const set = (value: string) =>
+            studioSettings(store, { action: "set", key: "spellCheck", value }, signal);
+        mocks.setSpellCheck.mockResolvedValueOnce("noDictionary");
+        expect(await set("true")).toEqual({
+            kind: "ok",
+            text: expect.stringMatching(/^spellCheck: false -> true \(.*no dictionary.*\)$/),
+        });
+        mocks.setSpellCheck.mockClear();
+        expect(await set("false")).toEqual({ kind: "ok", text: "spellCheck: true -> false" });
+        expect(mocks.setSpellCheck).not.toHaveBeenCalled();
+        mocks.setSpellCheck.mockRejectedValueOnce(new Error("no web view"));
+        expect(await set("true")).toEqual({
+            kind: "ok",
+            text: expect.stringContaining("could not be switched on"),
+        });
+    });
+
+    test("the Coach's feedback after every session is switched on and off again", async () => {
+        for (const value of ["true", "false"]) {
+            await studioSettings(
+                store,
+                { action: "set", key: "practiceCoachFeedback", value },
+                signal,
+            );
+            expect(String(readStored(store, practiceCoachFeedbackAlwaysAtom))).toBe(value);
         }
     });
 

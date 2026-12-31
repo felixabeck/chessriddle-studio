@@ -23,6 +23,18 @@ test("describeSettings returns unique ids in valid categories with non-empty tex
     }
 });
 
+test("the spell check row says when the system has no dictionary", () => {
+    const text = (spellCheckDictionaryMissing?: boolean) =>
+        describeSettings(identity, {
+            platform: "linux",
+            coachEnabled: false,
+            spellCheckDictionaryMissing,
+        }).find((setting) => setting.id === "spell-check")?.description;
+
+    expect(text()).toBe("Settings.Inputs.SpellCheck.Desc");
+    expect(text(true)).toBe("Settings.Inputs.SpellCheck.NoDictionary");
+});
+
 test("title-bar is shown only on Windows and Linux", () => {
     const shownFor = (platform: string | undefined) =>
         describeSettings(identity, { platform, coachEnabled: false }).find(

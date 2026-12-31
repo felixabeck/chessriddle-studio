@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => {
     useCoachGameChanges: vi.fn(),
     useDatabaseContentValidation: vi.fn(),
     useDocumentLanguage: vi.fn(),
+    useSpellCheck: vi.fn(),
     sessionPersistenceNotice: vi.fn((): React.ReactNode => null),
     automaticStockfishNotice: vi.fn((): React.ReactNode => null),
     themeVariantSync: vi.fn((): React.ReactNode => null),
@@ -144,6 +145,7 @@ vi.mock("@/hooks/useDatabaseContentValidation", () => ({
 vi.mock("@/hooks/useDocumentLanguage", () => ({
   useDocumentLanguage: mocks.useDocumentLanguage,
 }));
+vi.mock("@/hooks/useSpellCheck", () => ({ useSpellCheck: mocks.useSpellCheck }));
 vi.mock("./components/home/SessionPersistenceNotice", () => ({
   SessionPersistenceNotice: mocks.sessionPersistenceNotice,
 }));
@@ -245,6 +247,7 @@ beforeEach(() => {
   mocks.useCoachGameChanges.mockReset();
   mocks.useDatabaseContentValidation.mockReset();
   mocks.useDocumentLanguage.mockReset();
+  mocks.useSpellCheck.mockReset();
   mocks.sessionPersistenceNotice.mockClear();
   mocks.automaticStockfishNotice.mockClear();
   mocks.notifications.mockClear();
@@ -986,6 +989,7 @@ describe("App", () => {
     expect(mocks.automaticStockfishNotice).toHaveBeenCalled();
     expect(mocks.useDatabaseContentValidation).toHaveBeenCalled();
     expect(mocks.useDocumentLanguage).toHaveBeenCalled();
+    expect(mocks.useSpellCheck).toHaveBeenCalled();
     expect(container.querySelectorAll("[data-tooltip-host]")).toHaveLength(1);
   });
 

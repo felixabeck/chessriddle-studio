@@ -2271,6 +2271,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         chessriddle_open_page: { result: null },
         open_external_url: { result: null },
         print_webview: { result: null },
+        set_spell_check: { result: "applied" },
         close_settled_window: { result: null },
         library_sync_snapshot: {
             result: {

@@ -89,9 +89,11 @@ export interface SettingsBuildFacts {
     platform: string | undefined;
     /** Whether the Coach feature is available in this build. */
     coachEnabled: boolean;
+    /** Spell checking is on, but this system has no dictionary for it; absent means unknown. */
+    spellCheckDictionaryMissing?: boolean;
 }
 
-/** The facts of this build; `coachEnabled` is the one that is known only at run time. */
+/** The facts of this build, with `coachEnabled` from run time and nothing about dictionaries. */
 export function settingsBuildFacts(coachEnabled: boolean): SettingsBuildFacts {
     return { platform: import.meta.env.VITE_PLATFORM as string | undefined, coachEnabled };
 }
@@ -645,7 +647,9 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             id: "spell-check",
             category: "general",
             title: t("Settings.Inputs.SpellCheck"),
-            description: t("Settings.Inputs.SpellCheck.Desc"),
+            description: facts.spellCheckDictionaryMissing
+                ? t("Settings.Inputs.SpellCheck.NoDictionary")
+                : t("Settings.Inputs.SpellCheck.Desc"),
             keywords: ["spell", "check", "grammar"],
             shown: true,
         },

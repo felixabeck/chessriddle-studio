@@ -181,6 +181,7 @@
           "src/utils/preparationReference.ts",
           "src/utils/preparationRun.ts",
           "src/utils/quickPreparation.ts",
+          "src/utils/spellCheck.ts",
           "src/utils/startPreparationRun.ts",
           "src/utils/workspaceListing.ts",
           "src/utils/writtenFiles.ts"
