@@ -44271,7 +44271,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### Rename tab opens with the focus on its close button, so a typed name is lost and Enter closes the dialog
 
-* **ID:** f-20261230-33 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-33 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/components/tabs/TabCommands.tsx:774-794` (`autoFocus` at `:780`); focus rule in `node_modules/@mantine/hooks/esm/use-focus-trap/use-focus-trap.mjs` (`focusNode`)
@@ -44280,6 +44280,8 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Put `data-autofocus` on the field instead of `autoFocus`, as `src/components/files/LibraryDialogs.tsx:51`, `src/components/boards/GameNameModal.tsx` and `src/components/boards/PositionNameModal.tsx` do. Do not teach the focus trap to respect `autoFocus`: the attribute leaves no trace in the DOM.
 * **Proof:** Browser test beside the rename tests in `e2e/workspace-tabs.spec.ts`: F2, type, Enter without a click; the tab has the new name (red today). jsdom needs the timer of the focus trap to run first.
 * **Prior art:** No entry on this focus. How it was checked: WebKit and Chromium on the mocked app; after F2 the focus is on "Close dialog", after typing the field still says "New Tab", after Enter the dialog is gone and the name unchanged.
+* **Handled (2026-12-31, drain, Claude Code Opus 5.6, agy lenses):** the name field carries `data-autofocus` instead of `autoFocus`, so the dialog's focus trap puts the focus into it. Enter while an input method composes no longer saves (found in review). Browser tests in `e2e/workspace-tabs.spec.ts` rename by F2 (red on the old code) and from the tab menu, without a click. `QuitConfirmModal` keeps its `autoFocus`: it has no close button, so Cancel is the first element anyway.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"5b44caf5e63b82e58da7b2264c7e0f24fed8b3931fba3b37df743bfd8397d2e4","header_sha256":"fb176a03649b496111d0ecb82f9ee1345738be9391575717f1e1492a2c1cc333","header_status":"handled","input_sha256":"43131edf8fae05e054f5bd973ca6b8aba55459fad349d5d82034183220103b2b","kind":"mutation-receipt","operation":"2e440f3f607da6b4bb2c5c7b5b16fa8710ca82177ec48f02c7e59ca0e0413e09","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-33"],"target":"f-20261230-33","v":1} -->
 
 ### Feedback, the custom pattern editor, the engine JSON and Add engine from file throw away the input on Escape or a click outside without asking
 
