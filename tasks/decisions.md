@@ -24413,3 +24413,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The board route itself grows by about 200 B for the boundary; the rest is a different split of shared chunks. The base was already at its ceiling. Margins: Entry 582 B, largest lazy 1,603 B. Reversal path: restore 944,000 B once a smaller production build fits it.
 * **Decided by:** Claude Code (Opus 5.6), drain session ebd50a1f, full auto, 2026-12-31 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c081239fc69ed5750fe1a25b96e1a3b9d103c9a1d05518b08ee59f9b7cfc5fff","input_sha256":"48289114ced9f04a71c2596b3157d11f5797da23624615477dbc61c4ad0963a6","kind":"mutation-receipt","operation":"66cb039eb7f743030f6d8bfa371f9115584c4c03b9b2eb686e580baefc1d7e00","options":{"section":null},"request_id_sha256":null,"results":["d-20261231-01"],"target":"decisions-ledger","v":1} -->
+
+### d-20261231-02 — Where does the crash page take the stack from, and does `AppError` keep `diagnostic`?
+
+* **Question:** Where does the crash page take the stack from, and does `AppError` keep `diagnostic`?
+* **Governs:** f-20261230-105
+* **Chosen:** `safeStack` in `src/platform/errors.ts` redacts and shortens the stack of the thrown error for the two readers that need it, the native log and the copy button. `AppError.diagnostic` is deleted. This supersedes only the clause of d-20260901-35 about `diagnostic`; `normalizeError` stays idempotent and the unredacted cause is still never kept. Paths are redacted whole: `file://` addresses and Unix directories with spaces were left partly readable before.
+* **Rejected:** Filling `diagnostic` in `normalizeError`: every command failure would carry a stack that only one page reads. Printing the stack on the page: a release's stack names only bundle positions and fills a narrow tab. Putting the stack into the feedback form: the player is meant to read and edit that text.
+* **Reason:** Nothing ever filled the field, so the copy button never appeared for a crash. Reversal path: `describeCrash` in `src/components/crashReport.ts` is the only caller that decides what a crash shows, copies and logs.
+* **Decided by:** Claude Code (Opus 5.6), drain session ebd50a1f, full auto, 2026-12-31 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"57660c19e5f12aa80707f0267a585431ec70fab6ac8747f694a73e7ccddac342","input_sha256":"3323952e95020480dc9f91256081a56aeab63ed8de7bf62665bda22ed6efcd1e","kind":"mutation-receipt","operation":"63ed51eecb2670abbfac7908bde64bd4f65a32fc6090109066f55d3aa50260b4","options":{"section":null},"request_id_sha256":null,"results":["d-20261231-02"],"target":"decisions-ledger","v":1} -->
