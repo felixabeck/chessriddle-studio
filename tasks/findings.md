@@ -43817,7 +43817,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The hosted Ajedrez Data Correspondence database still has about 48,000 empty or repeated games, although the docs say every file ships cleaned
 
-* **ID:** f-20261230-09 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** felix-decision
+* **ID:** f-20261230-09 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `src/catalogs/databases.json`, entry "Ajedrez Data Correspondence"; `docs/catalog-databases.md:15-31` ("Every file ships cleaned")
@@ -43832,6 +43832,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Recommend:** (a), as already done for Lumbra and Lichess. Strongest case against it: about 267 different games disappear, and in 114 cases the remaining game names another opponent.
   * **Product impact:** everyone who installs this database sees shorter lists without repeated and empty games, and statistics that no longer count copies.
   * **Session:** 4efc129b-765b-4a3d-acb5-11ee125548ce
+* **Decision made:** (a) Publish the cleaned Ajedrez Data Correspondence file as data release 2024-08.2. — Felix: Felix, 2026-12-31, on the recommendation to publish the cleaned file as release 2024-08.2: "Do everything as you recommend."
 
 ### Four build commands in file headers run no test since the crate split, and the manifest document describes the database credit wrongly
 
