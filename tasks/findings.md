@@ -45597,3 +45597,20 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** The `rust-windows-test` job is red, so every code push from every session is refused until it is green. The application is not affected: it has one store, which closes its own handles before it moves the file.
 * **Fix direction:** Shut the first store down before the damaged file is written, as the other restore tests do.
 * **Proof:** `rust-windows-test` green on the pushed commit.
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### The daily mutation run is red: cancelling the flush timer in `discardPending` has no effect a test could see
+
+* **ID:** f-20261231-07 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 52940556457
+* **Repair owner:** 95b5bdd4-1d9d-40d7-921f-82a9df5ebf78 on tuxedo-atlas, 2026-12-31T11:33:09Z
+* **Found by:** Claude Code (Opus 5.6), build run of the Coach's jobs, remote CI check before a push, 2026-12-31. The run tested 025e7c77b, which does not contain that build.
+* **Where:** `src/state/store/tabStorage.ts`, `discardPending`, added by 5223437c6.
+* **Defect:** Three mutants of `if (this.flushTimeout) { clearTimeout(...); ... }` survive, so the package `workspace-storage` scores 99.84 instead of 100. The block does nothing that matters: `pending.clear()` leaves the timer nothing to write, and `scheduleFlush` cancels an old timer itself.
+* **Failure scenario:** The job `frontend-mutation (workspace-storage)` stays red, and every code push from every session is refused until a handled finding cites the run.
+* **Fix direction:** Remove the block.
+* **Proof:** The tests of the wipe stay green, among them the one that a waiting tree does not come back on `beforeunload`.
