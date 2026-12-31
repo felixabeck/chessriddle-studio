@@ -416,6 +416,109 @@ test("an action that changes the file tells its views after the listing refresh,
   expect(fileWriteRevision(collection.file)).toBe(before + 2);
 });
 
+const detail = (
+  <MissingCollectionDetail
+    collections={[]}
+    collection={collection}
+    workspace={workspace}
+    files={[sourceFile]}
+  />
+);
+
+test.each([false, true])(
+  "a failed action is reported once with its file's name, pane left: %s",
+  async (left) => {
+    const append = Promise.withResolvers<never>();
+    mocks.appendCollectionGames.mockReturnValueOnce(append.promise);
+    await render(detail);
+    await act(async () => button("Databases.Settings.AddGames").click());
+    expect(mocks.appendCollectionGames).toHaveBeenCalledOnce();
+    if (left) await render(null);
+    await act(async () => append.reject(new Error("disk full")));
+    expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ color: "danger", title: "Source", message: "disk full" }),
+    );
+  },
+);
+
+test("a confirmed append warns nowhere", async () => {
+  mocks.appendCollectionGames.mockResolvedValueOnce({
+    appended: 1,
+    committed: true,
+    indexReady: true,
+    durabilityConfirmed: true,
+  });
+  await render(detail);
+  await act(async () => button("Databases.Settings.AddGames").click());
+  expect(mocks.appendCollectionGames).toHaveBeenCalledOnce();
+  expect(host.textContent).not.toContain(label("Collections.CommittedPending"));
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+test("an unconfirmed append whose pane is left during the refresh still warns", async () => {
+  const listing = Promise.withResolvers<null>();
+  let reads = 0;
+  function Listing() {
+    useSWR(["file-workspace", "root"], () => (reads++ === 0 ? null : listing.promise));
+    return null;
+  }
+  const page = (open: boolean) => (
+    <>
+      <Listing />
+      {open && detail}
+    </>
+  );
+  await render(page(true));
+  await act(async () => button("Databases.Settings.AddGames").click());
+  await vi.waitFor(() => expect(reads).toBe(2));
+  expect(host.textContent).toContain(label("Collections.CommittedPending"));
+  await render(page(false));
+  await act(async () => listing.resolve(null));
+  expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ title: "Source", message: label("Collections.CommittedPending") }),
+  );
+});
+
+test("an unconfirmed append warns in the open pane, and as a message naming the file after it was left", async () => {
+  await render(detail);
+  await act(async () => button("Databases.Settings.AddGames").click());
+  expect(host.textContent).toContain(label("Collections.CommittedPending"));
+  expect(mocks.notify).not.toHaveBeenCalled();
+
+  const append = Promise.withResolvers<object>();
+  mocks.appendCollectionGames.mockReturnValueOnce(append.promise);
+  await act(async () => button("Databases.Settings.AddGames").click());
+  await render(null);
+  await act(async () =>
+    append.resolve({ appended: 1, committed: true, indexReady: true, durabilityConfirmed: false }),
+  );
+  expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
+    color: "warning",
+    title: "Source",
+    message: label("Collections.CommittedPending"),
+    autoClose: false,
+  });
+});
+
+test.each([false, true])("a cancelled file choice says nothing, pane left: %s", async (left) => {
+  const choice = Promise.withResolvers<null>();
+  mocks.pickPgnFile.mockReturnValueOnce(choice.promise);
+  await render(detail);
+  await act(async () => button("Databases.Settings.AddGames").click());
+  if (left) await render(null);
+  await act(async () => choice.resolve(null));
+  expect(mocks.appendCollectionGames).not.toHaveBeenCalled();
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+test("an action cancelled natively says nothing", async () => {
+  mocks.rebuildLinkedCollection.mockRejectedValueOnce(new Error("Cancellation"));
+  await render(detail);
+  await choose("Collections.Rebuild");
+  expect(mocks.rebuildLinkedCollection).toHaveBeenCalledOnce();
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
 test("New game in ready linked detail creates the same database draft and does not append", async () => {
   await render(
     <MissingCollectionDetail
@@ -783,7 +886,7 @@ test("pair migration explicitly selects the PGN version and passes its native ca
   ]);
 });
 
-test("migration database replacement resets its form and request while obsolete refusal cannot notify or close the new owner", async () => {
+test("migration database replacement resets its form and request while an obsolete refusal names its own database and cannot close the new owner", async () => {
   const database = {
     type: "success" as const,
     file: collection.retiredDatabase!,
@@ -834,10 +937,16 @@ test("migration database replacement resets its form and request while obsolete 
   );
   expect(input("Collections.Source").value).toBe("");
   expect(inheritedPending).toBe(false);
-  expect(mocks.notify).not.toHaveBeenCalled();
+  expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ color: "danger", title: "First", message: "old archive refused" }),
+  );
   expect(close).not.toHaveBeenCalled();
   mocks.migrateLinkedCollection.mockRejectedValueOnce(new Error("new archive refused"));
   await act(async () => button("Collections.Migrate").click());
+  expect(mocks.notify).toHaveBeenCalledTimes(2);
+  expect(mocks.notify).toHaveBeenLastCalledWith(
+    expect.objectContaining({ title: "Second", message: "new archive refused" }),
+  );
   expect(mocks.migrateLinkedCollection.mock.calls[1][0]).not.toBe(requestA);
   mocks.migrateLinkedCollection.mockResolvedValueOnce(null);
   await act(async () => button("Collections.Migrate").click());

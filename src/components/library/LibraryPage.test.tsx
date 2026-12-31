@@ -906,7 +906,13 @@ test.each(["warning", "error"])(
     expect
       .soft(host.textContent, "B must not display A append warning")
       .not.toContain("The PGN was committed, but completion could not be fully confirmed");
-    expect.soft(mocks.notify, "A obsolete failure must not notify B").not.toHaveBeenCalled();
+    // Reported all the same, under the name of A's file.
+    expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        color: outcome === "warning" ? "warning" : "danger",
+        title: file.name,
+      }),
+    );
   },
 );
 

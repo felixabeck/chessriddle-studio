@@ -1,4 +1,5 @@
 import { Alert, Button, Group, Select, Stack, Text, TextInput } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
 import { useAtom, useSetAtom, useStore } from "jotai";
 import { FilePlus, RefreshCw, Search, Star, Trash2, UserPen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -37,7 +38,8 @@ import { forgetDeletedDatabase } from "@/components/databases/forgetDeletedDatab
 
 /**
  * What can be done with the linked collection of a Library file: its state, and every action on it
- * behind one flight, so two of them never run at once.
+ * behind one flight, so two of them never run at once while the pane stays open. An action goes on
+ * after the pane was left; from then on the native locks and the generation check protect the file.
  */
 export function useLinkedCollection(collection: CollectionDescriptor) {
   const { t } = useTranslation();
@@ -59,7 +61,8 @@ export function useLinkedCollection(collection: CollectionDescriptor) {
     };
   }, []);
   /**
-   * Whether the action went through; a failure is reported here. `writesFile` names an action that
+   * Whether the action went through; a failure is reported here, also after the pane was left, and
+   * names the file because another one may be on screen by then. `writesFile` names an action that
    * changes the games of the collection's file.
    */
   async function run(action: () => Promise<unknown>, writesFile = false): Promise<boolean> {
@@ -87,17 +90,33 @@ export function useLinkedCollection(collection: CollectionDescriptor) {
       await refresh();
       return true;
     } catch (error) {
-      if (mounted.current) notifyUnlessCancelled(t("Common.Error"), error);
+      notifyUnlessCancelled(current.name, error);
       return false;
     } finally {
       flight.current = false;
       if (mounted.current) setPending(false);
     }
   }
-  async function append(input: FileWorkspaceHandle) {
-    const outcome = await tauri.appendCollectionGames(current.id, input);
-    if ((!outcome.indexReady || !outcome.durabilityConfirmed) && mounted.current)
-      setMessage(t("Collections.CommittedPending"));
+  /** Adds the games of the file `choose` gives; without one, nothing is added. */
+  async function append(choose: () => Promise<FileWorkspaceHandle | undefined>): Promise<boolean> {
+    const warning = t("Collections.CommittedPending");
+    let unconfirmed = false;
+    const done = await run(async () => {
+      const input = await choose();
+      if (!input) return;
+      const outcome = await tauri.appendCollectionGames(current.id, input);
+      unconfirmed = !outcome.indexReady || !outcome.durabilityConfirmed;
+      if (unconfirmed && mounted.current) setMessage(warning);
+    }, true);
+    // Only now: the pane, and its notice with it, may also be left during the refresh.
+    if (unconfirmed && !mounted.current)
+      notifications.show({
+        color: "warning",
+        title: current.name,
+        message: warning,
+        autoClose: false,
+      });
+    return done;
   }
   const { database } = current;
   const ready =
@@ -122,12 +141,8 @@ export function useLinkedCollection(collection: CollectionDescriptor) {
     open: () => {
       if (database) openDatabaseTab({ database, navigate });
     },
-    addGames: () =>
-      run(async () => {
-        const input = await pickPgnFile();
-        if (input) await append(input.handle);
-      }, true),
-    retryAppend: (batch: FileWorkspaceHandle) => run(() => append(batch), true),
+    addGames: () => append(async () => (await pickPgnFile())?.handle),
+    retryAppend: (batch: FileWorkspaceHandle) => append(async () => batch),
     rebuild: () => run(() => tauri.rebuildLinkedCollection(current.id, true)),
     /** `replaced` is the collection `file` had until now; its index is deleted. */
     relink: (
@@ -669,7 +684,8 @@ function CollectionMigrationForm({
       }
       if (mounted.current) onClose();
     } catch (error) {
-      if (mounted.current) notifyUnlessCancelled(t("Common.Error"), error);
+      // Named, because another database may be on screen by then.
+      notifyUnlessCancelled(database.title, error);
     } finally {
       flight.current = false;
       if (mounted.current) setPending(false);
