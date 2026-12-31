@@ -45081,7 +45081,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A failed action on a games file is never reported once another file is selected
 
-* **ID:** f-20261230-88 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-88 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/library/LinkedCollection.tsx:80 (error only while mounted), :89-90 (warning only while mounted), :41-50; src/components/files/FileWorkspaceDetail.tsx:80-88 (the pane is keyed by collection)
@@ -45090,6 +45090,10 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Always notify in run, and name the file, because another one may be on screen by then. When the pane is gone, show the 'do not repeat' warning as a message; while it is open, keep the notice in the pane. Keep the mounted check only for the pane's own state (setPending, setMessage). Keep the key by collection: it prevents the message of one file from appearing at another. Correct the comment at :30-33: one action at a time holds only while the pane stays open; after that the native locks and the generation check protect the file.
 * **Proof:** The run turned into a test: one message with the file's name in both cases, and the append warning appears after leaving. A cancelled file choice still says nothing.
 * **Prior art:** The review recorded at tasks/findings.md:14504 (f-20261004-15, October) asked that a late result belongs to its own collection. The key solved the wrong display and left this loss. No other entry.
+* **Closed (2026-12-31):** f99ac3b94. Every failed action on a linked games file is reported, also after its pane was left, with the file's name as the title. The warning not to repeat an unconfirmed append stays in the open pane and becomes a message that does not close by itself once the pane was left, also when that happens during the refresh after the append. Linking a database to a PGN file (CollectionMigrationForm) had the same loss and is fixed the same way with the database's title. Two older tests asked for silence because an unnamed late message would have been taken for the file on screen; the name replaces that reason. d4bfc7d12: the same form also wrote back an old copy of the Coach's look-up switches.
+* **Proof:** with the old source 4 of the new or changed tests in LinkedCollection.test.tsx are red; 611 related tests are green. In the browser container the late error and the late warning appeared with the first file's name while another file was selected, at 1440 px and at 320 px with 200 % text (temporary spec, not kept). Lenses on agy: round 1 with six, closure with four, all approved.
+* **Not taken:** the log-only notice of an account download without an open card (src/state/accountDownload.ts), because the player repeats nothing by hand there. Same loss elsewhere, filed separately: deleting a game (useDeleteDatabaseGame.ts) and turning the board in the preview (FileCard.tsx).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"77624354b900955755d6a7340c9e8c6c682618d1ddc09b57a45f0732922ecdbc","header_sha256":"e93e39a68eaf135a5dd69aa5143b3787a4774e8e48c12d49707f6848fca971c6","header_status":"handled","input_sha256":"38e55e649e063c19cd5678bcc17417f4ea17c663a131c9d6da1dbba6e05c693a","kind":"mutation-receipt","operation":"65bfe6d8f282463554e7e484073ec3533569458f3d9e2ea53b6748281540d4f1","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-88"],"target":"f-20261230-88","v":1} -->
 
 ### Returning to the Library keeps the selected file but shows the top of the list, and the Tab key starts at the first row
 
