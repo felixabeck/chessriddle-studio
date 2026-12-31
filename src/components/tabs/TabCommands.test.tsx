@@ -769,13 +769,8 @@ test.each(offBoardActivationCases)(
 );
 
 test("showPageTab restores last href, returns a Promise, falls back on rejection, and resets on closePageTab", async () => {
-  const {
-    clearSettingsScroll,
-    getSettingsScrollGeneration,
-    readSettingsScroll,
-    recordSettingsScroll,
-  } = await import("@/state/settingsNavigation");
-  clearSettingsScroll();
+  const { settingsScroll, settingsScrollKeyId } = await import("@/state/settingsNavigation");
+  settingsScroll.clear();
   sessionStorage.clear();
   localStorage.clear();
 
@@ -784,8 +779,12 @@ test("showPageTab restores last href, returns a Promise, falls back on rejection
   fixtures.href = "/settings?category=sound";
   await renderOwner();
 
-  const genBeforeClose = getSettingsScrollGeneration();
-  recordSettingsScroll({ mode: "category", category: "sound" }, 220, genBeforeClose);
+  const genBeforeClose = settingsScroll.generation();
+  settingsScroll.record(
+    settingsScrollKeyId({ mode: "category", category: "sound" }),
+    220,
+    genBeforeClose,
+  );
 
   // Already on Settings: showPageTab resolves without navigating.
   await act(async () => {
@@ -880,16 +879,48 @@ test("showPageTab restores last href, returns a Promise, falls back on rejection
   await act(async () => {
     latest!.closePageTab("settings");
   });
-  expect(getSettingsScrollGeneration()).toBeGreaterThan(genBeforeClose);
-  expect(readSettingsScroll({ mode: "category", category: "sound" })).toBeUndefined();
+  expect(settingsScroll.generation()).toBeGreaterThan(genBeforeClose);
+  expect(
+    settingsScroll.read(settingsScrollKeyId({ mode: "category", category: "sound" })),
+  ).toBeUndefined();
   // Stale generation write after close is ignored.
-  recordSettingsScroll({ mode: "category", category: "board" }, 180, genBeforeClose);
-  expect(readSettingsScroll({ mode: "category", category: "board" })).toBeUndefined();
+  settingsScroll.record(
+    settingsScrollKeyId({ mode: "category", category: "board" }),
+    180,
+    genBeforeClose,
+  );
+  expect(
+    settingsScroll.read(settingsScrollKeyId({ mode: "category", category: "board" })),
+  ).toBeUndefined();
 
   await act(async () => {
     await latest!.showPageTab("settings");
   });
   expect(fixtures.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/settings" });
+});
+
+test("closing the Guide tab forgets its topic and its offsets, and leaves Settings' alone", async () => {
+  const { guideScroll } = await import("@/state/scrollMemory");
+  const { settingsScroll, settingsScrollKeyId } = await import("@/state/settingsNavigation");
+  const sound = settingsScrollKeyId({ mode: "category", category: "sound" });
+  guideScroll.record("puzzles", 300, guideScroll.generation());
+  settingsScroll.record(sound, 120, settingsScroll.generation());
+  fixtures.pathname = "/guide";
+  fixtures.href = "/guide?topic=puzzles";
+  await renderOwner();
+  fixtures.pathname = "/library";
+  fixtures.href = "/library";
+  await renderOwner();
+
+  await act(async () => latest!.showPageTab("guide"));
+  expect(fixtures.navigate).toHaveBeenLastCalledWith({ href: "/guide?topic=puzzles" });
+
+  await act(async () => latest!.closePageTab("guide"));
+  expect(guideScroll.read("puzzles")).toBeUndefined();
+  expect(settingsScroll.read(sound)).toBe(120);
+  await act(async () => latest!.showPageTab("guide"));
+  expect(fixtures.navigate).toHaveBeenLastCalledWith({ to: "/guide" });
+  settingsScroll.clear();
 });
 
 function seedAnalysisTabs() {

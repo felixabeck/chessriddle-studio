@@ -1,6 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import { atom, createStore, Provider } from "jotai";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildHelpTargets } from "@/components/assistant/targets";
@@ -11,6 +11,7 @@ import {
   type TopicBundleLoader,
 } from "@/components/assistant/topics";
 import { rawHelpTopics } from "@/components/assistant/topics/bundle";
+import { guideScroll } from "@/state/scrollMemory";
 import { settingsNavigationRequestAtom } from "@/state/settingsNavigation";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -37,6 +38,23 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mocks.navigate,
+}));
+/** The address of the Guide: `navigate` writes the search that the page reads. */
+const address = vi.hoisted(() => ({
+  search: {} as { topic?: string },
+  listeners: new Set<() => void>(),
+}));
+vi.mock("@/routes/guide", () => ({
+  Route: {
+    useSearch: () =>
+      useSyncExternalStore(
+        (listener) => {
+          address.listeners.add(listener);
+          return () => address.listeners.delete(listener);
+        },
+        () => address.search,
+      ),
+  },
 }));
 vi.mock("@/components/tabs/TabCommands", () => ({
   useTabCommands: () => ({ newTab: mocks.newTab, showPageTab: mocks.showPageTab }),
@@ -119,7 +137,13 @@ beforeEach(() => {
     if (!options) return template;
     return template.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => options[name] ?? "");
   };
-  mocks.navigate.mockResolvedValue(undefined);
+  address.search = {};
+  guideScroll.clear();
+  mocks.navigate.mockImplementation(async (target: { to: string; search?: object }) => {
+    if (target.to !== "/guide") return;
+    address.search = target.search ?? {};
+    address.listeners.forEach((listener) => listener());
+  });
   mocks.showPageTab.mockResolvedValue(undefined);
   mocks.logError.mockResolvedValue(undefined);
   atoms = createStore();
@@ -593,31 +617,81 @@ test("each tab and panel header shows its topic emoji and each tab carries its g
   expect(observed).toEqual(expected);
 });
 
-test("switching topics scrolls the content back to the top", async () => {
+const viewportOf = () => host.querySelector<HTMLElement>(".mantine-ScrollArea-viewport")!;
+
+async function scrollGuideTo(top: number) {
+  const viewport = viewportOf();
+  viewport.scrollTop = top;
+  await act(async () => viewport.dispatchEvent(new Event("scroll")));
+}
+
+const clickTopic = (id: string) =>
+  act(async () =>
+    host.querySelector<HTMLButtonElement>(`[role="tab"][data-topic-id="${id}"]`)!.click(),
+  );
+
+const shownTopic = () =>
+  host.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.dataset.topicId;
+
+test("the topic is in the address, except the first, and an unknown one shows the first", async () => {
+  address.search = { topic: "puzzles" };
   await renderGuide();
+  expect(shownTopic()).toBe("puzzles");
 
-  const viewport = host.querySelector<HTMLElement>(".mantine-ScrollArea-viewport")!;
-  expect(viewport).not.toBeNull();
-  let scrollTop = 600;
-  Object.defineProperty(viewport, "scrollTop", {
-    configurable: true,
-    get: () => scrollTop,
-    set: (value: number) => {
-      scrollTop = value;
-    },
-  });
+  await clickTopic("engines");
+  expect(mocks.navigate).toHaveBeenLastCalledWith({ to: "/guide", search: { topic: "engines" } });
+  await clickTopic(HELP_TOPIC_ORDER[0]);
+  expect(mocks.navigate).toHaveBeenLastCalledWith({ to: "/guide", search: { topic: undefined } });
+  expect(shownTopic()).toBe(HELP_TOPIC_ORDER[0]);
 
-  const nextButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
-    btn.textContent?.startsWith("Next:"),
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  address.search = { topic: "no-such-topic" };
+  await renderGuide();
+  expect(shownTopic()).toBe(HELP_TOPIC_ORDER[0]);
+});
+
+test("each topic keeps its offset, a new one starts at the top, and Next starts at the top", async () => {
+  await renderGuide();
+  await scrollGuideTo(600);
+
+  await clickTopic("analysis-board");
+  expect(viewportOf().scrollTop).toBe(0);
+  await scrollGuideTo(450);
+
+  await clickTopic(HELP_TOPIC_ORDER[0]);
+  expect(viewportOf().scrollTop).toBe(600);
+
+  expect(HELP_TOPIC_ORDER[1]).toBe("analysis-board");
+  const next = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+    button.textContent?.startsWith("Next:"),
   )!;
-  await act(async () => {
-    nextButton.click();
-  });
-  expect(scrollTop).toBe(0);
+  await act(async () => next.click());
+  expect(shownTopic()).toBe("analysis-board");
+  expect(viewportOf().scrollTop).toBe(0);
+});
 
-  scrollTop = 450;
-  await act(async () => {
-    host.querySelector<HTMLButtonElement>('[role="tab"][data-topic-id="feedback"]')!.click();
-  });
-  expect(scrollTop).toBe(0);
+test("the offset comes back once the topics have loaded, after a remount and after a language change", async () => {
+  address.search = { topic: "puzzles" };
+  await renderGuide();
+  await scrollGuideTo(320);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+
+  const pending = deferred<Awaited<ReturnType<TopicBundleLoader>>>();
+  setHelpTopicsLoaderForTests(() => pending.promise);
+  await renderGuide();
+  expect(viewportOf()).toBeNull();
+  await act(async () => pending.resolve(rawHelpTopics));
+  expect(shownTopic()).toBe("puzzles");
+  expect(viewportOf().scrollTop).toBe(320);
+
+  // Another language loads the topics again, into a new scroll area.
+  const before = viewportOf();
+  mocks.language = "de-DE";
+  await renderGuide();
+  expect(viewportOf()).not.toBe(before);
+  expect(viewportOf().scrollTop).toBe(320);
+  await scrollGuideTo(90);
+  expect(guideScroll.read("puzzles")).toBe(90);
 });

@@ -28,10 +28,10 @@ import {
 } from "@/state/atoms";
 import { readRestoreOpenTabsPreference, RESTORE_OPEN_TABS_KEY } from "@/state/restoreOpenTabs";
 import {
-  clearSettingsScroll,
-  readSettingsScroll,
   requestSettingsNavigation,
   settingsNavigationRequestAtom,
+  settingsScroll,
+  settingsScrollKeyId,
 } from "@/state/settingsNavigation";
 import { Route as SettingsRoute } from "@/routes/settings";
 import { changeLocale, supportedLocales } from "@/i18n";
@@ -196,6 +196,11 @@ installInlineComputedStyleStub();
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 const originalScroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+
+/** The setting rows a spy on `scrollIntoView` saw; the list of categories scrolls its own entry. */
+function scrolledRows(spy: { mock: { instances: unknown[] } }): Element[] {
+  return (spy.mock.instances as Element[]).filter((node) => node.matches("[data-setting-id]"));
+}
 beforeEach(() => {
   Object.defineProperty(Element.prototype, "scrollIntoView", {
     configurable: true,
@@ -207,7 +212,7 @@ afterEach(async () => {
   host?.remove();
   localStorage.clear();
   sessionStorage.clear();
-  clearSettingsScroll();
+  settingsScroll.clear();
   translation.t = translation.identity;
   layout.compact = false;
   coach.enabled = false;
@@ -880,8 +885,7 @@ test("a request for a setting selects its category, marks its row, scrolls it in
   const row = host.querySelector<HTMLElement>('[data-setting-id="volume"]')!;
   expect(row.getAttribute("data-highlighted")).toBe("true");
   expect(host.querySelectorAll("[data-highlighted]")).toHaveLength(1);
-  expect(scrollSpy).toHaveBeenCalledTimes(1);
-  expect(scrollSpy.mock.instances[0]).toBe(row);
+  expect(scrolledRows(scrollSpy)).toEqual([row]);
   expect(atoms.get(settingsNavigationRequestAtom)).toBeNull();
 });
 
@@ -959,7 +963,7 @@ test("a consumed request writes the category to the URL and remount keeps it whi
       ?.getAttribute("data-settings-category"),
   ).toBe("sound");
   expect(secondHost.querySelectorAll("[data-highlighted]")).toHaveLength(0);
-  expect(scrollSpy).not.toHaveBeenCalled();
+  expect(scrolledRows(scrollSpy)).toEqual([]);
 });
 
 test("a newer request replaces an unconsumed one before Settings mounts", async () => {
@@ -1101,7 +1105,7 @@ test("navigation to a hidden highlight dependent reveals and scrolls to it", asy
       .querySelector('[role="tab"][aria-selected="true"]')
       ?.getAttribute("data-settings-category"),
   ).toBe("board");
-  expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  expect(scrolledRows(Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>)).toContain(row);
   expect(atoms.get(moveHighlightAtom)).toBe(false);
 });
 
@@ -1616,7 +1620,9 @@ test("remount restores saved scroll for category and search viewports; category 
   await act(async () => {
     categoryViewport.dispatchEvent(new Event("scroll"));
   });
-  expect(readSettingsScroll({ mode: "category", category: "board" })).toBe(260);
+  expect(settingsScroll.read(settingsScrollKeyId({ mode: "category", category: "board" }))).toBe(
+    260,
+  );
   expect(Object.entries(localStorage)).toEqual(localBefore);
   expect(Object.entries(sessionStorage)).toEqual(sessionBefore);
 
@@ -1626,8 +1632,12 @@ test("remount restores saved scroll for category and search viewports; category 
   });
   await vi.waitFor(() => expect(router.state.location.href).toBe("/settings?category=sound"));
   expect(categoryViewport.scrollTop).toBe(0);
-  expect(readSettingsScroll({ mode: "category", category: "sound" })).toBeUndefined();
-  expect(readSettingsScroll({ mode: "category", category: "board" })).toBe(260);
+  expect(
+    settingsScroll.read(settingsScrollKeyId({ mode: "category", category: "sound" })),
+  ).toBeUndefined();
+  expect(settingsScroll.read(settingsScrollKeyId({ mode: "category", category: "board" }))).toBe(
+    260,
+  );
 
   // Scroll Sound to 140, unmount, remount at /settings?category=sound -> restores 140.
   categoryViewport.scrollTop = 140;
@@ -1677,7 +1687,7 @@ test("remount restores saved scroll for category and search viewports; category 
 
   // Simulate closePageTab("settings") clearing scroll & bumping generation while still mounted:
   // a late scroll event + unmount must NOT rewrite scroll, and later Board starts at 0.
-  clearSettingsScroll();
+  settingsScroll.clear();
   remountSearchViewport.scrollTop = 333;
   await act(async () => {
     remountSearchViewport.dispatchEvent(new Event("scroll"));
@@ -1685,8 +1695,10 @@ test("remount restores saved scroll for category and search viewports; category 
   await act(async () => root!.unmount());
   searchRemount.remove();
   root = undefined;
-  expect(readSettingsScroll({ mode: "search", q: "font" })).toBeUndefined();
-  expect(readSettingsScroll({ mode: "category", category: "board" })).toBeUndefined();
+  expect(settingsScroll.read(settingsScrollKeyId({ mode: "search", q: "font" }))).toBeUndefined();
+  expect(
+    settingsScroll.read(settingsScrollKeyId({ mode: "category", category: "board" })),
+  ).toBeUndefined();
 
   const { host: freshBoard } = await renderSettingsPage(createStore(), "/settings");
   expect(freshBoard.querySelector<HTMLDivElement>(".mantine-ScrollArea-viewport")!.scrollTop).toBe(
@@ -1727,7 +1739,7 @@ test("live navigation request does not restore saved scroll and successful scrol
     requestSettingsNavigation({ kind: "setting", settingId: "volume" }, atoms);
     const { host: secondHost } = await renderSettingsPage(atoms, "/settings?category=sound");
     expect(scrollToMock).not.toHaveBeenCalledWith(expect.objectContaining({ top: 280 }));
-    expect(scrollIntoViewMock).toHaveBeenCalledOnce();
+    expect(scrolledRows(scrollIntoViewMock)).toHaveLength(1);
     expect(
       secondHost.querySelector<HTMLDivElement>(".mantine-ScrollArea-viewport")!.scrollTop,
     ).toBe(412);
@@ -1777,7 +1789,7 @@ test("missing scrollTo fails open, and unresolvable pendingScroll clears only on
   await act(async () => {
     await router.navigate({ to: "/settings", search: { category: "sound" } });
   });
-  expect(scrollSpy).not.toHaveBeenCalled();
+  expect(scrolledRows(scrollSpy)).toEqual([]);
 
   // Row missing before the category URL commits does NOT clear pendingScroll prematurely:
   // starting from Board, requesting volume waits for category=sound to commit and then scrolls volume into view.
@@ -1786,7 +1798,8 @@ test("missing scrollTo fails open, and unresolvable pendingScroll clears only on
   });
   const categoriesAtScroll: Array<string | null> = [];
   scrollSpy.mockClear();
-  scrollSpy.mockImplementation(() => {
+  scrollSpy.mockImplementation(function (this: Element) {
+    if (!this.matches("[data-setting-id]")) return;
     categoriesAtScroll.push(
       mountedHost
         .querySelector('[role="tab"][aria-selected="true"]')
@@ -1797,7 +1810,6 @@ test("missing scrollTo fails open, and unresolvable pendingScroll clears only on
     requestSettingsNavigation({ kind: "setting", settingId: "volume" }, atoms);
   });
   await vi.waitFor(() => expect(router.state.location.href).toBe("/settings?category=sound"));
-  expect(scrollSpy).toHaveBeenCalledOnce();
   expect(categoriesAtScroll).toEqual(["sound"]);
 });
 
@@ -1873,13 +1885,17 @@ test("same-category navigation request resets viewport scrollTop to 0 and Escape
   await act(async () => {
     viewport.dispatchEvent(new Event("scroll"));
   });
-  expect(readSettingsScroll({ mode: "category", category: "board" })).toBe(190);
+  expect(settingsScroll.read(settingsScrollKeyId({ mode: "category", category: "board" }))).toBe(
+    190,
+  );
 
   await act(async () => {
     requestSettingsNavigation({ kind: "category", category: "board" }, atoms);
   });
   expect(viewport.scrollTop).toBe(0);
-  expect(readSettingsScroll({ mode: "category", category: "board" })).toBeUndefined();
+  expect(
+    settingsScroll.read(settingsScrollKeyId({ mode: "category", category: "board" })),
+  ).toBeUndefined();
 
   await searchSettings(host, "font");
   await vi.waitFor(() => expect(router.state.location.href).toBe("/settings?q=font"));

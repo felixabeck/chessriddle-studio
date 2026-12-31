@@ -1,4 +1,5 @@
 import { Button, Card, Divider, Group, ScrollArea, Stack, Tabs, Text, Title } from "@mantine/core";
+import { useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -12,10 +13,13 @@ import { emojiOf } from "@/components/common/iconCatalog";
 import shellClasses from "@/components/common/SidebarTabsPage.module.css";
 import { wrappingButton } from "@/components/common/wrappingButton";
 import { settingsBuildFacts } from "@/components/settings/settingsDescription";
+import { useRememberedScroll } from "@/hooks/useRememberedScroll";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import { resolveSupportedLocale } from "@/i18n";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
+import { Route } from "@/routes/guide";
 import { coachEnabledAtom } from "@/state/coach";
+import { guideScroll } from "@/state/scrollMemory";
 import { buildHelpTargets } from "../targets";
 import {
   HELP_TOPIC_GROUPS,
@@ -81,7 +85,8 @@ export default function GuidePage() {
   const requestCounterRef = useRef(0);
   const scrollViewportRef = useRef<HTMLDivElement>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const { topic: selectedTopicId } = Route.useSearch();
+  const navigate = useNavigate();
   const [loadState, setLoadState] = useState<GuideLoadState>({ status: "loading" });
 
   useEffect(() => {
@@ -129,6 +134,12 @@ export default function GuidePage() {
   );
   const effectiveTopic = topics.find((topic) => topic.id === selectedTopicId) ?? topics[0] ?? null;
 
+  useRememberedScroll({
+    memory: guideScroll,
+    scrollKey: effectiveTopic?.id ?? null,
+    viewportRef: scrollViewportRef,
+  });
+
   const groupedTopics = useMemo(() => {
     const byId = new Map(topics.map((topic) => [topic.id, topic]));
     return HELP_TOPIC_GROUPS.map((group) => ({
@@ -144,12 +155,16 @@ export default function GuidePage() {
     [topics],
   );
 
-  const selectTopic = useCallback((topicId: string) => {
-    setSelectedTopicId(topicId);
-    if (scrollViewportRef.current) {
-      scrollViewportRef.current.scrollTop = 0;
-    }
-  }, []);
+  const firstTopicId = topics[0]?.id;
+  const selectTopic = useCallback(
+    (topicId: string) => {
+      void navigate({
+        to: "/guide",
+        search: { topic: topicId === firstTopicId ? undefined : topicId },
+      });
+    },
+    [firstTopicId, navigate],
+  );
 
   const sidebarGroups = useMemo((): GroupedSidebarGroup[] => {
     return groupedTopics.map(({ group, items }) => ({
@@ -230,6 +245,7 @@ export default function GuidePage() {
             groups={sidebarGroups}
             extraTabs={extraTabs}
             compact={compact}
+            selected={effectiveTopic.id}
             aria-label={t("Guide.Topics")}
           />
           <Stack flex={1} className={`${shellClasses.content} ${classes.guideContent}`}>
@@ -276,7 +292,11 @@ export default function GuidePage() {
                                 />
                               }
                               styles={wrappingButton}
-                              onClick={() => selectTopic(nextTopic.id)}
+                              onClick={() => {
+                                // Reading on starts the next topic at its top.
+                                guideScroll.forget(nextTopic.id);
+                                selectTopic(nextTopic.id);
+                              }}
                             >
                               {t("Guide.Next", { topic: nextTopic.title })}
                             </Button>

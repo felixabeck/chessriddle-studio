@@ -1,8 +1,9 @@
 import { MantineProvider, Tabs } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { stubScrollIntoView } from "@/tests/scrollIntoView";
 import { GroupedSidebarTabs, type GroupedSidebarGroup } from "./GroupedSidebarTabs";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -61,12 +62,12 @@ afterEach(async () => {
   root = undefined;
 });
 
-async function renderTabs(compact: boolean) {
+async function renderTabs(compact: boolean, selected = "board") {
   await act(async () =>
     root!.render(
       <MantineProvider env="test">
-        <Tabs defaultValue="board">
-          <GroupedSidebarTabs groups={groups} compact={compact} />
+        <Tabs value={selected}>
+          <GroupedSidebarTabs groups={groups} compact={compact} selected={selected} />
         </Tabs>
       </MantineProvider>,
     ),
@@ -96,4 +97,26 @@ test("compact sidebar hides group headings and still renders every tab", async (
       node.getAttribute("data-settings-category"),
     ),
   ).toEqual(["board", "analysis", "general"]);
+});
+
+test("the selected entry is scrolled into view when the selection or the layout changes", async () => {
+  const restore = stubScrollIntoView();
+  const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+  try {
+    await renderTabs(false);
+    for (const [compact, selected] of [
+      [false, "general"],
+      [true, "general"],
+    ] as const) {
+      scrollIntoView.mockClear();
+      const container = await renderTabs(compact, selected);
+      expect(scrollIntoView.mock.instances).toEqual([
+        container.querySelector('[data-settings-category="general"]'),
+      ]);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    }
+  } finally {
+    scrollIntoView.mockRestore();
+    restore();
+  }
 });

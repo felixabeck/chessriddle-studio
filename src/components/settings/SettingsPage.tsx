@@ -18,7 +18,7 @@ import { RotateCcw, Search } from "lucide-react";
 import { useLoaderData, useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { RESET } from "jotai/utils";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import { changeLocale } from "@/i18n";
@@ -87,14 +87,11 @@ import { COACH_VOICE_SPEED } from "@/state/preferenceSchemas";
 import type { CoordinateMode } from "@/state/boardSurround";
 import { coachEnabledAtom } from "@/state/coach";
 import {
-  clearSettingsScrollKey,
-  getSettingsScrollGeneration,
-  readSettingsScroll,
-  recordSettingsScroll,
   settingsNavigationRequestAtom,
+  settingsScroll,
   settingsScrollKeyId,
-  type SettingsScrollKey,
 } from "@/state/settingsNavigation";
+import { scrollViewportTo, useRememberedScroll } from "@/hooks/useRememberedScroll";
 import { Route, settingsRouteSearch } from "@/routes/settings";
 import { type KeybindActionId, keybindLabel, keyMapAtom } from "@/state/keybinds";
 import { resetBoardLayoutsAtom } from "@/state/layoutStorage";
@@ -228,14 +225,6 @@ export async function loadPgnDirectoryStatus(fileWorkspace: FileWorkspaceHandle 
   return tauri.getFileFolderStatus(workspace);
 }
 
-function scrollViewportTo(viewport: HTMLDivElement | null, top: number) {
-  if (!viewport) return;
-  if (typeof viewport.scrollTo === "function") {
-    viewport.scrollTo({ top, behavior: "auto" });
-  }
-  viewport.scrollTop = top;
-}
-
 export default function Page() {
   const { t, i18n } = useTranslation();
   const { mutate: mutateCache } = useSWRConfig();
@@ -257,9 +246,6 @@ export default function Page() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const categoryViewportRef = useRef<HTMLDivElement>(null);
   const searchViewportRef = useRef<HTMLDivElement>(null);
-  const scrollGenerationRef = useRef(getSettingsScrollGeneration());
-  const restoredScrollKeyRef = useRef<string | null>(null);
-  const suppressScrollRecordRef = useRef(false);
 
   useEffect(() => {
     if (normalizedUrlQuery === prevUrlQueryRef.current) return;
@@ -891,53 +877,16 @@ export default function Page() {
   }, [navigationRequest, categories, settings]);
 
   const isSearchView = filteredSettings !== null;
-  const currentScrollKey: SettingsScrollKey = useMemo(
-    () =>
+  useRememberedScroll({
+    memory: settingsScroll,
+    scrollKey: settingsScrollKeyId(
       isSearchView
         ? { mode: "search", q: searchQuery }
         : { mode: "category", category: effectiveCategory },
-    [isSearchView, searchQuery, effectiveCategory],
-  );
-  const currentScrollKeyId = settingsScrollKeyId(currentScrollKey);
-  const currentScrollKeyRef = useRef(currentScrollKey);
-  currentScrollKeyRef.current = currentScrollKey;
-  const currentScrollKeyIdRef = useRef(currentScrollKeyId);
-  currentScrollKeyIdRef.current = currentScrollKeyId;
-
-  useLayoutEffect(() => {
-    if (restoredScrollKeyRef.current === currentScrollKeyId) return;
-    restoredScrollKeyRef.current = currentScrollKeyId;
-    if (hasApplicableNavigationRequest || pendingScroll) return;
-    const viewport = isSearchView ? searchViewportRef.current : categoryViewportRef.current;
-    const savedY = readSettingsScroll(currentScrollKey) ?? 0;
-    suppressScrollRecordRef.current = true;
-    scrollViewportTo(viewport, savedY);
-    suppressScrollRecordRef.current = false;
-  }, [
-    currentScrollKey,
-    currentScrollKeyId,
-    hasApplicableNavigationRequest,
-    isSearchView,
-    pendingScroll,
-  ]);
-
-  useEffect(() => {
-    const viewport = isSearchView ? searchViewportRef.current : categoryViewportRef.current;
-    if (!viewport) return;
-    const onScroll = () => {
-      if (suppressScrollRecordRef.current) return;
-      if (restoredScrollKeyRef.current !== currentScrollKeyIdRef.current) return;
-      recordSettingsScroll(
-        currentScrollKeyRef.current,
-        viewport.scrollTop,
-        scrollGenerationRef.current,
-      );
-    };
-    viewport.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      viewport.removeEventListener("scroll", onScroll);
-    };
-  }, [isSearchView]);
+    ),
+    viewportRef: isSearchView ? searchViewportRef : categoryViewportRef,
+    skipRestore: hasApplicableNavigationRequest || pendingScroll !== null,
+  });
 
   useEffect(() => {
     if (!navigationRequest) return;
@@ -946,15 +895,13 @@ export default function Page() {
     if (navigationRequest.target.kind === "category") {
       const targetCategory = navigationRequest.target.category;
       if (!categories.includes(targetCategory)) return;
-      clearSettingsScrollKey({ mode: "category", category: targetCategory });
+      settingsScroll.forget(settingsScrollKeyId({ mode: "category", category: targetCategory }));
       pendingWrittenQueriesRef.current = [];
       setSearchQuery("");
       setHighlightedSettingId(null);
       setPendingScroll(null);
       if (!isSearchView && effectiveCategory === targetCategory) {
-        suppressScrollRecordRef.current = true;
         scrollViewportTo(categoryViewportRef.current, 0);
-        suppressScrollRecordRef.current = false;
       }
       void navigate({
         to: "/settings",
@@ -967,7 +914,9 @@ export default function Page() {
     const targetId = navigationRequest.target.settingId;
     const targetSetting = settings.find((setting) => setting.id === targetId);
     if (!targetSetting || !categories.includes(targetSetting.category)) return;
-    clearSettingsScrollKey({ mode: "category", category: targetSetting.category });
+    settingsScroll.forget(
+      settingsScrollKeyId({ mode: "category", category: targetSetting.category }),
+    );
     pendingWrittenQueriesRef.current = [];
     setSearchQuery("");
     setHighlightedSettingId(targetSetting.id);
@@ -995,9 +944,7 @@ export default function Page() {
     );
     if (!row) {
       setPendingScroll(null);
-      suppressScrollRecordRef.current = true;
       scrollViewportTo(categoryViewportRef.current, 0);
-      suppressScrollRecordRef.current = false;
       return;
     }
     row.scrollIntoView?.({ block: "center", behavior: "auto" });
@@ -1264,7 +1211,11 @@ export default function Page() {
             },
           }}
         >
-          <GroupedSidebarTabs groups={sidebarGroups} compact={compactTabs} />
+          <GroupedSidebarTabs
+            groups={sidebarGroups}
+            compact={compactTabs}
+            selected={effectiveCategory}
+          />
           <Stack flex={1} className={shellClasses.content}>
             <ScrollArea
               className={shellClasses.scroll}

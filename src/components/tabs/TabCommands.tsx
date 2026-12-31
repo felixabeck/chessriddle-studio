@@ -29,7 +29,8 @@ import {
 import { firedByNativeMenu, keyMapAtom, tabDigitKeys } from "@/state/keybinds";
 import { pageTabsAtom, type PageTab } from "@/state/pageTabs";
 import { restorePuzzleSession } from "@/state/puzzleSession";
-import { clearSettingsScroll } from "@/state/settingsNavigation";
+import { guideScroll } from "@/state/scrollMemory";
+import { settingsScroll } from "@/state/settingsNavigation";
 import { tabStorage } from "@/state/store/tabStorage";
 import { isTreelessTrainer, tabOwnsTree } from "@/state/workspaceTypes";
 import {
@@ -257,7 +258,8 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   const closePageTab = useCallback(
     (page: PageTab) => {
       delete pageTabHrefRef.current[page];
-      if (page === "settings") clearSettingsScroll();
+      if (page === "settings") settingsScroll.clear();
+      if (page === "guide") guideScroll.clear();
       setPageTabs((open) => open.filter((candidate) => candidate !== page));
       if (pageTabOf(pathname) === page) void navigate(returnTargetRef.current);
     },

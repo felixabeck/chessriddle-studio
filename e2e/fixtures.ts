@@ -1015,6 +1015,12 @@ export async function chooseApplicationMenuItem(page: Page, name: string | RegEx
     await page.getByRole("menuitem", { name, exact: typeof name === "string" }).click();
 }
 
+/** How far the scroll area around the shown tab panel is scrolled. */
+export const tabPanelOffset = (page: Page) =>
+    page
+        .getByRole("tabpanel")
+        .evaluate((panel) => panel.closest(".mantine-ScrollArea-viewport")!.scrollTop);
+
 /** Opens the application menu's View or Help list, whose entries only exist while it is open. */
 export async function openApplicationSubmenu(page: Page, submenu: string) {
     await openApplicationMenu(page);

@@ -1,5 +1,12 @@
 import { Tabs } from "@mantine/core";
-import { type CSSProperties, Fragment, type HTMLAttributes, type ReactNode } from "react";
+import {
+  type CSSProperties,
+  Fragment,
+  type HTMLAttributes,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from "react";
 import classes from "./SidebarTabsPage.module.css";
 
 type DataAttributes = { [key: `data-${string}`]: string | undefined };
@@ -41,22 +48,33 @@ function renderTab(tab: GroupedSidebarTab): ReactNode {
  * Shared grouped sidebar for Guide and Settings: uppercase group headings, a colour-emoji
  * identity per entry, and a 3px accent bar on the selected tab. Compact mode flattens the
  * groups (no headings) and uses a 2px underline under each pill instead of the sidebar bar.
+ * The selected entry stays in view, also when something other than a click selects it.
  */
 export function GroupedSidebarTabs({
   groups,
   compact,
+  selected,
   extraTabs,
   "aria-label": ariaLabel,
 }: {
   groups: readonly GroupedSidebarGroup[];
   compact: boolean;
+  /** The value of the selected tab. */
+  selected: string;
   extraTabs?: readonly GroupedSidebarTab[];
   "aria-label"?: string;
 }) {
   const flattened = [...groups.flatMap((group) => group.tabs), ...(extraTabs ?? [])];
 
+  const listRef = useRef<HTMLDivElement>(null);
+  // Runs after `Tabs` has marked the entry of the new `selected` value.
+  useEffect(() => {
+    const entry = listRef.current?.querySelector('[role="tab"][aria-selected="true"]');
+    entry?.scrollIntoView?.({ block: "nearest" });
+  }, [selected, compact]);
+
   return (
-    <Tabs.List h={compact ? undefined : "100%"} aria-label={ariaLabel}>
+    <Tabs.List ref={listRef} h={compact ? undefined : "100%"} aria-label={ariaLabel}>
       {compact ? (
         flattened.map(renderTab)
       ) : (

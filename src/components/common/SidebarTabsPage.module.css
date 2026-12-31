@@ -29,6 +29,12 @@
   border-radius: var(--cf-radius-md);
 }
 
+/* A long word breaks inside the entry; the list never scrolls sideways. */
+.tab :global(.mantine-Tabs-tabLabel) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .tab[data-active]::before {
   content: "";
   position: absolute;
@@ -103,26 +109,32 @@
   }
 
   .tabs {
+    /* Mantine's horizontal root is a block. As a column of fixed height it leaves the scrolling to
+       the content below the entries. */
+    display: flex;
     flex-direction: column;
-    overflow: auto;
+    overflow: hidden;
   }
 
   .tabs [role="tablist"] {
     display: flex;
     flex-direction: row;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     flex-shrink: 0;
     height: auto;
+    max-height: 30%;
     width: auto;
     /* Base .list keeps margin-inline: xs; 100% + those margins overflowed the Tabs root. */
     max-width: calc(100% - 2 * var(--mantine-spacing-xs));
     min-width: 0;
     box-sizing: border-box;
-    overflow-x: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 
   .tabs [role="tab"] {
     flex: 0 0 auto;
+    max-width: 100%;
   }
 
   .card [role="tabpanel"] {
@@ -130,18 +142,9 @@
     overflow-x: auto;
   }
 
-  .list {
-    overflow-y: hidden;
-  }
-
   .tab {
-    white-space: nowrap;
     border-radius: var(--cf-radius-full);
     padding-inline-start: var(--mantine-spacing-sm);
-  }
-
-  .tab :global(.mantine-Tabs-tabLabel) {
-    white-space: nowrap;
   }
 
   .tab[data-active]::before {

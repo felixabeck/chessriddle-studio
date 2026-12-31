@@ -1,7 +1,10 @@
+import type { Locator, Page } from "@playwright/test";
 import {
+    chooseApplicationSubmenuItem,
     expect,
     openApplicationSubmenu,
     scrollbarFreeScreenshot,
+    tabPanelOffset,
     test,
     waitForTransitionsSettled,
 } from "./fixtures";
@@ -102,9 +105,110 @@ test("Help menu opens the Guide without an AI connection, switches topics, and f
     await expect(page).toHaveURL(/\/engines$/);
 
     await guideTab.click();
-    await expect(page).toHaveURL(/\/guide$/);
+    await expect(page).toHaveURL(/\/guide\?topic=ai-connections$/);
     await nav.getByRole("button", { name: "Close Guide", exact: true }).click();
-    await expect(page).not.toHaveURL(/\/guide$/);
+    await expect(page).not.toHaveURL(/\/guide/);
     await expect(page.getByRole("heading", { name: "Guide", exact: true })).toHaveCount(0);
     await expect(guideTab).toHaveCount(0);
+});
+
+async function openGuide(page: Page) {
+    await chooseApplicationSubmenuItem(page, "Help", "Guide");
+    await expect(page.getByRole("heading", { name: "Guide", exact: true })).toBeVisible();
+}
+
+const topicEntry = (page: Page, id: string) => page.locator(`[role="tab"][data-topic-id="${id}"]`);
+
+/** Expects all of `inner` within the box of `outer` and within the window. */
+async function expectInside(page: Page, inner: Locator, outer: Locator) {
+    const { width, height } = page.viewportSize()!;
+    await expect
+        .poll(async () => {
+            const a = (await inner.boundingBox())!;
+            const b = (await outer.boundingBox())!;
+            return (
+                a.y >= Math.max(b.y, 0) - 1 &&
+                a.y + a.height <= Math.min(b.y + b.height, height) + 1 &&
+                a.x >= Math.max(b.x, 0) - 1 &&
+                a.x + a.width <= Math.min(b.x + b.width, width) + 1
+            );
+        })
+        .toBe(true);
+}
+
+test("the open Guide tab comes back to its topic and offset, and a closed one to the first topic", async ({
+    page,
+}) => {
+    await page.goto("/");
+    await openGuide(page);
+    await topicEntry(page, "puzzles").click();
+    await expect(page).toHaveURL(/\/guide\?topic=puzzles$/);
+
+    const link = page.getByRole("tabpanel").getByTestId("help-target-link").last();
+    await link.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const offset = await tabPanelOffset(page);
+    expect(offset).toBeGreaterThan(0);
+    await link.click();
+    await expect(page).not.toHaveURL(/\/guide/);
+
+    const guideTab = page.getByRole("navigation").locator('[data-page-tab="guide"]');
+    await guideTab.getByRole("button", { name: "Guide", exact: true }).click();
+    await expect(topicEntry(page, "puzzles")).toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => tabPanelOffset(page)).toBe(offset);
+    await expectInside(
+        page,
+        topicEntry(page, "puzzles"),
+        page.getByRole("tablist", { name: "Topics" }),
+    );
+
+    await guideTab.getByRole("button", { name: "Close Guide", exact: true }).click();
+    await openGuide(page);
+    await expect(topicEntry(page, HELP_TOPIC_ORDER[0])).toHaveAttribute("aria-selected", "true");
+    expect(await tabPanelOffset(page)).toBe(0);
+    // The topic that was scrolled before the tab closed starts at the top too.
+    await topicEntry(page, "puzzles").click();
+    await expect(topicEntry(page, "puzzles")).toHaveAttribute("aria-selected", "true");
+    expect(await tabPanelOffset(page)).toBe(0);
+});
+
+test("a compact Guide reaches every topic with the wheel, and Next shows the heading and the entry", async ({
+    page,
+}, testInfo) => {
+    test.skip(testInfo.project.name === "guide", "The wide Guide has no compact list.");
+    await page.goto("/");
+    await openGuide(page);
+    const list = page.getByRole("tablist", { name: "Topics" });
+    const lastEntry = topicEntry(page, HELP_TOPIC_ORDER.at(-1)!);
+    await list.hover();
+    await page.mouse.wheel(0, 20_000);
+    await expectInside(page, lastEntry, list);
+
+    const content = page.locator(".mantine-ScrollArea-viewport", {
+        has: page.getByRole("tabpanel"),
+    });
+    for (const id of HELP_TOPIC_ORDER.slice(1)) {
+        await page
+            .getByRole("tabpanel")
+            .getByRole("button", { name: /^Next: / })
+            .click();
+        await expect(topicEntry(page, id)).toHaveAttribute("aria-selected", "true");
+        expect(await tabPanelOffset(page)).toBe(0);
+        await expectInside(
+            page,
+            page.getByRole("tabpanel").getByRole("heading", { level: 2 }),
+            content,
+        );
+        await expectInside(page, topicEntry(page, id), list);
+    }
+
+    // A word wider than the window, as some languages have them at large text, breaks.
+    const longWord = lastEntry.locator(".mantine-Tabs-tabLabel");
+    await longWord.evaluate((label) => {
+        label.textContent = "Eröffnungsrepertoires".repeat(8);
+    });
+    expect(
+        await list.evaluate((element) => element.scrollWidth - element.clientWidth),
+        "nothing hidden beside the list",
+    ).toBe(0);
+    expect(await longWord.evaluate((label) => label.scrollWidth - label.clientWidth)).toBe(0);
 });

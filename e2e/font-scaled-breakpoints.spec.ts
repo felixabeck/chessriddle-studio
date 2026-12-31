@@ -21,6 +21,7 @@ import {
     wheelBoardStackTo,
     wheelColumnTo,
     goToLibrary,
+    tabPanelOffset,
 } from "./fixtures";
 
 const databaseTitle = "Breakpoint database";
@@ -576,6 +577,16 @@ async function assertSettingsLayout(page: Page, compact: boolean, { initialViewp
                             element.clientHeight -
                             parseFloat(style.paddingTop) -
                             parseFloat(style.paddingBottom);
+                        // At its height limit the list scrolls the rows that do not fit.
+                        const atLimit =
+                            Math.abs(
+                                element.getBoundingClientRect().height -
+                                    (element.parentElement!.clientHeight *
+                                        parseFloat(style.maxHeight)) /
+                                        100,
+                            ) <= 1;
+                        if (atLimit && style.overflowY === "auto" && tabsHeight >= contentHeight)
+                            return true;
                         return Math.abs(contentHeight - tabsHeight) <= 2 * rowHeights.size;
                     }),
                 { message: "compact Settings tab list fits its tabs" },
@@ -813,6 +824,38 @@ test("font-scaled-breakpoints: volume search card is unclipped at 200%", async (
     await expect(settingsRoot(page)).toHaveAttribute("data-compact", "true");
     await assertPageNotClipped(page);
     await capture("settings-volume-search-200");
+});
+
+test("font-scaled-breakpoints: compact Settings shows every category and keeps each one's offset", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.goto("/settings");
+    await assertSettingsLayout(page, true);
+    const list = settingsRoot(page).getByRole("tablist");
+    expect(
+        await list.evaluate((element) => ({
+            hiddenBelow: element.scrollHeight - element.clientHeight,
+            hiddenBeside: element.scrollWidth - element.clientWidth,
+        })),
+    ).toEqual({ hiddenBelow: 0, hiddenBeside: 0 });
+
+    const offset = () => tabPanelOffset(page);
+    await page.getByRole("tabpanel").hover();
+    await page.mouse.wheel(0, 400);
+    await expect.poll(offset).toBe(400);
+    await page.getByRole("tab", { name: "General", exact: true }).click();
+    await expect(page.getByRole("tabpanel", { name: "General", exact: true })).toBeVisible();
+    expect(await offset()).toBe(0);
+
+    await page.getByRole("tab", { name: "Board", exact: true }).click();
+    await expect.poll(offset).toBe(400);
+    await goToLibrary(page);
+    await page
+        .locator('[data-page-tab="settings"]')
+        .getByRole("button", { name: "Settings", exact: true })
+        .click();
+    await expect.poll(offset).toBe(400);
 });
 
 test("font-scaled-breakpoints: Settings stays vertical at 50% and 700px", async ({

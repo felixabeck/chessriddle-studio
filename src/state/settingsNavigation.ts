@@ -1,5 +1,6 @@
 import { atom, getDefaultStore } from "jotai";
 import type { SettingCategory, SettingId } from "@/components/settings/settingsDescription";
+import { createScrollMemory } from "./scrollMemory";
 
 export type SettingsNavigationTarget =
     | { kind: "category"; category: SettingCategory }
@@ -37,44 +38,9 @@ export type SettingsScrollKey =
     | { mode: "category"; category: SettingCategory }
     | { mode: "search"; q: string };
 
-const MAX_SCROLL_ENTRIES = 64;
-
-let scrollGeneration = 0;
-const scrollOffsets = new Map<string, number>();
-
 export function settingsScrollKeyId(key: SettingsScrollKey): string {
     return key.mode === "search" ? `search:${key.q}` : `category:${key.category}`;
 }
 
-export function getSettingsScrollGeneration(): number {
-    return scrollGeneration;
-}
-
-export function readSettingsScroll(key: SettingsScrollKey): number | undefined {
-    return scrollOffsets.get(settingsScrollKeyId(key));
-}
-
-export function recordSettingsScroll(key: SettingsScrollKey, y: number, generation: number): void {
-    if (generation !== scrollGeneration) return;
-    if (!Number.isFinite(y) || y < 0) return;
-    const id = settingsScrollKeyId(key);
-    scrollOffsets.delete(id);
-    scrollOffsets.set(id, y);
-    if (scrollOffsets.size > MAX_SCROLL_ENTRIES) {
-        const oldest = scrollOffsets.keys().next().value;
-        if (oldest !== undefined) scrollOffsets.delete(oldest);
-    }
-}
-
-export function clearSettingsScrollKey(key: SettingsScrollKey): void {
-    scrollOffsets.delete(settingsScrollKeyId(key));
-}
-
-/**
- * Clears all remembered Settings scroll offsets and invalidates writes from any still-mounted
- * SettingsPage until a new mount captures the updated generation.
- */
-export function clearSettingsScroll(): void {
-    scrollOffsets.clear();
-    scrollGeneration += 1;
-}
+/** Settings' offsets, keyed by `settingsScrollKeyId`. Cleared when the Settings tab closes. */
+export const settingsScroll = createScrollMemory();
