@@ -43750,7 +43750,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The bug report form, which the app's error page links to, asks users to build the app from source
 
-* **ID:** f-20261230-05 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** felix-decision
+* **ID:** f-20261230-05 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `.github/ISSUE_TEMPLATE/bug.yml:12-13`, `:34-40`; linked from `src/components/ErrorComponent.tsx:12` and `:53-60`
@@ -43765,6 +43765,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Recommend:** (a). Strongest case against it: a problem already repaired since the last release is reported again now and then.
   * **Product impact:** everyone who follows the link on Studio's error page reads this text; with (a) they can report a problem without developer tools.
   * **Session:** 4efc129b-765b-4a3d-acb5-11ee125548ce
+* **Decision made:** (a) Ask to check the latest released version, and ask for the Studio version and the operating system. — Felix: Felix, 2026-12-31: "Do everything as you recommend." The recommendation also named the two labels that do not exist in the repository.
 
 ### Every release saves Rust build caches that no later release can read, in a cache store that was already over its limit
 
