@@ -196,10 +196,12 @@ function FileCard({
       const identity = previewIdentity;
       const gameNumber = page;
       const handle = selected.handle;
+      // The write goes on after the card is left, and another file may be on screen when it fails.
+      const title = selected.name;
       const showStale = () => {
         notifications.show({
           color: "danger",
-          title: t("Common.Error"),
+          title,
           message: t("Files.LineSection.Stale", {
             defaultValue: "The file changed. Check the list and try again.",
           }),
@@ -213,7 +215,7 @@ function FileCard({
       if (fileGameHasBlockingOpenTab(tabs, handle, gameNumber)) {
         notifications.show({
           color: "danger",
-          title: t("Common.Error"),
+          title,
           message: t("Files.LineSection.UnsavedTab", {
             defaultValue: "Save or close this game's open tab first.",
             context: selected.metadata.type === "repertoire" ? "chapter" : undefined,
@@ -225,11 +227,11 @@ function FileCard({
       try {
         current = await readFileGame(handle, gameNumber);
       } catch (error) {
-        if (mounted.current) notifyUnlessCancelled(t("Common.Error"), error);
+        notifyUnlessCancelled(title, error);
         throw error;
       }
       if (!current.present || current.omission || current.stamp !== identity.stamp) {
-        if (mounted.current) showStale();
+        showStale();
         throw new Error("stale preview");
       }
       try {
@@ -253,18 +255,26 @@ function FileCard({
           advanceRowsAfterTagWrite(previous, gameNumber, confirmed, current.revision),
         );
       } catch (error) {
-        if (!mounted.current) throw error;
         const details = normalizeError(error);
         if (details.backendCategory === "stale-game") {
           showStale();
         } else {
           if (details.category === "applied-despite-error") reloadGames(false);
-          notifyUnlessCancelled(t("Common.Error"), error);
+          notifyUnlessCancelled(title, error);
         }
         throw error;
       }
     },
-    [page, previewIdentity, reloadGames, selected.handle, selected.metadata.type, t, tabs],
+    [
+      page,
+      previewIdentity,
+      reloadGames,
+      selected.handle,
+      selected.metadata.type,
+      selected.name,
+      t,
+      tabs,
+    ],
   );
   const onMoveLines: MoveLines = async (movement, revision) => {
     try {
@@ -289,7 +299,7 @@ function FileCard({
         reload: reloadGames,
       });
     } catch (error) {
-      notifyUnlessCancelled(t("Common.Error"), error);
+      notifyUnlessCancelled(selected.name, error);
       return undefined;
     }
   };

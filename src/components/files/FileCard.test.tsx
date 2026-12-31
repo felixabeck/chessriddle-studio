@@ -355,6 +355,29 @@ describe("FileCard", () => {
     });
   });
 
+  test("a chapter move that fails after its card was left is reported with the file's name", async () => {
+    const repertoire = { ...sampleFileA, metadata: { type: "repertoire" as const, tags: [] } };
+    mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
+    const move = Promise.withResolvers<GameMoveResult>();
+    mocks.moveGames.mockReturnValueOnce(move.promise);
+    await renderWithMantine(<FileCard selected={repertoire} />, root);
+    let pending!: Promise<unknown>;
+    await act(async () => {
+      pending = mocks.onMoveLines!(
+        { kind: "line", source: 0, before: 2, belowHeading: true },
+        "list-revision",
+      );
+    });
+    await renderWithMantine(null, root);
+    await act(async () => {
+      move.reject(new Error("move failed"));
+      await pending;
+    });
+    expect(mocks.showNotification).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ color: "danger", title: "fileA", message: "move failed" }),
+    );
+  });
+
   test.each([false, true])(
     "reorder completion after unmount preserves selection ownership with another file selected=%s",
     async (selectOtherFile) => {
@@ -751,7 +774,7 @@ describe("FileCard", () => {
     expect(mocks.setGameOrientation).toHaveBeenCalledOnce();
     expect(mocks.showNotification).toHaveBeenCalledWith({
       color: "danger",
-      title: "Common.Error",
+      title: "fileA",
       message: "Files.LineSection.Stale",
     });
     await expect(mocks.flipResult).rejects.toMatchObject({
@@ -774,7 +797,7 @@ describe("FileCard", () => {
     expect(mocks.setGameOrientation).not.toHaveBeenCalled();
     expect(mocks.showNotification).toHaveBeenCalledWith({
       color: "danger",
-      title: "Common.Error",
+      title: "fileA",
       message: "Files.LineSection.Stale",
     });
     await expect(mocks.flipResult).rejects.toThrow("stale preview");
@@ -810,7 +833,7 @@ describe("FileCard", () => {
     expect(mocks.setGameOrientation).not.toHaveBeenCalled();
     expect(mocks.showNotification).toHaveBeenCalledWith({
       color: "danger",
-      title: "Common.Error",
+      title: "fileA",
       message: "Files.LineSection.UnsavedTab",
     });
     await expect(mocks.flipResult).rejects.toThrow("unsaved tab");
@@ -833,7 +856,7 @@ describe("FileCard", () => {
     expect(mocks.setGameOrientation).not.toHaveBeenCalled();
     expect(mocks.showNotification).toHaveBeenCalledWith({
       color: "danger",
-      title: "Common.Error",
+      title: "fileA",
       message: "Files.LineSection.Stale",
     });
     await expect(mocks.flipResult).rejects.toThrow("stale preview");
@@ -849,7 +872,7 @@ describe("FileCard", () => {
       container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
     );
     expect(mocks.setGameOrientation).not.toHaveBeenCalled();
-    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", error);
+    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("fileA", error);
     await expect(mocks.flipResult).rejects.toBe(error);
   });
 
@@ -870,7 +893,7 @@ describe("FileCard", () => {
     expect(mocks.setGameOrientation).not.toHaveBeenCalled();
     expect(mocks.showNotification).toHaveBeenCalledWith({
       color: "danger",
-      title: "Common.Error",
+      title: "fileA",
       message: "Files.LineSection.Stale",
     });
     await vi.waitFor(() => expect(mocks.readGames).toHaveBeenCalledTimes(2));
@@ -892,9 +915,88 @@ describe("FileCard", () => {
       container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
     );
     expect(mocks.setGameOrientation).toHaveBeenCalledOnce();
-    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", error);
+    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("fileA", error);
     await vi.waitFor(() => expect(mocks.readGames).toHaveBeenCalledTimes(2));
   });
+
+  describe.each(["left for another file", "still there"] as const)(
+    "a preview flip that fails with its card %s",
+    (card) => {
+      const preview = stampedGame("Preview");
+      const stale = "Files.LineSection.Stale";
+
+      /** Flips the board, leaves the card where the case asks for it, then ends the native call. */
+      async function flipThen(finish: () => void) {
+        mocks.readGames.mockResolvedValue([preview]);
+        await renderWithMantine(<FileCard key="a" selected={sampleFileA} />, root);
+        await act(async () =>
+          container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
+        );
+        if (card === "left for another file")
+          await renderWithMantine(<FileCard key="b" selected={sampleFileB} />, root);
+        expect(mocks.showNotification).not.toHaveBeenCalled();
+        mocks.readGames.mockClear();
+        await act(async () => finish());
+      }
+
+      /** `reloads`: the failure also has the list read again. */
+      async function expectOneNotice(message: string, { reloads }: { reloads: boolean }) {
+        // The preview turns its board back only on a rejection.
+        await expect(mocks.flipResult).rejects.toBeDefined();
+        expect(mocks.showNotification).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ color: "danger", title: "fileA", message }),
+        );
+        // Only a card that is still there reads its games again.
+        expect(mocks.readGames).toHaveBeenCalledTimes(reloads && card === "still there" ? 1 : 0);
+      }
+
+      test.each([
+        { category: "io", message: "native text", reloads: false },
+        { category: "stale-game", message: stale, reloads: true },
+        { category: "durability", message: "native text", reloads: true },
+      ] as const)(
+        "reports a $category write failure once, under the file's name",
+        async ({ category, message, reloads }) => {
+          const write = Promise.withResolvers<never>();
+          mocks.readGame.mockResolvedValue(preview);
+          mocks.setGameOrientation.mockReturnValueOnce(write.promise);
+          await flipThen(() =>
+            write.reject({ tag: "backend-error", category, message: "native text" }),
+          );
+          await expectOneNotice(message, { reloads });
+        },
+      );
+
+      test("reports a failed fresh read once, under the file's name", async () => {
+        const read = Promise.withResolvers<never>();
+        mocks.readGame.mockReturnValueOnce(read.promise);
+        await flipThen(() => read.reject(new Error("read failed")));
+        await expectOneNotice("read failed", { reloads: false });
+        expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+      });
+
+      test("reports a game that changed meanwhile once, under the file's name", async () => {
+        const read = Promise.withResolvers<StampedGame>();
+        mocks.readGame.mockReturnValueOnce(read.promise);
+        await flipThen(() => read.resolve({ ...preview, stamp: "other-stamp" }));
+        await expectOneNotice(stale, { reloads: true });
+        expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+      });
+
+      test.each(["read", "write"] as const)("says nothing about a cancelled %s", async (step) => {
+        const native = Promise.withResolvers<never>();
+        mocks.readGame.mockResolvedValue(preview);
+        (step === "read" ? mocks.readGame : mocks.setGameOrientation).mockReturnValueOnce(
+          native.promise,
+        );
+        const cancelled = cancellationError();
+        await flipThen(() => native.reject(cancelled));
+        await expect(mocks.flipResult).rejects.toBe(cancelled);
+        expect(mocks.setGameOrientation).toHaveBeenCalledTimes(step === "read" ? 0 : 1);
+        expect(mocks.showNotification).not.toHaveBeenCalled();
+      });
+    },
+  );
 
   test("switching from an omitted preview restores a readable game", async () => {
     mocks.readGames.mockResolvedValue([
