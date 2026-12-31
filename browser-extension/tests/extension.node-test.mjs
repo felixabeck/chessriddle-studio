@@ -85,7 +85,7 @@ test("deep link round-trips through the desktop contract without player secrets"
 });
 
 const chessAnalysis =
-  '<main class="analysis-layout-main"><aside class="board-layout-sidebar"><div class="analysis-controls-component"></div></aside></main>';
+  '<main class="analysis-layout-main"><aside class="board-layout-sidebar"><div class="result-row"><span class="game-result">1-0</span></div><div class="analysis-controls-component"></div></aside></main>';
 const chessLive =
   '<main id="board-layout-main"></main><aside class="board-layout-sidebar"><div class="game-controls-component"></div></aside>';
 const lichessRound =
@@ -266,7 +266,7 @@ test("today's analysis page carries the link in the block under the move list", 
   const window = setup(
     t,
     `${chess.replace("/game/", "/analysis/game/")}/analysis`,
-    '<div id="board-layout-main" class="board-layout-main"></div><div id="board-layout-sidebar" class="board-layout-sidebar"><div class="sidebar-component"><div class="sidebar-view-component"><div class="sidebar-tab-content-component"><div class="analysis-view-component"></div></div><div class="game-controls-view-component"><div class="game-controls-primary-component"></div><div class="game-controls-secondary-component"></div></div></div></div></div>',
+    `<div id="board-layout-main" class="board-layout-main"></div><div id="board-layout-sidebar" class="board-layout-sidebar"><div class="sidebar-component"><div class="sidebar-view-component"><div class="sidebar-tab-content-component"><div class="analysis-view-component">${chessV6ResultRow}</div></div><div class="game-controls-view-component"><div class="game-controls-primary-component"></div><div class="game-controls-secondary-component"></div></div></div></div></div>`,
   );
   window.eval(content);
   const button = getButton(window);
@@ -274,6 +274,40 @@ test("today's analysis page carries the link in the block under the move list", 
   assert.equal(button.parentElement.className, "game-controls-view-component");
   assert.equal(button.previousElementSibling.className, "game-controls-secondary-component");
 });
+
+const resultRow = (text, attributes = "") =>
+  `<div class="result-row" ${attributes}><span class="game-result">${text}</span></div>`;
+
+for (const [path, link] of [
+  ["/analysis/game/daily/123456789/analysis", "https://www.chess.com/game/daily/123456789"],
+  ["/analysis?gameId=123456789", chess],
+  ["/game/daily/123456789/analysis", "https://www.chess.com/game/daily/123456789"],
+]) {
+  test(`${path} gets a link only while the move list shows a final result`, async (t) => {
+    // Observed 2026-12-31: Chess.com opens an empty analysis board for a running game. The
+    // address still names the game, and the sidebar is there to carry a link.
+    const window = setup(
+      t,
+      `https://www.chess.com${path}`,
+      chessV6Page(chessV6Dialog, '<div class="analysis-view-component"></div>'),
+    );
+    window.eval(content);
+    const moves = window.document.querySelector(".analysis-view-component");
+    for (const none of ["", resultRow("*"), resultRow("Unfinished"), resultRow("1-0", "hidden")]) {
+      moves.innerHTML = none;
+      await settle();
+      assert.equal(getButton(window), null, none);
+    }
+    for (const result of ["1-0", "0-1", "½-½", "1/2-1/2"]) {
+      moves.innerHTML = resultRow(result);
+      await settle();
+      assert.equal(new URL(getButton(window).href).searchParams.get("url"), link, result);
+    }
+    moves.innerHTML = "";
+    await settle();
+    assert.equal(getButton(window), null);
+  });
+}
 
 test("completed Lichess analysis gets a link without host classes and the public game ID", (t) => {
   const window = setup(t, `${lichess}SeCr/black`, lichessAnalysis);

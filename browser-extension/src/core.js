@@ -126,6 +126,12 @@
     return Array.from(document.querySelectorAll(selector)).find(visible) || null;
   }
 
+  // Whether the first visible match shows a final result, rather than none or "*".
+  function showsFinalResult(document, selector) {
+    const result = firstVisible(document, selector)?.textContent.trim();
+    return /^(?:1\s*[-–]\s*0|0\s*[-–]\s*1|[½]|1\/2\s*[-–]\s*1\/2)/.test(result ?? "");
+  }
+
   function getContext(document, href) {
     const page = parseUrl(href);
     if (!page) return null;
@@ -143,28 +149,24 @@
       if (!gameUrl) return null;
       // The analysis app can also show an ongoing game. Require a rendered
       // terminal result, rather than assuming that analysis means completed.
-      const result = firstVisible(
+      const hasResult = showsFinalResult(
         document,
         ".round__app .result, main.analyse .result, .analyse__app .result, .game__meta .result",
       );
-      const hasResult =
-        result &&
-        /^(?:1\s*[-–]\s*0|0\s*[-–]\s*1|[½]|1\/2\s*[-–]\s*1\/2)/.test(result.textContent.trim());
       if (!hasResult && !firstVisible(document, ".round__app .result-wrap")) return null;
     } else {
-      const analysisRoute =
-        /^\/analysis(?:\/game(?:\/(?:(?:live|daily)\/)?\d+(?:\/analysis)?)?)?\/?$/.test(
-          page.pathname,
-        );
+      const analysisRoute = /^\/analysis(?:\/|$)|\/analysis\/?$/.test(page.pathname);
+      // The analysis address of a running game opens an empty board (observed 2026-12-31),
+      // so the address proves nothing. A finished game's move list ends in its result.
+      if (analysisRoute && !showsFinalResult(document, ".result-row .game-result")) return null;
       const historicalGame =
-        /^\/game\/(?:(?:live|daily)\/)?\d+(?:\/analysis)?\/?$/.test(page.pathname) &&
+        /^\/game\/(?:(?:live|daily)\/)?\d+\/?$/.test(page.pathname) &&
         firstVisible(
           document,
           ".game-review-buttons-component, .analysis-view-component, .analysis-layout-main, .analysis-controls-component, .review-buttons-component",
         );
-      const historical = analysisRoute || historicalGame;
       const completion = firstVisible(document, config.complete);
-      if (!historical && !completion) return null;
+      if (!historicalGame && !completion) return null;
       // Chess.com's live SPA may keep /play/online in the address bar.
       // Only consult the current game UI, never archive cards or global links.
       if (!gameUrl && /^\/(?:play\/(?:online|daily)|live)\/?$/.test(page.pathname) && completion) {
