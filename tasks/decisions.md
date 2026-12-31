@@ -24401,3 +24401,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The editor already keeps markup and refuses streams it cannot write back exactly, so only the token range differs. Reversal path: remove the field and `SetCommentBefore`; no stored format changed.
 * **Decided by:** Claude Code (Opus 5.6), direct task coach-comment-before-variation, 2026-12-30 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"75060d87841351883bc465247c23f32b11b26e1db3d204235280456b83b4fd9d","input_sha256":"2181956dc7a54f67ad69bde08d5b5d22bb89e2c7a69ba9e1c233968eafcdd5ac","kind":"mutation-receipt","operation":"b1510b11f3497db082aab6ebf7ada4f3be501917a9830e1503b8a0eeb338b935","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-12"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-31 — recorded through the decisions lock
+
+### d-20261231-01 — Which largest-lazy ceiling holds the crash boundary around each board tab?
+
+* **Question:** A crash of a board tab is caught inside that tab, logged and shown with Retry. The board route holds that boundary. The published base had 189 B left under the largest-lazy ceiling of 944,000 B. Which ceiling holds the change?
+* **Governs:** f-20261230-104, f-20261230-105, bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Largest lazy 946,000 B; Entry stays 689,000 B. Base `395d8f818`, built in a detached worktree: 687,618 B Entry, 943,811 B largest lazy (`src/routes/index.lazy.tsx`). Candidate: 688,418 B Entry, 944,397 B largest lazy (same route). Both gzip, `vite build`, production `buildBundleReport`, same installed dependencies. Deltas: +800 B Entry, +586 B largest lazy; no library was added.
+* **Rejected:** Loading the crash view on demand: it is shown when code failed to draw or to load, so it must already be there, and it lies in the Entry, not in the board route. A boundary only in the router's page: that is the defect.
+* **Reason:** The board route itself grows by about 200 B for the boundary; the rest is a different split of shared chunks. The base was already at its ceiling. Margins: Entry 582 B, largest lazy 1,603 B. Reversal path: restore 944,000 B once a smaller production build fits it.
+* **Decided by:** Claude Code (Opus 5.6), drain session ebd50a1f, full auto, 2026-12-31 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c081239fc69ed5750fe1a25b96e1a3b9d103c9a1d05518b08ee59f9b7cfc5fff","input_sha256":"48289114ced9f04a71c2596b3157d11f5797da23624615477dbc61c4ad0963a6","kind":"mutation-receipt","operation":"66cb039eb7f743030f6d8bfa371f9115584c4c03b9b2eb686e580baefc1d7e00","options":{"section":null},"request_id_sha256":null,"results":["d-20261231-01"],"target":"decisions-ledger","v":1} -->
