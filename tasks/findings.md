@@ -44503,7 +44503,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The training boards and the position editor ignore the settings Snap Arrows and Erase Drawables On Click
 
-* **ID:** f-20261230-52 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-52 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/components/puzzles/PuzzleBoardSurface.tsx:90`; `src/components/puzzles/PuzzleBoard.tsx:216-220`; `src/components/chessriddle/ChessRiddleTraining.tsx:420`; `src/components/puzzles/LessonTraining.tsx:200`; `src/components/panels/analysis/MistakePractice.tsx:189`; `src/components/endgames/EndgameTraining.tsx:153`; `src/components/boards/FreeBoardEditor.tsx:49-65`; `src/chessground/Chessground.tsx:174-183`; for comparison `src/components/boards/Board.tsx:810-817` and `src/chessground/useNodeDrawables.ts:9`; defaults in `patches/@lichess-org__chessground@10.1.1.patch:158-170`
@@ -44512,6 +44512,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Read `snapArrowsAtom` and `eraseDrawablesOnClickAtom` once in `src/chessground/Chessground.tsx`, which already reads the move method and the animation speed for every board, and put both values before `...props.drawable`. Then remove the now duplicate values from `Board.tsx` and `useNodeDrawables.ts`. This also covers the position editor and any later board; a repair in `PuzzleBoardSurface` alone would leave the editor out. `MiniBoard.tsx` sets both to on itself, but cannot be drawn on, so those two lines can go as well. The rule that only a click on an empty square erases stays untouched.
 * **Proof:** A test of `Chessground` with both settings off expects `defaultSnapToValidMove` and `eraseOnEmptySquareClick` to be false in the configuration it passes on, for a board without a `drawable` and for one with automatic arrows. Read from source, not reproduced.
 * **Prior art:** No decision chose this. The erase setting came from upstream 2bba1c74f (2024-06-29); 5decb8e84 (2026-10-19) carried it to the offline puzzles only; the shared training surface was extracted in f0daa7a51 (2026-11-09) without the two settings. Product decision 2026-12-30, "Only a click on an empty square erases drawn arrows", keeps the setting and names no exception. f-20261120-05 (handled) is the same defect for Show possible moves, repaired for that setting only.
+* **Handled 2026-12-31:** `src/chessground/Chessground.tsx` reads both settings for every board, before `...props.drawable`; the duplicate values in `Board.tsx`, `useNodeDrawables.ts` and `MiniBoard.tsx` are gone. `Chessground.test.tsx` checks both settings off and switched back on, without a drawable and with automatic arrows; it fails on the old source.
+* **Commit:** f7eca2053
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"af7c9e9d1173f1dea505777a9a2fd64c4828178d2c81ab16bae24957b958286d","header_sha256":"33d6d8697b0a37cdc262a35037ab1c3c92b3edd73bf1fdabef775e80116b9f83","header_status":"handled","input_sha256":"8b3fcea5e39db471215f77a4e8f321d0c92cebc5c76bc89910784fa06747d169","kind":"mutation-receipt","operation":"1719b3d900822bc913d7264ce2bdb77768227d542154b34e697bc1f4a5f548e8","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-52"],"target":"f-20261230-52","v":1} -->
 
 ### The text of Auto Promotion promises a queen on every board, but only the analysis and play boards follow it
 
