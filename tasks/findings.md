@@ -45803,3 +45803,20 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Proof:** `a_label_before_the_second_of_two_same_variations_is_translated` (the reported case through the tool), five tests in `db::game_comment_edit`, two in `trainOneMoveTool.test.ts`, each red with the numbering broken. Review: eight agy lenses, three for the repairs, all approved. Felix's own game is not changed yet: the Coach retries it after the install.
 * **Commit:** "fix(coach): reach each of several variations that start with the same move".
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"cb88b154de84b2e87c1d77498f0715663f0ca0284412c45dc9139935880378e2","header_sha256":"147a553c9ba2fc2721ba39116a8e146476ff1626069ac5a89aaea45a2103d283","header_status":"handled","input_sha256":"83d3a3e45a0dc2ef9194436af687e0adaf4f86819375ee28f45c8e9e60cc4bfe","kind":"mutation-receipt","operation":"1c88bf3336ecc2235addd145f96eb48c94719439b5ade292a96516b6c6fe5766","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-14"],"target":"f-20261231-14","v":1} -->
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261231-15 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 21eb7940-beec-4315-8461-1be6c1a829f1
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (3/5)`.
+* **Defect:** failed jobs: `e2e (3/5)` (first red run undetermined (older run 53023168359 is not completed)).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/53024686130
+* **Proof:** `gh run view 53024686130 --log-failed`
+* **CI run:** 53024686130
+* **Repair owner:** fd56bacb-edc1-4bd9-b4b8-8dbfa05ef51c on tuxedo-atlas, 2026-12-31T19:35:20Z
