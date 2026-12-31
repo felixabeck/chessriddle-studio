@@ -124,9 +124,9 @@ pub(crate) fn find_chapter<'a>(
 }
 
 /// Where chapter `chapter` (from 1) of a file is stored.
-pub(crate) fn chapter_ref(file: &RepertoireFile, chapter: i32) -> CoachGameRef {
+pub(crate) fn chapter_ref(file: &FileWorkspaceHandle, chapter: i32) -> CoachGameRef {
     CoachGameRef::File {
-        file: file.handle.clone(),
+        file: file.clone(),
         ordinal: chapter - 1,
     }
 }
@@ -157,7 +157,7 @@ pub(crate) mod tests {
         let (file, chapter) = find_chapter(&first, &name).unwrap();
         assert_eq!((file.name.as_str(), chapter), ("Slav", 2));
         assert!(matches!(
-            chapter_ref(file, chapter),
+            chapter_ref(&file.handle, chapter),
             CoachGameRef::File { ordinal: 1, .. }
         ));
         for wrong in ["nope:1".into(), format!("{}:0", first[0].alias), "x".into()] {

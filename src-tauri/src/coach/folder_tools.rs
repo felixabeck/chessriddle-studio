@@ -17,9 +17,11 @@ use super::{
     game_comment_tools::CommentWriteTools,
     game_comments::{
         file_source, installed_nothing, void_record, CoachGameStore, KeptGame, PreviousGame,
-        TURN_LIMIT,
+        WriteBlock, TURN_LIMIT,
     },
-    notebook::{CoachChangeAction, CoachChangeKind, CoachGameRecord, NotebookError},
+    notebook::{
+        CoachChangeAction, CoachChangeKind, CoachGameRecord, NotebookError, RecordedGameChange,
+    },
     personal::PersonalActivity,
     personal_bridge::{activity_of, BridgeFailure, PersonalToolCall, PersonalToolOutcome},
     tool_result::{error_result, parse_arguments},
@@ -170,7 +172,10 @@ impl CommentWriteTools<'_> {
             previous_game: Some(previous),
         };
         let change_id = match self.notebook.record_coach_game_change(record).await {
-            Ok(change_id) => change_id,
+            Ok(RecordedGameChange::Recorded(change_id)) => change_id,
+            Ok(RecordedGameChange::JobIsFull) => {
+                return Ok(error_result(WriteBlock::JobIsFull.text()))
+            }
             Err(NotebookError::Full) => return Ok(error_result(TURN_LIMIT)),
             Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
             Err(error) => {

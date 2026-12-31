@@ -1429,6 +1429,7 @@ pub struct GameManager {
     document_generations: std::sync::Mutex<HashMap<String, u64>>,
     lifecycle: KeyedLocks<GameId>,
     session_metadata: Mutex<SessionMetadata>,
+    player_searches: crate::engine::PlayerSearches,
 }
 
 async fn spawn_configured_game_engine(
@@ -1681,6 +1682,14 @@ fn aggregate_game_engine_termination_results(
 }
 
 impl GameManager {
+    /// The engine's moves count among the player's searches.
+    pub(crate) fn with_player_searches(player_searches: crate::engine::PlayerSearches) -> Self {
+        Self {
+            player_searches,
+            ..Self::default()
+        }
+    }
+
     #[cfg(test)]
     pub(crate) async fn install_failed_production_cleanup_test_session(
         self: &Arc<Self>,
@@ -1727,6 +1736,7 @@ impl GameManager {
             document_generations: std::sync::Mutex::new(HashMap::new()),
             lifecycle: KeyedLocks::default(),
             session_metadata: Mutex::new(SessionMetadata::default()),
+            player_searches: crate::engine::PlayerSearches::default(),
         }
     }
 
@@ -3860,6 +3870,9 @@ async fn request_engine_move<R: Runtime>(
     context: EngineRequestContext,
     manager: std::sync::Weak<GameManager>,
 ) -> Result<(), Error> {
+    let _player_search = manager
+        .upgrade()
+        .map(|manager| manager.player_searches.begin());
     // Try a book move first (only for engine turns with a loaded book)
     {
         let (book_probe, turn) = {
@@ -4182,7 +4195,8 @@ mod tests {
                 (true, None, true),
             ] {
                 let game_id = "one-sided-engine-request";
-                let manager = Arc::new(GameManager::new());
+                let searches = crate::engine::PlayerSearches::default();
+                let manager = Arc::new(GameManager::with_player_searches(searches.clone()));
                 let (live, controller) = test_live_session(game_id, 1);
                 let bestmove = if side == Color::White {
                     "bestmove e2e4"
@@ -4269,6 +4283,8 @@ mod tests {
                 .unwrap()
                 .unwrap();
 
+                assert_eq!(searches.begun_for_test(), 1);
+                searches.none_running().await;
                 let commands = writes.lock().await.clone();
                 let searches: Vec<_> = commands
                     .iter()

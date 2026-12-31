@@ -968,6 +968,7 @@ async fn get_best_moves_core<R: tauri::Runtime>(
         key.clone(),
         search.generation,
     );
+    let _player_search = state.player_searches.begin();
     let run_result =
         process_interactive_search_output(&mut process, &id, &tab, &supervised, &app).await;
     let run_result =
@@ -1300,7 +1301,8 @@ pub async fn analyze_game(
     let cancellation = operation.token();
     let state = state.inner().clone();
     crate::infra::operations::run_native_operation(operation, "analyze_game", async move {
-        analyze_game_core(
+        analyze_game_for(
+            &tab,
             id,
             engine,
             engine_id,
@@ -1313,6 +1315,36 @@ pub async fn analyze_game(
         )
         .await
     })
+    .await
+}
+
+/// Analyses a game for `tab`: a report the player started counts among their searches while it
+/// runs, the background review's does not.
+#[allow(clippy::too_many_arguments)]
+async fn analyze_game_for<R: tauri::Runtime>(
+    tab: &str,
+    id: String,
+    engine: EngineHandle,
+    engine_id: String,
+    go_mode: GoMode,
+    options: AnalysisOptions,
+    uci_options: Vec<EngineOption>,
+    state: AppState,
+    app: tauri::AppHandle<R>,
+    cancellation: CancellationToken,
+) -> Result<GameAnalysis, Error> {
+    let _player_search = state.player_searches.begin_report(tab);
+    analyze_game_core(
+        id,
+        engine,
+        engine_id,
+        go_mode,
+        options,
+        uci_options,
+        state,
+        app,
+        cancellation,
+    )
     .await
 }
 
@@ -5052,6 +5084,7 @@ done
             "interactive-resource-engine".into(),
         )
         .unwrap();
+        assert!(counts_while_thinking(&_directory, state.inner()).await);
         let (logs, result) =
             collect_barriered_resource_logs(&_directory, &supervisor, &key, core).await;
         result.unwrap();
@@ -5059,6 +5092,61 @@ done
         assert!(supervisor.get_exact(&key).is_some());
         supervisor.kill_engine(&key).await.unwrap();
         assert_resource_wire_capture(&_directory, "resource-bytes");
+    }
+
+    /// Whether a search of the player runs once the scripted engine was told to think.
+    #[cfg(unix)]
+    async fn counts_while_thinking(directory: &tempfile::TempDir, state: &AppState) -> bool {
+        tokio::time::timeout(TEST_STALL_BOUND, async {
+            while !std::fs::read_to_string(directory.path().join("capture.log"))
+                .unwrap_or_default()
+                .contains("go-ready")
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the engine was told to think");
+        tokio::time::timeout(
+            Duration::from_millis(50),
+            state.player_searches.none_running(),
+        )
+        .await
+        .is_err()
+    }
+
+    /// Background work gives way to a report of the player, not to the background review.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_report_counts_as_the_players_search_while_it_runs_except_the_background_review() {
+        for (tab, counts) in [
+            ("report-tab", true),
+            (crate::engine::BACKGROUND_REVIEW_TAB, false),
+        ] {
+            let (directory, app, engine) = scripted_analysis_engine();
+            let state = app.state::<AppState>().inner().clone();
+            let report = tokio::spawn(analyze_game_for(
+                tab,
+                "counted-report".into(),
+                engine,
+                "counted-report-engine".into(),
+                GoMode::Depth(1),
+                report_options(&["e2e4"]),
+                Vec::new(),
+                state.clone(),
+                app.clone(),
+                CancellationToken::new(),
+            ));
+            let counted = counts_while_thinking(&directory, &state).await;
+            std::fs::write(directory.path().join("release"), b"").unwrap();
+            tokio::time::timeout(TEST_STALL_BOUND, report)
+                .await
+                .expect("the report ends")
+                .unwrap()
+                .unwrap();
+            assert_eq!(counted, counts, "{tab}");
+            state.player_searches.none_running().await;
+        }
     }
 
     #[cfg(unix)]
@@ -5108,6 +5196,9 @@ done
             )
             .await
             .unwrap();
+            // The player's search is over, although its engine stays warm.
+            assert_eq!(state.player_searches.begun_for_test(), index + 1);
+            state.player_searches.none_running().await;
             let current = state.engine_supervisor.get_exact(&key).unwrap();
             if let Some(first) = &first_actor {
                 assert!(Arc::ptr_eq(first, &current.actor));
@@ -6925,7 +7016,8 @@ done
                 "async fn get_best_moves_core<",
                 "process_interactive_search_output(",
             ),
-            ("pub async fn analyze_game(", "analyze_game_core("),
+            ("pub async fn analyze_game(", "analyze_game_for("),
+            ("async fn analyze_game_for<", "analyze_game_core("),
             ("async fn analyze_game_core<", "AnalysisSession::start("),
             ("async fn analyze_game_core<", ".analyze("),
             ("pub async fn analyze(", "analyze_position_with_owner("),

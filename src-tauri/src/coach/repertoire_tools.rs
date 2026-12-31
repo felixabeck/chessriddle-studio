@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use shakmaty::{fen::Fen, Color};
+use tokio_util::sync::CancellationToken;
 
 use super::{
     backend::ToolSpec,
@@ -38,16 +39,15 @@ use super::{
     prompt,
     repertoire_files::{chapter_ref, find_file, RepertoireFile},
     tool_result::{
-        bound_tool_result, bound_tool_result_with_tail, error_result, invalid_arguments,
-        paged_tool_result, parse_arguments, tool_arguments, written_items_result,
-        MAX_TOOL_RESULT_BYTES,
+        bound_tool_result, error_result, invalid_arguments, paged_tool_result, parse_arguments,
+        tool_arguments, written_items_result, MAX_TOOL_RESULT_BYTES,
     },
 };
 use crate::{
     chessriddle_training::same_position,
     db::{
         coach_game_details::DetailsChange,
-        coach_game_write::ReadOutcome,
+        coach_game_write::{GameForEdit, ReadOutcome},
         coach_repertoire::{ChapterHead, FileChapters},
         encoding::decode_game_to_movetext_cancellable,
     },
@@ -78,10 +78,8 @@ const MAX_LISTED_STARTS: usize = 5;
 const READ_RESULT_TAG: &str = "repertoire_result";
 /// The fence of what `train_one_move` answers.
 const TRAIN_RESULT_TAG: &str = "train_one_move_result";
-/// What stands after a chapter too long for one result.
-const CHAPTER_GOES_ON_LINE: &str = "(The chapter goes on after this: what is missing here is not \
-    missing in the chapter. repertoire_lookup with a line of moves from the start, or with a FEN, \
-    shows how the repertoire goes on from there.)";
+/// The longest piece of a chapter that is one line of its paged text.
+const CHAPTER_LINE_BYTES: usize = 160;
 /// What a file name may not hold, on any system the Library is on.
 const FILE_NAME_FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
@@ -91,7 +89,7 @@ pub(crate) fn read_spec() -> ToolSpec {
         name: READ_REPERTOIRE,
         description: "Read one of the player's repertoire files by its alias from the repertoire \
                       files part: without chapter the list of its chapters with their numbers, \
-                      with chapter that chapter's moves, variations and comments. A list too \
+                      with chapter that chapter's moves, variations and comments. What is too \
                       long for one result names the offset it goes on from.",
         parameters: json!({
             "type": "object",
@@ -101,7 +99,7 @@ pub(crate) fn read_spec() -> ToolSpec {
                 "offset": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Without chapter: number of chapters to skip, for paging (default 0)."
+                    "description": "Where to go on, as an earlier result named it: the chapters to skip, or with chapter the lines of its text (default 0)."
                 }
             },
             "required": ["file"],
@@ -511,10 +509,55 @@ fn listing(file: &RepertoireFile, chapters: &FileChapters, offset: usize) -> Str
     paged_tool_result(READ_RESULT_TAG, &heading, &lines, offset, total, "")
 }
 
-/// A chapter's text; one that does not fit ends with how to see the rest.
-fn chapter_result(text: &str) -> String {
-    let cut = prompt::fenced(READ_RESULT_TAG, text).len() > MAX_TOOL_RESULT_BYTES;
-    bound_tool_result_with_tail(READ_RESULT_TAG, text, cut.then_some(CHAPTER_GOES_ON_LINE))
+/// A chapter's text under `head`; one that does not fit is read in parts from `offset`, a line of
+/// the text. The text is wrapped at blanks, so no move or word is cut and the parts join up.
+fn chapter_result(tag: &str, head: &str, text: &str, offset: usize) -> String {
+    let whole = format!("{head}\n{text}");
+    if offset == 0 && prompt::fenced(tag, &whole).len() <= MAX_TOOL_RESULT_BYTES {
+        return prompt::fenced(tag, &whole);
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        if !line.is_empty() && line.len() + 1 + word.len() > CHAPTER_LINE_BYTES {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    lines.push(line);
+    let total = lines.len();
+    if offset >= total {
+        return error_result(&format!(
+            "The text has {total} lines; offset is less than that."
+        ));
+    }
+    paged_tool_result(tag, head, &lines[offset..], offset, total, "")
+}
+
+/// A stored game as the Coach reads it, under `label` and its start position, from `offset`.
+pub(super) fn game_text(
+    tag: &str,
+    label: &str,
+    game: &GameForEdit,
+    offset: usize,
+    token: &CancellationToken,
+) -> Result<String, Error> {
+    let start = game.start_fen().and_then(|fen| fen.parse::<Fen>().ok());
+    let head = match game.start_fen() {
+        Some(fen) => format!("{label} [from {fen}]"),
+        None => label.to_owned(),
+    };
+    let movetext =
+        decode_game_to_movetext_cancellable(&game.moves, start.unwrap_or_default(), token)?;
+    Ok(chapter_result(
+        tag,
+        &head,
+        &coach_readable_movetext(&movetext),
+        offset,
+    ))
 }
 
 /// Why a repertoire file could not be read, in words the Coach can pass on.
@@ -573,7 +616,7 @@ impl CommentWriteTools<'_> {
                 return Ok(error_result("Chapters are counted from 1."))
             }
             Some(chapter) => {
-                let read = store.read(chapter_ref(file, chapter), &self.cancellation);
+                let read = store.read(chapter_ref(&file.handle, chapter), &self.cancellation);
                 let game = match read.await {
                     Ok(ReadOutcome::Found(game)) => game,
                     Ok(ReadOutcome::Missing) => {
@@ -583,26 +626,18 @@ impl CommentWriteTools<'_> {
                     Err(Error::Cancellation) => return Err(CoachError::Cancelled),
                     Err(error) => return failed(&error),
                 };
-                let fen = game.start_fen().map(str::to_owned);
-                let start = fen
-                    .as_deref()
-                    .and_then(|fen| fen.parse::<Fen>().ok())
-                    .unwrap_or_default();
-                let movetext = match decode_game_to_movetext_cancellable(
-                    &game.moves,
-                    start,
+                let label = format!("{}:{chapter}", file.alias);
+                match game_text(
+                    READ_RESULT_TAG,
+                    &label,
+                    &game,
+                    args.offset,
                     &self.cancellation,
                 ) {
-                    Ok(movetext) => movetext,
+                    Ok(text) => text,
                     Err(Error::Cancellation) => return Err(CoachError::Cancelled),
                     Err(error) => return failed(&error),
-                };
-                chapter_result(&format!(
-                    "{}:{chapter}{}\n{}",
-                    file.alias,
-                    fen.map(|fen| format!(" [from {fen}]")).unwrap_or_default(),
-                    coach_readable_movetext(&movetext)
-                ))
+                }
             }
         })
     }
@@ -627,6 +662,9 @@ impl CommentWriteTools<'_> {
         };
         if args.add_lines.is_empty() && args.add_chapters.is_empty() {
             return Ok(invalid_arguments("give add_lines, add_chapters or both."));
+        }
+        if self.job.is_some() && !args.add_chapters.is_empty() {
+            return Ok(error_result(super::jobs::NO_NEW_CHAPTERS));
         }
         if args.add_lines.len() > MAX_ADDED_LINES || args.add_chapters.len() > MAX_ADDED_CHAPTERS {
             return Ok(invalid_arguments(&format!(

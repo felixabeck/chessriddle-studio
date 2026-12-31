@@ -115,6 +115,8 @@ where
         usage: &usage,
     };
     let rounds = ModelRounds {
+        max_rounds: super::model_loop::MAX_ROUNDS,
+        last_line: super::model_loop::LAST_STEP_LINE,
         backend: &metered,
         model,
         effort,

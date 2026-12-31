@@ -25,7 +25,7 @@ pub(crate) const MAX_COACH_UNDO_IDS: usize = MAX_COACH_CHANGES_PER_TURN
 /// The newest changes of stored games that keep the game content their undo restores; an older one
 /// keeps its record but can no longer be undone (each content is at most 256 KiB).
 pub(crate) const MAX_COACH_GAME_CONTENTS: usize = 100;
-/// Maximum number of Coach change log records retained; older records are pruned (C2).
+/// Maximum number of Coach change log records retained, those of the kept jobs apart; older records are pruned (C2).
 pub(crate) const MAX_COACH_CHANGES_LOG: usize = 500;
 /// Maximum number of Coach change log records returned in a single list query (C2, C7).
 pub(crate) const MAX_COACH_CHANGES_LIST_LIMIT: usize = 50;
@@ -1015,7 +1015,8 @@ impl NotebookStore {
     }
 
     /// Lists Coach change log records: either every record for `turn_id`, or the newest 50 across
-    /// all turns when `turn_id` is `None` (C2, C7). Ordered monotonically by `Seq DESC` so wall
+    /// all turns when `turn_id` is `None` (C2, C7), without those of jobs, which their own line
+    /// stands for. Ordered monotonically by `Seq DESC` so wall
     /// clock jumps never invert order. Each item indicates whether undo is still possible.
     pub(crate) async fn list_coach_changes(
         self: &Arc<Self>,
@@ -1071,7 +1072,7 @@ impl NotebookStore {
                  LEFT JOIN TrainingMaterials m ON c.EntryKind = 'material' AND m.Id = c.EntryId \
                  LEFT JOIN GameNotes gn \
                      ON c.EntryKind = 'gameNote' AND gn.AnalysisKey = c.EntryId \
-                 WHERE (?1 IS NULL OR c.TurnId = ?1) \
+                 WHERE ((?1 IS NULL AND c.JobId IS NULL) OR c.TurnId = ?1) \
                  ORDER BY c.Seq DESC \
                  LIMIT ?2",
                 training_can_undo = coach_training::TRAINING_CAN_UNDO_SQL,
@@ -1190,11 +1191,11 @@ impl NotebookStore {
     /// `PreviousGame` holds what its undo needs. Refused past
     /// [`MAX_COACH_GAME_CHANGES_PER_TURN`] changes in the turn (`Full`), and for a creation the
     /// turn has already recorded (`Conflict`). Only the newest [`MAX_COACH_GAME_CONTENTS`] changes
-    /// of games keep their content.
+    /// of games keep their content; a job's step records for its job, which keeps its own.
     pub(crate) async fn record_coach_game_change(
         self: &Arc<Self>,
         record: CoachGameRecord,
-    ) -> Result<String, NotebookError> {
+    ) -> Result<RecordedGameChange, NotebookError> {
         validate_id(&record.turn_id)?;
         let now = self.now_ms();
         self.run_db(
@@ -1223,12 +1224,20 @@ impl NotebookStore {
                 if repeated {
                     return Err(StoreOpError::Domain(NotebookError::Conflict));
                 }
+                let job = job_of_turn(&tx, &record.turn_id)?;
+                if let Some((job, _)) = &job {
+                    let added = record.previous_game.as_ref().map_or(0, String::len);
+                    if job_content_is_full(&tx, job, added)? {
+                        return Ok(RecordedGameChange::JobIsFull);
+                    }
+                }
+                let (job, item) = job.unzip();
                 let change_id = Uuid::new_v4().to_string();
                 tx.execute(
                     "INSERT INTO CoachChanges ( \
                         Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
-                        PreviousGame, Undone \
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+                        PreviousGame, Undone, JobId, JobItem \
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?10)",
                     params![
                         change_id,
                         now,
@@ -1238,20 +1247,24 @@ impl NotebookStore {
                         record.kind.as_str(),
                         record.title,
                         record.previous_game,
+                        job,
+                        item,
                     ],
                 )?;
                 prune_coach_changes_log(&tx)?;
                 tx.execute(
                     &format!(
                         "UPDATE CoachChanges SET PreviousGame = NULL \
-                         WHERE {IN_GAME_STORE_SQL} AND PreviousGame IS NOT NULL AND Seq NOT IN ( \
-                             SELECT Seq FROM CoachChanges WHERE {IN_GAME_STORE_SQL} \
+                         WHERE {IN_GAME_STORE_SQL} AND PreviousGame IS NOT NULL \
+                           AND JobId IS NULL AND Seq NOT IN ( \
+                             SELECT Seq FROM CoachChanges \
+                             WHERE {IN_GAME_STORE_SQL} AND JobId IS NULL \
                              ORDER BY Seq DESC LIMIT ?1)"
                     ),
                     params![MAX_COACH_GAME_CONTENTS as i64],
                 )?;
                 tx.commit()?;
-                Ok(change_id)
+                Ok(RecordedGameChange::Recorded(change_id))
             },
         )
         .await
@@ -1327,7 +1340,8 @@ impl NotebookStore {
 
     /// The changes an undo of several takes, newest first. For
     /// [`CoachUndoSelection::LastAnswer`] these are the changes of the most recent other turn with
-    /// one not undone, also when none of them can be undone any more. Nothing is undone.
+    /// one not undone, also when none of them can be undone any more. Nothing is undone or
+    /// changed here; a job that has not ended refuses (`Conflict`), see [`NotebookStore::end_coach_job`].
     pub(crate) async fn coach_undo_plan(
         self: &Arc<Self>,
         selection: CoachUndoSelection,
@@ -1363,8 +1377,21 @@ impl NotebookStore {
                             changes: of_turn(&answer.turn_id)?,
                             answer: Some(answer),
                             earlier_answers: turns.collect(),
+                            next: None,
                         },
                         None => CoachUndoPlan::default(),
+                    }
+                }
+                CoachUndoSelection::Job { job, before } => {
+                    job_has_ended(conn, &job)?;
+                    let ids = live_changes_of_job(conn, &job, before, JOB_UNDO_BATCH)?;
+                    let changes = planned_changes(conn, &ids)?;
+                    CoachUndoPlan {
+                        next: (changes.len() == JOB_UNDO_BATCH)
+                            .then(|| changes.last().map(|change| change.seq))
+                            .flatten(),
+                        changes,
+                        ..CoachUndoPlan::default()
                     }
                 }
             })
@@ -1860,8 +1887,31 @@ pub(crate) enum CoachUndoSelection {
     Turn(String),
     /// The changes the Coach names by id.
     Ids(Vec<String>),
-    /// The most recent turn other than the current one that still has a change to undo.
+    /// The most recent turn other than the current one that still has a change to undo; the steps of
+    /// a job are no answers.
     LastAnswer { current_turn_id: String },
+    /// The next [`JOB_UNDO_BATCH`] changes of a job, older than `before` when given.
+    Job { job: String, before: Option<i64> },
+}
+
+/// What recording a game change came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RecordedGameChange {
+    /// Recorded under this id.
+    Recorded(String),
+    /// The job the turn is a step of keeps as many earlier contents as its undo may; nothing was
+    /// recorded.
+    JobIsFull,
+}
+
+#[cfg(test)]
+impl RecordedGameChange {
+    pub(crate) fn id(self) -> String {
+        match self {
+            Self::Recorded(id) => id,
+            Self::JobIsFull => panic!("the job is full"),
+        }
+    }
 }
 
 /// A Coach change of a stored game, as it is recorded before the write (area 2).
@@ -1893,6 +1943,8 @@ pub(crate) struct CoachUndoPlan {
     pub(crate) changes: Vec<PlannedCoachChange>,
     /// The answers before it with a change not undone, most recent first; never undone with it.
     pub(crate) earlier_answers: Vec<CoachAnswerRef>,
+    /// Of a job with older changes left: where its next batch goes on.
+    pub(crate) next: Option<i64>,
 }
 
 /// Which later game change stands in the way of an undo.
@@ -2060,6 +2112,8 @@ pub(crate) struct CoachUndoOutcome {
     pub(crate) earlier: Option<EarlierCoachAnswer>,
     /// The error that ended the undo after some changes were undone.
     pub(crate) stopped: Option<NotebookError>,
+    /// Of a job with older changes left: where its next batch goes on.
+    pub(crate) next: Option<i64>,
 }
 
 impl CoachUndoOutcome {
@@ -2687,7 +2741,7 @@ pub(super) fn recent_turns_with_live_changes(
 ) -> rusqlite::Result<Vec<CoachAnswerRef>> {
     let mut stmt = conn.prepare(
         "SELECT TurnId, MAX(ChangedAt) FROM CoachChanges \
-         WHERE Undone = 0 AND TurnId != ?1 \
+         WHERE Undone = 0 AND TurnId != ?1 AND JobId IS NULL \
          GROUP BY TurnId ORDER BY MAX(Seq) DESC",
     )?;
     let rows = stmt.query_map(params![current_turn_id], |row| {
@@ -2875,8 +2929,8 @@ pub(super) fn coach_turn_has_game_note_capacity(
 pub(super) fn prune_coach_changes_log(tx: &Connection) -> rusqlite::Result<()> {
     tx.execute(
         "DELETE FROM CoachChanges \
-         WHERE Seq NOT IN ( \
-             SELECT Seq FROM CoachChanges ORDER BY Seq DESC LIMIT ?1 \
+         WHERE JobId IS NULL AND Seq NOT IN ( \
+             SELECT Seq FROM CoachChanges WHERE JobId IS NULL ORDER BY Seq DESC LIMIT ?1 \
          )",
         params![MAX_COACH_CHANGES_LOG as i64],
     )?;

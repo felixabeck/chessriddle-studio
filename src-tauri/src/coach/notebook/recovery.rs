@@ -825,19 +825,23 @@ pub(super) fn copy_backup_to_notebook(
             RecoveryInstallError::Storage(format!("restored notebook failed validation: {error}"))
         })?;
 
-    if restored_version < SCHEMA_VERSION {
+    if restored_version < JOBS_VERSION {
         // Leave unopened so the next request migrates it through the schema migration path.
         return Ok(None);
     }
 
-    open_existing_and_validate(
+    let restored = open_existing_and_validate(
         coach_dir,
         NOTEBOOK_FILE_NAME,
-        SCHEMA_VERSION,
-        &required_tables(SCHEMA_VERSION),
+        restored_version,
+        &required_tables(restored_version),
     )
-    .map(Some)
     .map_err(|error| {
         RecoveryInstallError::Storage(format!("restored notebook failed validation: {error}"))
-    })
+    })?;
+    pause_restored_job(&restored).map_err(|error| {
+        RecoveryInstallError::Storage(format!("a restored job could not be paused: {error}"))
+    })?;
+    // An older version is migrated by the next request, as above.
+    Ok((restored_version == SCHEMA_VERSION).then_some(restored))
 }

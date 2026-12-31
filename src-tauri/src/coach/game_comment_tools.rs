@@ -29,13 +29,15 @@ use super::{
     },
     game_comments::{
         source_key_of, write_stored_game, CoachGameStore, ExpectedLine, GameEdit, GameWrite,
-        GameWriteFailure, GameWriteOutcome, OPEN_GAMES_UNKNOWN,
+        GameWriteFailure, GameWriteOutcome, WriteBlock, OPEN_GAMES_UNKNOWN,
     },
     game_detail_tools::{self, CREATE_GAME, WRITE_GAME_DETAILS},
     game_note_tools::{
         resolve_stored_game_name, BoardNoteGameInput, ReviewSourceInput, StoredGameName,
         NOT_WHERE_REVIEWED,
     },
+    job_tools::{self, JobDesk, CONTROL_JOB, JOB_STATUS, START_JOB},
+    jobs::JobScope,
     notebook::NotebookStore,
     personal::{PersonalActivity, PersonalActivitySource},
     personal_bridge::PersonalToolBridge,
@@ -103,6 +105,7 @@ pub(crate) fn tool_specs(writes_game_comments: bool) -> Vec<ToolSpec> {
         specs.extend(game_detail_tools::tool_specs());
         specs.extend(repertoire_tools::write_specs());
         specs.push(folder_tools::spec());
+        specs.extend(job_tools::tool_specs());
     }
     specs
 }
@@ -541,13 +544,13 @@ fn touched_json(touched: &[MoveAnnotations]) -> Value {
 }
 
 /// The game a write names, resolved to its store and the title of its change.
-struct NamedGame {
-    game: CoachGameRef,
-    plain_source_key: Option<String>,
-    title: String,
+pub(super) struct NamedGame {
+    pub(super) game: CoachGameRef,
+    pub(super) plain_source_key: Option<String>,
+    pub(super) title: String,
     /// The main line the stored game must still have.
-    expected_line: Option<ExpectedLine>,
-    link: Option<String>,
+    pub(super) expected_line: Option<ExpectedLine>,
+    pub(super) link: Option<String>,
 }
 
 /// The tools that write into stored games and repertoires: this one and those of
@@ -555,8 +558,8 @@ struct NamedGame {
 pub(crate) struct CommentWriteTools<'a> {
     pub(super) notebook: Arc<NotebookStore>,
     pub(super) store: Option<Arc<dyn CoachGameStore>>,
-    review_cache: Arc<ReviewCache>,
-    rules_version: u32,
+    pub(super) review_cache: Arc<ReviewCache>,
+    pub(super) rules_version: u32,
     pub(super) turn_id: String,
     writes_game_comments: bool,
     pub(super) list: &'a LookupList,
@@ -571,6 +574,10 @@ pub(crate) struct CommentWriteTools<'a> {
     /// The window, which knows the games open with unsaved changes and creates a new repertoire
     /// file.
     pub(super) bridge: Option<Arc<dyn PersonalToolBridge>>,
+    /// In a step of a job: the one game it writes and what it may change there.
+    pub(super) job: Option<&'a JobScope>,
+    /// In the chat: what a job is started with and how it is steered.
+    pub(super) jobs: Option<JobDesk>,
 }
 
 impl<'a> CommentWriteTools<'a> {
@@ -604,7 +611,19 @@ impl<'a> CommentWriteTools<'a> {
             resolved_games: None,
             repertoire_files: &[],
             bridge,
+            job: None,
+            jobs: None,
         }
+    }
+
+    pub(crate) fn with_job(mut self, scope: &'a JobScope) -> Self {
+        self.job = Some(scope);
+        self
+    }
+
+    pub(crate) fn with_jobs(mut self, desk: Option<JobDesk>) -> Self {
+        self.jobs = desk;
+        self
     }
 
     pub(crate) fn with_repertoire(mut self, files: &'a [RepertoireFile]) -> Self {
@@ -633,6 +652,9 @@ impl<'a> CommentWriteTools<'a> {
             CREATE_REPERTOIRE,
             TRAIN_ONE_MOVE,
             RENAME_FOLDER,
+            START_JOB,
+            JOB_STATUS,
+            CONTROL_JOB,
         ]
         .contains(&name)
         {
@@ -658,6 +680,9 @@ impl<'a> CommentWriteTools<'a> {
             READ_REPERTOIRE => self.read_repertoire(&*store, arguments, on_activity).await,
             WRITE_REPERTOIRE => self.write_repertoire(&*store, arguments, on_activity).await,
             RENAME_FOLDER => self.rename_folder(&*store, arguments, on_activity).await,
+            START_JOB => self.start_job(&*store, arguments, on_activity).await,
+            JOB_STATUS => self.job_status().await,
+            CONTROL_JOB => self.control_job(arguments).await,
             TRAIN_ONE_MOVE => self.train_one_move(&*store, arguments, on_activity).await,
             _ => self.write_comments(&*store, arguments, on_activity).await,
         })
@@ -698,7 +723,11 @@ impl<'a> CommentWriteTools<'a> {
                     let pauses = operations
                         .iter()
                         .any(|op| matches!(op, CommentOperation::SetTrainingPause { .. }));
-                    if pauses && find_chapter(self.repertoire_files, &name).is_none() {
+                    let in_chapter = match self.job {
+                        Some(job) => job.is_chapter(),
+                        None => find_chapter(self.repertoire_files, &name).is_some(),
+                    };
+                    if pauses && !in_chapter {
                         return Err(PAUSE_NEEDS_CHAPTER.to_owned());
                     }
                     Ok(GameEdit::Comments(operations))
@@ -747,7 +776,11 @@ impl<'a> CommentWriteTools<'a> {
             }
             let refused =
                 |reason: String| json!({ "game": name, "outcome": "refused", "reason": reason });
-            let edit = match edit {
+            let allowed = edit.and_then(|edit| match self.job.map(|job| job.refusal(&edit)) {
+                Some(Some(reason)) => Err(reason),
+                _ => Ok(edit),
+            });
+            let edit = match allowed {
                 Ok(edit) => edit,
                 Err(reason) => {
                     items.push(refused(reason));
@@ -777,6 +810,25 @@ impl<'a> CommentWriteTools<'a> {
                 &self.cancellation,
             )
             .await;
+            if let (Some(job), Ok(GameWriteOutcome::Written { stamp, .. })) = (self.job, &outcome) {
+                job.follow_line(
+                    store,
+                    &self.notebook,
+                    &self.turn_id,
+                    &edit,
+                    stamp,
+                    &self.cancellation,
+                )
+                .await;
+            }
+            if let Some(job) = self.job {
+                match &outcome {
+                    Ok(GameWriteOutcome::Blocked(block)) => job.note_block(*block),
+                    // The item waits like one with unsaved changes.
+                    Err(GameWriteFailure::OpenGamesUnknown) => job.note_block(WriteBlock::Unsaved),
+                    _ => {}
+                }
+            }
             let comments = matches!(edit, GameEdit::Comments(_));
             let with_places = |mut item: Value, touched: &[MoveAnnotations]| {
                 if comments {
@@ -789,6 +841,7 @@ impl<'a> CommentWriteTools<'a> {
                     change_id,
                     touched,
                     undoable,
+                    ..
                 }) => {
                     let mut item = with_places(
                         json!({ "game": name, "outcome": "written", "change_id": change_id }),
@@ -816,6 +869,7 @@ impl<'a> CommentWriteTools<'a> {
                     },
                 }),
                 Ok(GameWriteOutcome::Refused(reason)) => refused(reason),
+                Ok(GameWriteOutcome::Blocked(block)) => refused(block.text().to_owned()),
                 Err(failure) => {
                     let reason = match failure {
                         GameWriteFailure::Cancelled => return Err(CoachError::Cancelled),
@@ -849,6 +903,9 @@ impl<'a> CommentWriteTools<'a> {
         name: &str,
         tool: &'static str,
     ) -> Result<Result<NamedGame, String>, CoachError> {
+        if let Some(job) = self.job {
+            return Ok(job.named(name));
+        }
         if name == "board" {
             let Some((stored, header)) = self.board else {
                 return Ok(Err(
@@ -909,12 +966,21 @@ impl<'a> CommentWriteTools<'a> {
         if let Some((file, chapter)) = find_chapter(self.repertoire_files, name) {
             return Ok(Ok(NamedGame {
                 plain_source_key: None,
-                game: chapter_ref(file, chapter),
+                game: chapter_ref(&file.handle, chapter),
                 title: format!("{} {chapter}", file.name),
                 expected_line: None,
                 link: None,
             }));
         }
+        self.stored_game(name, tool).await
+    }
+
+    /// The Library game or reviewed game `name` names.
+    pub(super) async fn stored_game(
+        &self,
+        name: &str,
+        tool: &'static str,
+    ) -> Result<Result<NamedGame, String>, CoachError> {
         match resolve_stored_game_name(
             name,
             self.list,
@@ -970,7 +1036,7 @@ impl<'a> CommentWriteTools<'a> {
     }
 
     /// The change's title: the game's players, event and date.
-    async fn title_of(
+    pub(super) async fn title_of(
         &self,
         database: DatabaseHandle,
         id: i32,

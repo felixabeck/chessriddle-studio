@@ -11295,6 +11295,102 @@ fn final_directory_resolution_rejects_a_swap_between_stat_and_open() {
     ));
 }
 
+/// Entries only a native record refers to survive the start, by their id, whatever storage key
+/// their practice progress has; without a readable record every entry stays.
+#[tokio::test]
+async fn startup_keeps_what_native_records_name_and_everything_when_they_are_unreadable() {
+    for (native, kept) in [
+        (
+            Some(vec!["named", "folder", "other"]),
+            vec!["folder", "named", "other"],
+        ),
+        (Some(vec![]), vec![]),
+        (None, vec!["folder", "inherited", "named", "other"]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = dir.path().join("registry.json");
+        let entry = |id: &str, purpose| {
+            let path = dir.path().join(id);
+            if purpose == EntryPurpose::PgnWorkspace {
+                fs::create_dir(&path).unwrap();
+            } else {
+                fs::write(&path, b"file").unwrap();
+            }
+            stored_entry_for(&path, id, Some(purpose), canonical_operations(purpose))
+        };
+        let mut named = entry("named", EntryPurpose::PgnFile);
+        named.practice_key = Some("inherited-key".into());
+        let stored = Registry {
+            schema_version: SCHEMA_VERSION,
+            entries: vec![
+                named,
+                entry("folder", EntryPurpose::PgnWorkspace),
+                entry("other", EntryPurpose::DatabaseFile),
+                entry("inherited", EntryPurpose::PgnFile),
+            ],
+            active_database_root: None,
+            active_puzzle_root: None,
+            active_engine_root: None,
+            pending_artifacts: vec![],
+            provisional_attachments: BTreeSet::new(),
+            image_cleanup: vec![],
+            catalog_installs: BTreeMap::new(),
+            catalog_uses: Vec::new(),
+        };
+        fs::write(&registry, serde_json::to_vec(&stored).unwrap()).unwrap();
+        let state = crate::AppState::default();
+        state
+            .pgn_path_authority
+            .install(PathAuthority::open(registry, vec![]).unwrap())
+            .unwrap();
+        // Without a store of versions every file would stay for its sake.
+        state
+            .pgn_repository
+            .initialize_version_history(Arc::new(
+                crate::version_history::store::VersionStore::open(
+                    ensure_app_owned_default_dir(
+                        &AppDataDir::for_test(dir.path()),
+                        AppOwnedDefaultRoot::VersionHistory,
+                    )
+                    .unwrap(),
+                ),
+            ))
+            .unwrap();
+        crate::startup_owners::reconcile_reported_path_owners(
+            StartupPathOwners {
+                retained_ids: vec![],
+                trusted_families: vec![
+                    PathOwnerFamily::FileWorkspace,
+                    PathOwnerFamily::RecentFiles,
+                    PathOwnerFamily::SessionWorkspace,
+                    PathOwnerFamily::ExpandedDirectories,
+                    PathOwnerFamily::PracticeDeck,
+                    PathOwnerFamily::ReferenceDatabase,
+                    PathOwnerFamily::DatabaseView,
+                ],
+            },
+            native.map(|ids| {
+                ids.into_iter()
+                    .map(|id| PathRef { id: id.into() })
+                    .collect()
+            }),
+            &state,
+        )
+        .await
+        .unwrap();
+        let mut left: Vec<String> = state
+            .pgn_path_authority
+            .with_mut(|authority| {
+                // A file nobody claims is held until the photo sweep has read it.
+                authority.drop_all_held_entries_for_test().unwrap();
+                authority.persistent.keys().cloned().collect()
+            })
+            .unwrap();
+        left.sort();
+        assert_eq!(left, kept);
+    }
+}
+
 #[test]
 fn startup_sweep_reclaims_each_non_attachment_purpose_but_preserves_native_owners_and_files() {
     let dir = tempfile::tempdir().unwrap();

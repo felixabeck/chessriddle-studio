@@ -3791,7 +3791,7 @@ impl PathAuthority {
         engine_read_search_directory(&entry.stored).map(Some)
     }
 
-    pub(crate) fn has_persistent_id(&self, id: &str) -> bool {
+    pub fn has_persistent_id(&self, id: &str) -> bool {
         self.persistent.contains_key(id)
     }
     /// Grants `path` through a one-use bounded dialog grant and promotes it to a persistent file,

@@ -63,6 +63,8 @@ pub(crate) struct EngineAnalyst {
     uci_options: Vec<EngineOption>,
     cancellation: CancellationToken,
     session: Option<AnalysisSession>,
+    /// Whether the player waits for these searches; background work then gives way to them.
+    for_player: bool,
 }
 
 fn evaluation(score: &ScoreValue) -> Evaluation {
@@ -98,7 +100,14 @@ impl EngineAnalyst {
             uci_options,
             cancellation,
             session: None,
+            for_player: true,
         }
+    }
+
+    /// For work in the background, which gives way instead.
+    pub(crate) fn in_background(mut self) -> Self {
+        self.for_player = false;
+        self
     }
 
     /// Ends the engine process, if one was started. Called on every way a turn ends.
@@ -120,6 +129,7 @@ impl Analyst for EngineAnalyst {
         lines: u16,
         millis: u32,
     ) -> Result<Vec<EngineLine>, CoachError> {
+        let _player_search = self.for_player.then(|| self.state.player_searches.begin());
         let session = match &mut self.session {
             Some(session) => session,
             empty => {
@@ -211,6 +221,12 @@ mod tests {
             while !capture().contains("go-ready") {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
+            // The player's search counts for as long as it runs.
+            let searches = &app.state::<chessriddle_studio::AppState>().player_searches;
+            let running = std::time::Duration::from_millis(50);
+            assert!(tokio::time::timeout(running, searches.none_running())
+                .await
+                .is_err());
             operations.cancel_read(&ticket, "main").unwrap();
             // The scripted engine reads its next command only after it was released.
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -261,8 +277,18 @@ mod tests {
                 },
             ]
         );
-        // A second search asks for another number of lines of the same process.
+        // A second search asks for another number of lines of the same process. It does not wait
+        // for the player's other search.
+        let searches = app
+            .state::<chessriddle_studio::AppState>()
+            .player_searches
+            .clone();
+        let other = searches.begin();
         assert_eq!(analyst.analyse(START, &[], 1, 20).await.unwrap().len(), 1);
+        drop(other);
+        // Each search was the player's while it ran, and the warm engine is none.
+        assert_eq!(searches.begun_for_test(), 3);
+        searches.none_running().await;
         let sent = capture();
         assert_eq!(sent.matches("pid=").count(), 1, "{sent}");
         assert_eq!(sent.matches("wire=go movetime 20").count(), 2, "{sent}");
@@ -275,13 +301,18 @@ mod tests {
             "{sent}"
         );
 
+        // In the background it searches without counting.
+        analyst = analyst.in_background();
+        assert_eq!(analyst.analyse(START, &[], 1, 20).await.unwrap().len(), 1);
+        assert_eq!(searches.begun_for_test(), 3);
+
         // The turn's cancellation is the engine's: no further search is started.
         cancellation.cancel();
         assert_eq!(
             analyst.analyse(START, &[], 1, 20).await,
             Err(CoachError::Cancelled)
         );
-        assert_eq!(capture().matches("wire=go").count(), 2);
+        assert_eq!(capture().matches("wire=go").count(), 3);
 
         // The end of the turn ends the process.
         analyst.finish().await;

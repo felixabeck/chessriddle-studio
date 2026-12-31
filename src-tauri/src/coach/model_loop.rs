@@ -19,7 +19,7 @@ use super::{
     error::CoachError,
 };
 
-/// Model rounds per turn, not counting any caller-managed follow-up round.
+/// Model rounds per question, not counting any caller-managed follow-up round.
 pub(crate) const MAX_ROUNDS: usize = 6;
 /// Tool calls executed per round; further calls of the round are answered with an error.
 pub(crate) const MAX_TOOL_CALLS_PER_ROUND: usize = 4;
@@ -67,6 +67,10 @@ pub(crate) struct ModelRounds<'a> {
     /// Sent with every round of the turn; see [`RoundRequest::cache_key`].
     pub cache_key: Option<&'a str>,
     pub cancellation: &'a CancellationToken,
+    /// The most rounds: [`MAX_ROUNDS`] for a question, more for a step of a job.
+    pub max_rounds: usize,
+    /// Sent before the last round: [`LAST_STEP_LINE`] for a question.
+    pub last_line: &'a str,
 }
 
 impl ModelRounds<'_> {
@@ -138,8 +142,8 @@ pub(crate) enum LoopOutcome {
 }
 
 /// Runs the bounded model loop until the model answers without tool calls, a round or tool fails,
-/// the turn is cancelled, or [`MAX_ROUNDS`] rounds are spent. The last round's request ends with
-/// [`LAST_STEP_LINE`]; a model that still asks for a tool then ends the loop as `LimitExceeded`.
+/// the turn is cancelled, or [`ModelRounds::max_rounds`] are spent. The last round's request ends with
+/// [`ModelRounds::last_line`]; a model that still asks for a tool then ends the loop as `LimitExceeded`.
 ///
 /// A round that says nothing is no answer: it is asked once more while rounds are left, and a
 /// model that says nothing again ends the loop as `EmptyAnswer`, unless the turn changed something.
@@ -154,7 +158,7 @@ pub(crate) async fn run<T: Send>(
 ) -> LoopOutcome {
     let mut last_text = String::new();
     let mut asked_again = false;
-    for round in 0..MAX_ROUNDS {
+    for round in 0..rounds.max_rounds {
         if rounds.cancellation.is_cancelled() {
             return LoopOutcome::Failed {
                 error: CoachError::Cancelled,
@@ -165,8 +169,8 @@ pub(crate) async fn run<T: Send>(
             sink.reset();
         }
         // No earlier round answered; the last one is told to answer.
-        if round == MAX_ROUNDS - 1 {
-            messages.push(Message::User(LAST_STEP_LINE.to_owned()));
+        if round + 1 == rounds.max_rounds {
+            messages.push(Message::User(rounds.last_line.to_owned()));
         }
         let answered = match rounds.ask(&messages, &mut |delta| sink.text(delta)).await {
             Ok(round) => round,
@@ -179,7 +183,7 @@ pub(crate) async fn run<T: Send>(
         };
         if answered.says_nothing() {
             let left = executor.without_words().await;
-            if left != WithoutWords::Answer && !asked_again && round < MAX_ROUNDS - 1 {
+            if left != WithoutWords::Answer && !asked_again && round + 1 < rounds.max_rounds {
                 log::info!("coach: the model ended a round without words; asking once more");
                 asked_again = true;
                 continue;
@@ -294,6 +298,8 @@ mod tests {
         cancellation: &'a CancellationToken,
     ) -> ModelRounds<'a> {
         ModelRounds {
+            max_rounds: MAX_ROUNDS,
+            last_line: LAST_STEP_LINE,
             backend,
             model: "test-model",
             effort: None,
@@ -572,6 +578,8 @@ mod tests {
             parameters: json!({ "type": "object" }),
         }];
         let model_rounds = ModelRounds {
+            max_rounds: MAX_ROUNDS,
+            last_line: LAST_STEP_LINE,
             backend: &backend,
             model: "assistant-model",
             effort: Some("high"),

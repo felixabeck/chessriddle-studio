@@ -369,6 +369,8 @@ pub(crate) async fn read_picture_boards(
     cancellation: &CancellationToken,
 ) -> Result<PictureReading, CoachError> {
     let rounds = ModelRounds {
+        max_rounds: super::model_loop::MAX_ROUNDS,
+        last_line: super::model_loop::LAST_STEP_LINE,
         backend,
         model,
         effort,

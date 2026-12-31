@@ -116,6 +116,7 @@ const WRITERS: Record<FileCommand | FileEvent, Row> = {
   librarySyncSnapshot: READS,
 
   personalTurn: { silent: "the Coach's own file changes come as coachGameChanged" },
+  coachJobStep: { silent: "the Coach's own file changes come as coachGameChanged" },
   personalToolAnswer: READS,
   convertPgn: READS,
   countPgnGames: READS,

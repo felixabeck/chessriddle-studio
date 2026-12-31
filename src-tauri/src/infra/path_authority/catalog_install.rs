@@ -6714,12 +6714,13 @@ mod tests {
         state.pgn_path_authority.install(f.authority).unwrap();
         let app = tauri::test::mock_app();
         app.manage(state.clone());
-        crate::startup_owners::reconcile_startup_path_owners(
+        crate::startup_owners::reconcile_reported_path_owners(
             StartupPathOwners {
                 retained_ids: vec![],
                 trusted_families: vec![PathOwnerFamily::Engines],
             },
-            app.state::<crate::AppState>(),
+            Some(Vec::new()),
+            app.state::<crate::AppState>().inner(),
         )
         .await
         .unwrap();
@@ -6734,12 +6735,13 @@ mod tests {
             })
             .unwrap();
         fs::rename(detached, &f.root).unwrap();
-        crate::startup_owners::reconcile_startup_path_owners(
+        crate::startup_owners::reconcile_reported_path_owners(
             StartupPathOwners {
                 retained_ids: vec![],
                 trusted_families: vec![PathOwnerFamily::Engines],
             },
-            app.state::<crate::AppState>(),
+            Some(Vec::new()),
+            app.state::<crate::AppState>().inner(),
         )
         .await
         .unwrap();

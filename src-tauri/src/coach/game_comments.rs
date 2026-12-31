@@ -34,7 +34,7 @@ use super::{
         undo_material_text_change, CoachAnswerRef, CoachChangeAction, CoachChangeKind,
         CoachGameRecord, CoachUndoFailure, CoachUndoItem, CoachUndoOutcome, CoachUndoReason,
         CoachUndoResult, CoachUndoSelection, EarlierCoachAnswer, LaterGameChange, MaterialTextUndo,
-        NotebookError, NotebookStore, PlannedCoachChange,
+        NotebookError, NotebookStore, PlannedCoachChange, RecordedGameChange,
     },
     personal_bridge::{BridgeFailure, PersonalToolBridge, PersonalToolCall, PersonalToolOutcome},
 };
@@ -434,6 +434,8 @@ pub(crate) enum GameWriteOutcome {
         touched: Vec<MoveAnnotations>,
         /// `false` when the change is stored but its record could not be completed.
         undoable: bool,
+        /// The stamp the game has now.
+        stamp: String,
     },
     /// The game already held exactly this.
     Unchanged {
@@ -445,6 +447,28 @@ pub(crate) enum GameWriteOutcome {
         undoable: bool,
     },
     Refused(String),
+    /// Nothing was written, for a reason that holds for every further write of the game as well.
+    Blocked(WriteBlock),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WriteBlock {
+    /// The game is open in a tab with unsaved changes.
+    Unsaved,
+    /// The job of the turn keeps as many earlier contents as its undo may.
+    JobIsFull,
+}
+
+impl WriteBlock {
+    pub(super) fn text(self) -> &'static str {
+        match self {
+            Self::Unsaved => BUSY,
+            Self::JobIsFull => {
+                "This job keeps as many earlier contents as its undo may, so it can change nothing \
+                 more. Nothing was changed."
+            }
+        }
+    }
 }
 
 /// A failure that ends the whole call.
@@ -487,7 +511,7 @@ pub(crate) const MAX_BUSY_GAMES: usize = 64;
 
 /// The stored games open with unsaved work, as the window that started the turn has them now. Asked
 /// right before each write, because the player goes on editing while the Coach answers.
-async fn busy_games(
+pub(super) async fn busy_games(
     window: Option<&dyn PersonalToolBridge>,
     turn_id: &str,
     token: &CancellationToken,
@@ -725,7 +749,7 @@ pub(crate) async fn write_stored_game(
     // Asked last, so that an edit the player begins meanwhile is seen.
     let busy = busy_games(write.window, write.turn_id, token).await?;
     if is_busy(&busy, &game.location, &game.stamp) {
-        return refused(BUSY);
+        return Ok(GameWriteOutcome::Blocked(WriteBlock::Unsaved));
     }
     let mut previous = PreviousGame {
         source: source_key.clone(),
@@ -745,7 +769,10 @@ pub(crate) async fn write_stored_game(
         previous_game: stamp_known.then(|| kept_json(&previous)).transpose()?,
     };
     let change_id = match notebook.record_coach_game_change(record).await {
-        Ok(change_id) => change_id,
+        Ok(RecordedGameChange::Recorded(change_id)) => change_id,
+        Ok(RecordedGameChange::JobIsFull) => {
+            return Ok(GameWriteOutcome::Blocked(WriteBlock::JobIsFull))
+        }
         Err(NotebookError::Full) => return refused(TURN_LIMIT),
         Err(NotebookError::Cancelled) => return Err(GameWriteFailure::Cancelled),
         Err(error) => return Err(GameWriteFailure::Notebook(error)),
@@ -754,13 +781,14 @@ pub(crate) async fn write_stored_game(
         Ok(stamp) => {
             store.changed(&game.location);
             let undoable = stamp == previous.written_stamp || {
-                previous.written_stamp = stamp;
+                previous.written_stamp.clone_from(&stamp);
                 complete_record(notebook, &change_id, &previous).await
             };
             Ok(GameWriteOutcome::Written {
                 change_id,
                 touched,
                 undoable,
+                stamp,
             })
         }
         Err(error) if installed_nothing(&error) => {
@@ -935,7 +963,8 @@ pub(crate) async fn create_stored_game(
         previous_game: None,
     };
     let change_id = match notebook.record_coach_game_change(record).await {
-        Ok(change_id) => change_id,
+        Ok(RecordedGameChange::Recorded(change_id)) => change_id,
+        Ok(RecordedGameChange::JobIsFull) => return refused(WriteBlock::JobIsFull.text()),
         Err(NotebookError::Full) => return refused(TURN_LIMIT),
         Err(NotebookError::Conflict) => {
             return refused("This answer has already created exactly this game.")
@@ -1242,6 +1271,7 @@ pub(crate) async fn undo_everywhere(
     let plan = notebook.coach_undo_plan(selection).await?;
     let mut outcome = CoachUndoOutcome {
         answer: plan.answer,
+        next: plan.next,
         ..CoachUndoOutcome::default()
     };
     let ended = undo_planned(
@@ -1259,6 +1289,8 @@ pub(crate) async fn undo_everywhere(
             return Err(error);
         }
         outcome.stopped = Some(error);
+        // What was not reached must not be passed over: the next batch starts from the newest again.
+        outcome.next = None;
         let reached = outcome.items.len();
         for change in plan.changes.iter().filter(|change| !change.undone) {
             if !outcome

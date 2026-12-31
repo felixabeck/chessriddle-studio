@@ -2985,6 +2985,7 @@ pub(super) fn validate_undo_selection(selection: &CoachUndoSelection) -> Result<
         CoachUndoSelection::Turn(turn_id) => validate_id(turn_id),
         CoachUndoSelection::LastAnswer { current_turn_id } => validate_id(current_turn_id),
         CoachUndoSelection::Ids(ids) => validate_undo_ids(ids),
+        CoachUndoSelection::Job { job, .. } => validate_id(job),
     }
 }
 

@@ -167,10 +167,29 @@ fn count_text(count: Option<u64>) -> String {
     count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
 }
 
+/// What a turn worked on, for the log line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TurnKind {
+    Board,
+    Page,
+    /// A step of a job.
+    Job,
+}
+
+impl TurnKind {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Board => "board",
+            Self::Page => "page",
+            Self::Job => "job",
+        }
+    }
+}
+
 /// The turn's log line: only the kind, the ending, whether a transcript was used, and numbers.
 /// No question, answer, name, or identifier of a game, a conversation or a connection.
 pub(crate) fn format_line(
-    board: bool,
+    kind: TurnKind,
     ending: TurnEnding,
     context: ConversationContext,
     counts: TurnCounts,
@@ -178,7 +197,7 @@ pub(crate) fn format_line(
     format!(
         "personal_coach: turn kind={} outcome={} context={} rounds={} tool_calls={} \
          input_tokens={} cached_input_tokens={} output_tokens={} first_request_bytes={} first_request_pictures={}",
-        if board { "board" } else { "page" },
+        kind.word(),
         ending.word(),
         match context {
             ConversationContext::Transcript => "transcript",
@@ -250,7 +269,7 @@ mod tests {
         assert_eq!(counts.output_tokens, Some(7));
         assert_eq!(
             format_line(
-                true,
+                TurnKind::Board,
                 TurnEnding::PastDeadline,
                 ConversationContext::NewEpoch,
                 counts
@@ -261,7 +280,7 @@ mod tests {
         );
         assert_eq!(
             format_line(
-                false,
+                TurnKind::Page,
                 TurnEnding::Answered,
                 ConversationContext::Transcript,
                 TurnCounts::default()
@@ -299,7 +318,7 @@ mod tests {
             TurnEnding::Failed(CoachError::ProviderFailure)
         );
         assert!(format_line(
-            true,
+            TurnKind::Board,
             TurnEnding::Failed(CoachError::ProviderFailure),
             ConversationContext::NewEpoch,
             TurnCounts::default()

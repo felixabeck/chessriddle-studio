@@ -44,6 +44,7 @@ pub(crate) mod coach_training;
 mod entries;
 mod export;
 mod game_notes;
+pub(crate) mod jobs;
 mod kept_moves;
 pub(crate) mod profile;
 mod puzzle_notes;
@@ -58,6 +59,10 @@ pub(crate) use coach_changes::*;
 pub(crate) use entries::*;
 pub(crate) use export::*;
 pub(crate) use game_notes::*;
+#[cfg(test)]
+pub(crate) use jobs::tests as job_tests;
+use jobs::V26_ADDITIONS_SQL;
+pub(crate) use jobs::*;
 use kept_moves::V25_ADDITIONS_SQL;
 pub(crate) use kept_moves::*;
 pub(crate) use profile::PlayerProfile;

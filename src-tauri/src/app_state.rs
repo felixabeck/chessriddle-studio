@@ -31,6 +31,8 @@ pub struct AppState {
     pub startup_owners_reconciled: Arc<tokio::sync::Notify>,
 
     pub engine_supervisor: Arc<EngineSupervisor>,
+    /// The engine searches of the player that run now; background work gives way to them.
+    pub player_searches: crate::engine::PlayerSearches,
     pub auth: Arc<AuthLifecycle>,
     /// Every sign-in that waits for a person in a browser, of all accounts and of the Coach.
     pub sign_ins: Arc<infra::sign_in_attempts::SignInAttempts>,
@@ -68,6 +70,7 @@ impl AppState {
         let folder_switch = crate::infra::path_authority::FolderSwitchCoordinator::default();
         let engine_supervisor =
             Arc::new(EngineSupervisor::with_folder_switch(folder_switch.clone()));
+        let player_searches = crate::engine::PlayerSearches::default();
         Ok(Self {
             database_repository: Arc::new(db::DatabaseRepository::with_operations(
                 operations.clone(),
@@ -80,10 +83,11 @@ impl AppState {
             workspace_mutation: Arc::new(std::sync::Mutex::new(())),
             startup_owners_reconciled: Arc::default(),
             engine_supervisor,
+            player_searches: player_searches.clone(),
             auth: Arc::new(AuthLifecycle::default()),
             sign_ins: Arc::default(),
             credentials,
-            game_manager: Arc::new(GameManager::default()),
+            game_manager: Arc::new(GameManager::with_player_searches(player_searches)),
             progress_state: Default::default(),
             operations,
             puzzle_cache: Arc::new(tokio::sync::Mutex::new(crate::puzzle::PuzzleCache::new())),

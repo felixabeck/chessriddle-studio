@@ -15,7 +15,7 @@ use super::{
     game_comments::{
         create_stored_game, is_busy, undo_everywhere, undo_one_everywhere, write_stored_game,
         BusyGameInput, CoachGameStore, CreatedGame, GameCreateOutcome, GameCreation, GameEdit,
-        GameWrite, GameWriteFailure, GameWriteOutcome, NewGamePlace, MAX_BUSY_GAMES,
+        GameWrite, GameWriteFailure, GameWriteOutcome, NewGamePlace, WriteBlock, MAX_BUSY_GAMES,
     },
     game_note_tools::ReviewSourceInput,
     material_file::MaterialFileStore,
@@ -122,7 +122,7 @@ impl MemoryGames {
         GameForEdit::plain_for_test(self.database.clone(), 7, self.moves.lock().unwrap().clone())
     }
 
-    fn moves(&self) -> Vec<u8> {
+    pub(super) fn moves(&self) -> Vec<u8> {
         self.moves.lock().unwrap().clone()
     }
 
@@ -449,7 +449,7 @@ fn sources() -> Vec<ReviewSourceInput> {
 }
 
 /// `1. e4 e5` as a stored move stream.
-fn e4_e5() -> Vec<u8> {
+pub(super) fn e4_e5() -> Vec<u8> {
     encoded(&["e4", "e5"])
 }
 
@@ -1032,10 +1032,7 @@ async fn busy_games_unknown_sources_and_the_turn_cap_refuse() {
         game_id: 7,
     }];
     let outcome = write(&games, &notebook, &comment("Busy."), &busy).await;
-    assert!(
-        matches!(outcome, GameWriteOutcome::Refused(_)),
-        "{outcome:?}"
-    );
+    assert_eq!(outcome, GameWriteOutcome::Blocked(WriteBlock::Unsaved));
     assert_eq!(games.moves(), e4_e5());
 
     let unknown = write_stored_game(
@@ -1127,10 +1124,8 @@ async fn a_game_is_written_only_while_the_window_says_it_has_no_unsaved_changes(
         })
     };
     let outcome = write_with(window(busy(7))).await.unwrap();
-    assert!(
-        matches!(&outcome, GameWriteOutcome::Refused(text) if text.contains("unsaved changes")),
-        "{outcome:?}"
-    );
+    assert_eq!(outcome, GameWriteOutcome::Blocked(WriteBlock::Unsaved));
+    assert!(WriteBlock::Unsaved.text().contains("unsaved changes"));
     let too_many = Ok(PersonalToolOutcome::Error {
         code: PersonalToolErrorCode::Unavailable,
     });
@@ -1193,6 +1188,7 @@ fn the_write_tools_are_offered_only_while_the_player_allows_it() {
     };
     let names = |writes| -> Vec<&str> { tool_specs(writes).iter().map(|spec| spec.name).collect() };
     assert!(super::prompt::PERSONAL_COACH_SYSTEM_PROMPT.contains(TRAIN_ONE_MOVE));
+    assert!(super::prompt::PERSONAL_COACH_SYSTEM_PROMPT.contains(super::job_tools::START_JOB));
     // Reading the repertoire files writes nothing.
     assert_eq!(names(false), [READ_REPERTOIRE]);
     assert_eq!(
@@ -1205,7 +1201,10 @@ fn the_write_tools_are_offered_only_while_the_player_allows_it() {
             WRITE_REPERTOIRE,
             CREATE_REPERTOIRE,
             TRAIN_ONE_MOVE,
-            super::folder_tools::RENAME_FOLDER
+            super::folder_tools::RENAME_FOLDER,
+            super::job_tools::START_JOB,
+            super::job_tools::JOB_STATUS,
+            super::job_tools::CONTROL_JOB,
         ]
     );
 }
@@ -1367,7 +1366,8 @@ async fn only_the_newest_game_changes_keep_the_content_their_undo_needs() {
                     previous_game: Some("{}".into()),
                 })
                 .await
-                .unwrap(),
+                .unwrap()
+                .id(),
         );
     }
     let can_undo = |index: usize| {
@@ -1447,7 +1447,7 @@ async fn details_out_of_bounds_and_a_busy_game_are_refused_with_the_reason() {
         game_id: 7,
     }];
     let outcome = write_edit(&games, &notebook, &renamed("Anna"), &busy).await;
-    assert!(matches!(outcome, GameWriteOutcome::Refused(_)));
+    assert_eq!(outcome, GameWriteOutcome::Blocked(WriteBlock::Unsaved));
     assert_eq!(games.moves(), e4_e5());
     assert!(notebook
         .list_coach_changes(Some(TURN.into()))
@@ -3481,10 +3481,9 @@ mod tool {
             }
         }
 
-        /// f-20261224-67: a long list goes on from an offset, and a long chapter says how the rest
-        /// is reached.
+        /// f-20261224-67: a long list and a long chapter go on from an offset.
         #[tokio::test]
-        async fn a_long_list_pages_and_a_long_chapter_says_that_it_goes_on() {
+        async fn a_long_list_and_a_long_chapter_are_read_whole_in_parts() {
             let s = setup(e4_e5()).await;
             let files = files();
             let alias = files[0].alias.clone();
@@ -3525,12 +3524,23 @@ mod tool {
                 "z ".repeat(20_000)
             );
             *s.games.file_text.lock().unwrap() = Some(long);
-            let cut = call_text(&tools, READ_REPERTOIRE, chapter).await;
-            assert!(cut.len() <= MAX_TOOL_RESULT_BYTES);
-            assert!(
-                cut.contains("The chapter goes on after this") && cut.contains("repertoire_lookup"),
-                "{cut}"
-            );
+            // Every part fits, and together they hold the chapter.
+            let mut next = Some(0);
+            let mut words = 0;
+            let mut last = String::new();
+            while let Some(offset) = next {
+                let args = json!({ "file": alias, "chapter": 1, "offset": offset });
+                last = call_text(&tools, READ_REPERTOIRE, args).await;
+                assert!(last.len() <= MAX_TOOL_RESULT_BYTES);
+                words += last.split_whitespace().filter(|word| *word == "z").count();
+                next = next_offset(&last);
+            }
+            // The first and the last word touch the braces of the comment.
+            assert_eq!(words, 19_998);
+            assert!(last.contains("e5"), "{last}");
+            let beyond = json!({ "file": alias, "chapter": 1, "offset": 100_000 });
+            let beyond = call_text(&tools, READ_REPERTOIRE, beyond).await;
+            assert!(beyond.contains("offset is less"), "{beyond}");
         }
 
         #[tokio::test]
@@ -4144,4 +4154,148 @@ mod tool {
             );
         }
     }
+}
+
+/// More changes that cannot be undone than one batch takes never hide the ones before them, and a
+/// second undo finds nothing left of what the first gave back.
+#[tokio::test]
+async fn the_undo_of_a_job_reaches_every_change_and_can_be_repeated() {
+    use super::notebook::{job_tests::job_of, JobAction, JobPause, JobStepEnd, JOB_UNDO_BATCH};
+    let (notebook, files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let id = notebook.create_coach_job(job_of(1)).await.unwrap().id;
+    notebook
+        .begin_job_step(id.clone(), 0, TURN.into())
+        .await
+        .unwrap();
+    let outcome = write(&games, &notebook, &comment("Centre."), &[]).await;
+    assert!(matches!(outcome, GameWriteOutcome::Written { .. }));
+    for index in 0..JOB_UNDO_BATCH {
+        notebook
+            .record_coach_game_change(CoachGameRecord {
+                turn_id: TURN.into(),
+                entry_id: format!("{SOURCE}#{index}"),
+                title: "Edited since".into(),
+                action: CoachChangeAction::Changed,
+                kind: CoachChangeKind::GameComment,
+                previous_game: None,
+            })
+            .await
+            .unwrap();
+    }
+    notebook
+        .end_job_step(
+            id.clone(),
+            0,
+            TURN.into(),
+            JobStepEnd::More("".into()),
+            None,
+        )
+        .await
+        .unwrap();
+    let batch = |before| {
+        undo_selected(
+            &games,
+            &notebook,
+            &files,
+            CoachUndoSelection::Job {
+                job: id.clone(),
+                before,
+            },
+        )
+    };
+    assert_eq!(batch(None).await, Err(NotebookError::Conflict));
+    notebook
+        .change_coach_job(
+            id.clone(),
+            JobAction::Pause {
+                reason: JobPause::Player,
+            },
+        )
+        .await
+        .unwrap();
+    // Paused is not enough: the job could go on into what was just restored.
+    assert_eq!(batch(None).await, Err(NotebookError::Conflict));
+    notebook.end_coach_job(id.clone()).await.unwrap();
+    for undone_now in [1, 0] {
+        let mut before = None;
+        let (mut undone, mut skipped) = (0, 0);
+        loop {
+            let outcome = batch(before).await.unwrap();
+            undone += outcome.undone();
+            skipped += outcome.skipped();
+            before = outcome.next;
+            if before.is_none() {
+                break;
+            }
+        }
+        assert_eq!((undone, skipped as usize), (undone_now, JOB_UNDO_BATCH));
+        assert_eq!(games.moves(), e4_e5());
+    }
+}
+
+/// A batch that ends with an error names no place to go on from: what it did not reach would be
+/// passed over.
+#[tokio::test]
+async fn a_batch_of_a_jobs_undo_that_ends_early_has_no_next_one() {
+    use super::notebook::{job_tests::job_of, JobAction, JOB_UNDO_BATCH};
+    let (notebook, files, dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let id = notebook.create_coach_job(job_of(1)).await.unwrap().id;
+    // The oldest changes of a full batch are notes whose record is corrupt, the newest is a game.
+    let note = note_in_turn(&notebook, TURN, "Note").await;
+    rusqlite::Connection::open(dir.path().join("coach").join("notebook.db3"))
+        .unwrap()
+        .execute(
+            "UPDATE CoachChanges SET Action = 'changed' WHERE Id = ?1",
+            [&note],
+        )
+        .unwrap();
+    for index in 0..JOB_UNDO_BATCH {
+        notebook
+            .record_coach_game_change(CoachGameRecord {
+                turn_id: TURN.into(),
+                entry_id: format!("{SOURCE}#{index}"),
+                title: "Edited since".into(),
+                action: CoachChangeAction::Changed,
+                kind: CoachChangeKind::GameComment,
+                previous_game: None,
+            })
+            .await
+            .unwrap();
+    }
+    let outcome = write(&games, &notebook, &comment("Centre."), &[]).await;
+    assert!(matches!(outcome, GameWriteOutcome::Written { .. }));
+    notebook.give_changes_to_job(TURN, &id).await;
+    notebook
+        .change_coach_job(id.clone(), JobAction::Stop)
+        .await
+        .unwrap();
+    // The first batch has no error and names the next one; the second meets the corrupt record.
+    let batch = |before| CoachUndoSelection::Job {
+        job: id.clone(),
+        before,
+    };
+    let first = undo_selected(&games, &notebook, &files, batch(None))
+        .await
+        .unwrap();
+    assert_eq!((first.undone(), first.stopped), (1, None));
+    assert!(first.next.is_some());
+    // Written again, the game is undone in the batch that then fails: 1 game, 48 others, the note.
+    write(&games, &notebook, &comment("Again."), &[]).await;
+    notebook.give_changes_to_job(TURN, &id).await;
+    rusqlite::Connection::open(dir.path().join("coach").join("notebook.db3"))
+        .unwrap()
+        .execute(
+            "DELETE FROM CoachChanges WHERE Seq IN (SELECT Seq FROM CoachChanges \
+             WHERE EntryTitle = 'Edited since' ORDER BY Seq LIMIT 2)",
+            [],
+        )
+        .unwrap();
+    let ended = undo_selected(&games, &notebook, &files, batch(None))
+        .await
+        .unwrap();
+    assert_eq!(ended.items.len(), JOB_UNDO_BATCH);
+    assert_eq!(ended.stopped, Some(NotebookError::Storage));
+    assert_eq!(ended.next, None);
 }

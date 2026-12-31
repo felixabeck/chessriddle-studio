@@ -68,6 +68,7 @@ pub(super) const SCHEMA_STEPS: &[SchemaStep] = &[
     step(23, V23_ADDITIONS_SQL, &[]),
     step(24, V24_ADDITIONS_SQL, &["CombinedSessions", "AnalysisTime"]),
     step(25, V25_ADDITIONS_SQL, &["KeptRepertoireMoves"]),
+    step(26, V26_ADDITIONS_SQL, &["CoachJobs", "CoachJobItems"]),
 ];
 
 pub(super) const SCHEMA_VERSION: i32 = SCHEMA_STEPS[SCHEMA_STEPS.len() - 1].version;

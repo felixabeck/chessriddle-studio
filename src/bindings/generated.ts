@@ -467,6 +467,53 @@ async personalTurn(id: string, ticket: string, turn: PersonalTurnInput) : Promis
 }
 },
 /**
+ * The newest job, unless the player dismissed it.
+ */
+async coachJob() : Promise<Result<CoachJob | null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_job") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Pauses, resumes, stops or dismisses a job, or puts its exceptions back in line. A step that
+ * runs ends when the job does not run any more.
+ */
+async coachJobChange(job: string, action: JobAction) : Promise<Result<CoachJob, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_job_change", { job, action }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Undoes everything a job that does not run changed, except what was edited since.
+ */
+async coachJobUndo(job: string, sources: ReviewSourceInput[]) : Promise<Result<CoachTurnUndoResult, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_job_undo", { job, sources }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Runs one step of the running job on the item the window chose. `id` is the step's turn id, by
+ * which the window serves its tools; `ticket` a read reservation of the window, which also keys
+ * the step's engine. One step runs at a time over all windows, beside the chat's turns.
+ */
+async coachJobStep(id: string, ticket: string, step: JobStepInput) : Promise<Result<JobStepReport, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_job_step", { id, ticket, step }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The window's answer to one renderer-served tool call of its personal turn (step 18, G).
  * Refused for a call that is not waiting, of another window, or with a text over 24 KiB.
  */
@@ -1033,6 +1080,10 @@ async prepareAnalysis(tab: string) : Promise<Result<string, ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Reconciles the path entries the renderer still owns, once per start. The notebook names the ones
+ * its jobs and its undo records refer to; it is read before the blocking reconciliation starts.
+ */
 async reconcileStartupPathOwners(owners: StartupPathOwners) : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("reconcile_startup_path_owners", { owners }) };
@@ -3773,6 +3824,7 @@ bestMovesPayload: BestMovesPayload,
 clockUpdateEvent: ClockUpdateEvent,
 coachFolderRenamed: CoachFolderRenamed,
 coachGameChanged: CoachGameChanged,
+coachJobChanged: CoachJobChanged,
 completionChanged: CompletionChanged,
 convertProgress: ConvertProgress,
 databaseContentFailure: DatabaseContentFailure,
@@ -3796,6 +3848,7 @@ bestMovesPayload: "best-moves-payload",
 clockUpdateEvent: "clock-update-event",
 coachFolderRenamed: "coach-folder-renamed",
 coachGameChanged: "coach-game-changed",
+coachJobChanged: "coach-job-changed",
 completionChanged: "completion-changed",
 convertProgress: "convert-progress",
 databaseContentFailure: "database-content-failure",
@@ -4539,6 +4592,22 @@ export type CoachFolderRenamed = { workspace: FileWorkspaceHandle }
  * position, and the search index when the file is a linked collection's.
  */
 export type CoachGameChanged = { database: DatabaseHandle | null; gameId: number | null; file: FileWorkspaceHandle | null; gameNumber: number | null }
+/**
+ * A job as the window and the chat see it.
+ */
+export type CoachJob = { id: string; title: string; status: JobStatus; pause?: JobPause | null; connection: string; workspace?: string | null; total: number; done: number; 
+/**
+ * The positions still to be worked on, in order.
+ */
+pending: number[]; exceptions: JobException[]; 
+/**
+ * Changes of the job that are not undone.
+ */
+changes: number }
+/**
+ * A job was created, changed its state, or got on: whoever shows or runs it reads it again.
+ */
+export type CoachJobChanged = { job: string }
 /**
  * What the renderer's "Undo all" learns (area 1).
  */
@@ -5384,6 +5453,153 @@ picturesLeftOut: number }
 export type InsertedDbGame = { id: number; stamp: string }
 export type InstalledEngineResult = { handle: EngineHandle; config: EngineConfig; filename: string }
 export type InvalidDocumentKind = "analysis" | "gameSummary"
+/**
+ * What the player or the runner does with a job.
+ */
+export type JobAction = { kind: "pause"; reason: JobPause } | { kind: "resume" } | { kind: "stop" } | 
+/**
+ * Puts every exception back in line.
+ */
+{ kind: "retryExceptions" } | 
+/**
+ * Takes an ended job off the page.
+ */
+{ kind: "dismiss" }
+export type JobException = { label: string; reason: JobExceptionReason; 
+/**
+ * What the Coach said about the item last; empty when it said nothing.
+ */
+note: string }
+/**
+ * Why an item is an exception.
+ */
+export type JobExceptionReason = 
+/**
+ * The Coach says it cannot be done; the note says why.
+ */
+"coach" | 
+/**
+ * The game or chapter is no longer there.
+ */
+"gone" | 
+/**
+ * Another game or chapter stands there now, or its main line changed.
+ */
+"changed" | 
+/**
+ * Studio could not write the game back exactly, or it is too large.
+ */
+"notEditable" | 
+/**
+ * Every step or attempt it may take is used up.
+ */
+"gaveUp"
+/**
+ * Why a job does not go on until the player resumes it.
+ */
+export type JobPause = "player" | 
+/**
+ * The Coach is switched off.
+ */
+"coachOff" | 
+/**
+ * The connection did not accept the current notice.
+ */
+"notice" | 
+/**
+ * Another Library folder is open.
+ */
+"otherLibrary" | 
+/**
+ * The Coach may not write into games and repertoires.
+ */
+"writesOff" | 
+/**
+ * The plan's usage limit is reached or its credits are used up.
+ */
+"usageLimit" | "signIn" | 
+/**
+ * The connection or its model cannot be used.
+ */
+"connection" | 
+/**
+ * The provider did not answer for an hour.
+ */
+"provider" | 
+/**
+ * Several items in a row failed.
+ */
+"failures" | 
+/**
+ * The job keeps as many earlier contents as its undo may.
+ */
+"undoFull" | 
+/**
+ * The notebook was restored from a backup.
+ */
+"restored" | "other"
+export type JobStatus = "running" | "paused" | 
+/**
+ * Every item is done or an exception.
+ */
+"finished" | 
+/**
+ * Ended by the player before every item was reached.
+ */
+"stopped"
+/**
+ * What a window sends with a step: only what it alone knows.
+ */
+export type JobStepInput = { job: string; 
+/**
+ * The item to work on, by its position in the job.
+ */
+position: number; 
+/**
+ * The Library folder open now; a job of another one waits.
+ */
+workspace?: string | null; 
+/**
+ * Whether the player lets the Coach write into games and repertoires.
+ */
+writesGameComments: boolean; engine?: PersonalEngineInput | null; rulesVersion: number; lookup?: PersonalLookupInput | null; reviewSources: ReviewSourceInput[]; repertoireFiles: RepertoireFileInput[] }
+/**
+ * What a step came to, for the runner in the window. What was written never hides it.
+ */
+export type JobStepOutcome = 
+/**
+ * The model worked on the item and ended the step.
+ */
+{ kind: "worked" } | 
+/**
+ * The item became an exception, or was one already, without the model being asked.
+ */
+{ kind: "skipped" } | 
+/**
+ * The step failed for a reason that belongs to the item.
+ */
+{ kind: "itemFailed" } | 
+/**
+ * The provider, the connection or the model failed; the item is as it was.
+ */
+{ kind: "failed"; error: CoachError } | 
+/**
+ * The item is open with unsaved changes.
+ */
+{ kind: "unsaved" } | 
+/**
+ * The player used the engine the whole time the step could wait for it.
+ */
+{ kind: "waitingForEngine" } | 
+/**
+ * The job no longer runs.
+ */
+{ kind: "stopped" }
+export type JobStepReport = { outcome: JobStepOutcome; 
+/**
+ * The job after the step; `None` when it is gone.
+ */
+job?: CoachJob | null }
 /**
  * A position (its FEN) and the own move (SAN) it keeps in training.
  */
@@ -6665,7 +6881,11 @@ practiceSession?: string | null;
  * The messages to Studio's developer the Coach prepared earlier in the conversation, with
  * what the player did with each.
  */
-feedback?: EarlierFeedback[] | null }
+feedback?: EarlierFeedback[] | null; 
+/**
+ * The Library folder open now, which a job started in this turn belongs to.
+ */
+workspace?: string | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */

@@ -36,6 +36,8 @@ pub(crate) mod game_note_proposal;
 pub(crate) mod game_note_tools;
 pub(crate) mod grok;
 pub(crate) mod http;
+pub(crate) mod job_tools;
+pub(crate) mod jobs;
 pub(crate) mod lines;
 pub(crate) mod live_marks;
 pub(crate) mod lookup_record;
@@ -115,6 +117,7 @@ pub(crate) use self::note_import::{
     NoteImportPool,
 };
 pub(crate) use self::notebook::NotebookStore;
+use self::notebook::{CoachJob, CoachTurnUndoResult, JobAction, JobStatus, NotebookError};
 pub(crate) use self::personal::{
     PersonalTurnEvent, PersonalTurnInput, PersonalTurnUpdate, MAX_PERSONAL_TURNS,
     MAX_PERSONAL_TURN_ID_CHARS,
@@ -218,6 +221,8 @@ pub(crate) struct Coach {
     chatgpt_shape_refused: Arc<AtomicBool>,
     /// The renderer-served tool calls waiting for their window's answer (step 18, G).
     tool_requests: Arc<personal_bridge::ToolRequests>,
+    /// The one running step of a job, over all windows.
+    job_steps: Arc<jobs::JobSteps>,
     /// The personal Coach's conversations as the provider saw them, in memory only (step 7, S2).
     conversations: Arc<ConversationStore>,
 }
@@ -501,6 +506,7 @@ impl Coach {
             chatgpt_cache_key_refused: Arc::default(),
             chatgpt_shape_refused: Arc::default(),
             tool_requests: Arc::default(),
+            job_steps: Arc::default(),
             conversations: Arc::default(),
         }
     }
@@ -1196,6 +1202,18 @@ async fn wait_for_board_database_migration(
     })
 }
 
+/// Why a turn or a step of a job that waits for the Databases folder to move does not start.
+fn databases_folder_wait_failed(error: crate::error::Error) -> CoachError {
+    match error {
+        crate::error::Error::Cancellation => CoachError::Cancelled,
+        // The move did not finish in time: the app is busy, not the provider.
+        other => {
+            log::warn!("coach: the Databases folder wait failed: {other}");
+            CoachError::Busy
+        }
+    }
+}
+
 /// Runs one personal Coach turn. `id` is the renderer's turn id carried on every
 /// `PersonalTurnEvent` and keying the turn's notebook changes; `ticket` is the turn's one
 /// reservation: a window-owned read reservation reserved with `prepare_native_read`, or, for a
@@ -1224,14 +1242,7 @@ pub(crate) async fn personal_turn(
             None,
         )
         .await
-        .map_err(|error| match error {
-            crate::error::Error::Cancellation => CoachError::Cancelled,
-            // The move did not finish in time: the app is busy, not the provider.
-            other => {
-                log::warn!("personal turn: the Databases folder wait failed: {other}");
-                CoachError::Busy
-            }
-        })?;
+        .map_err(databases_folder_wait_failed)?;
     start_personal_turn(id, ticket, turn, state.inner(), app, window.label()).await
 }
 
@@ -1386,6 +1397,188 @@ async fn start_personal_turn<R: tauri::Runtime>(
     crate::infra::operations::run_native_operation(operation, "personal_turn", workflow)
         .await
         .map_err(|_| CoachError::ProviderFailure)
+}
+
+/// The control of jobs, for a window's command.
+fn job_control<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<jobs::JobControl, NotebookError> {
+    jobs::JobControl::of(app).ok_or(NotebookError::Unavailable)
+}
+
+/// The newest job, unless the player dismissed it.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_job(
+    state: tauri::State<'_, crate::StudioState>,
+) -> Result<Option<CoachJob>, NotebookError> {
+    state.notebook.coach_job().await
+}
+
+/// Pauses, resumes, stops or dismisses a job, or puts its exceptions back in line. A step that
+/// runs ends when the job does not run any more.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_job_change(
+    job: String,
+    action: JobAction,
+    app: tauri::AppHandle,
+) -> Result<CoachJob, NotebookError> {
+    job_control(&app)?.act(job, action).await
+}
+
+/// Undoes everything a job that does not run changed, except what was edited since.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_job_undo(
+    job: String,
+    sources: Vec<game_note_tools::ReviewSourceInput>,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::StudioState>,
+) -> Result<CoachTurnUndoResult, NotebookError> {
+    let control = job_control(&app)?;
+    state
+        .folder_switch
+        .wait_for_migration(
+            crate::infra::path_authority::FolderSwitchKind::Database,
+            None,
+        )
+        .await
+        .map_err(|error| match databases_folder_wait_failed(error) {
+            CoachError::Cancelled => NotebookError::Cancelled,
+            _ => NotebookError::Storage,
+        })?;
+    let games = game_comments::NativeCoachGames::of(&app);
+    control
+        .undo(
+            &job,
+            &state.material_files,
+            games.as_deref(),
+            &sources,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await?
+        .turn_result()
+}
+
+/// Runs one step of the running job on the item the window chose. `id` is the step's turn id, by
+/// which the window serves its tools; `ticket` a read reservation of the window, which also keys
+/// the step's engine. One step runs at a time over all windows, beside the chat's turns.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_job_step(
+    id: String,
+    ticket: String,
+    step: jobs::JobStepInput,
+    state: tauri::State<'_, crate::StudioState>,
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<jobs::JobStepReport, CoachError> {
+    state
+        .folder_switch
+        .wait_for_migration(
+            crate::infra::path_authority::FolderSwitchKind::Database,
+            None,
+        )
+        .await
+        .map_err(databases_folder_wait_failed)?;
+    start_job_step(id, ticket, step, state.inner(), app, window.label()).await
+}
+
+async fn start_job_step<R: tauri::Runtime>(
+    id: String,
+    ticket: String,
+    step: jobs::JobStepInput,
+    state: &crate::StudioState,
+    app: tauri::AppHandle<R>,
+    window: &str,
+) -> Result<jobs::JobStepReport, CoachError> {
+    let coach = coach(state)?;
+    if !plain(&id, MAX_PERSONAL_TURN_ID_CHARS) {
+        return Err(CoachError::InvalidInput);
+    }
+    let (job, position, engine, job_window) = step.into_parts()?;
+    let control = jobs::JobControl::of(&app).ok_or(CoachError::Unavailable)?;
+    let games = game_comments::NativeCoachGames::of(&app).ok_or(CoachError::Unavailable)?;
+    let key =
+        EngineKey::new("analysis".into(), ticket.clone()).map_err(|_| CoachError::InvalidInput)?;
+    let operation = state
+        .operations
+        .claim_read(&ticket, window, &format!("coach_job_step {id}"))
+        .map_err(|_| CoachError::Busy)?;
+    let cancellation = operation.token();
+    let slot = control.steps().take(&job, cancellation.clone())?;
+    // The connection is the job's, whatever the window has chosen by now.
+    let connection = match state.notebook.newest_coach_job().await {
+        Ok(Some(newest)) if newest.id == job && newest.status == JobStatus::Running => {
+            newest.connection
+        }
+        // Asked for nothing of the connection either, which may be gone or signed out by now.
+        Ok(newest) => {
+            return Ok(jobs::JobStepReport {
+                outcome: jobs::JobStepOutcome::Stopped,
+                job: newest,
+            })
+        }
+        Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+        Err(error) => {
+            log::warn!("coach_job: the job could not be read: {error:?}");
+            return Err(CoachError::Storage);
+        }
+    };
+    let backend = coach.backend(CoachConnectionHandle(connection)).await?;
+    let bridge: Arc<dyn personal_bridge::PersonalToolBridge> =
+        Arc::new(personal_bridge::WindowToolBridge::new(
+            app.clone(),
+            window.to_owned(),
+            id.clone(),
+            Arc::clone(&coach.tool_requests),
+        ));
+    let state = state.clone();
+    let workflow = async move {
+        let _slot = slot;
+        let mut analyst = engine.map(|engine| {
+            EngineAnalyst::new(
+                state.clone(),
+                key,
+                engine.engine,
+                engine.engine_id,
+                engine.uci_options,
+                cancellation.clone(),
+            )
+            .in_background()
+        });
+        let report = jobs::run_step(
+            jobs::StepRun {
+                job: &job,
+                turn_id: &id,
+                backend: backend.as_ref(),
+                notebook: &state.notebook,
+                review_cache: &state.review_cache,
+                material_files: &state.material_files,
+                store: games,
+                access: personal::native_lookup_access(&app, &id),
+                bridge,
+                engine: analyst
+                    .as_mut()
+                    .map(|analyst| (analyst as &mut dyn Analyst, &state.player_searches)),
+                window: &job_window,
+                cancellation: &cancellation,
+                deadline: PERSONAL_TURN_DEADLINE,
+                engine_wait: jobs::ENGINE_WAIT,
+            },
+            position,
+        )
+        .await;
+        if let Some(analyst) = analyst {
+            analyst.finish().await;
+        }
+        control.announce(&job);
+        Ok(report)
+    };
+    crate::infra::operations::run_native_operation(operation, "coach_job_step", workflow)
+        .await
+        .map_err(|_| CoachError::ProviderFailure)?
 }
 
 #[cfg(test)]
@@ -2696,6 +2889,7 @@ mod tests {
 
     fn personal_board_input(handle: CoachConnectionHandle, tab: &str) -> PersonalTurnInput {
         PersonalTurnInput {
+            workspace: None,
             conversation: personal::tests::TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
@@ -3063,6 +3257,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            workspace: None,
             conversation: personal::tests::TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
@@ -3231,6 +3426,122 @@ mod tests {
             .is_ok());
     }
 
+    /// A step beside the chat: one over all windows, on the job's connection, ended by a pause
+    /// from anywhere, which every window hears of.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_job_step_runs_alone_and_a_pause_from_the_chat_ends_it() {
+        use crate::coach::notebook::{job_tests::job_of, JobPause, MAX_ENTRIES};
+        use tauri::Listener;
+
+        let fixture = crate::db::linked_collections::fixture::Fixture::new();
+        let file = fixture.create(
+            "rep",
+            "[White \"Open games\"]\n[Result \"*\"]\n\n1. e4 {Zentrum.} e5 *\n\n",
+            crate::file_workspace::WorkspaceFileType::Repertoire,
+        );
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(
+                jobs::CoachJobChanged,
+                personal_bridge::PersonalToolRequest,
+                personal_bridge::PersonalToolCancel
+            ))
+            .mount_events(&app);
+        let (coach, dir) = test_coach(true);
+        let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        let router = Router::new().route(
+            "/v1/chat/completions",
+            axum::routing::post(move || {
+                started_tx.send(()).unwrap();
+                std::future::pending::<StatusCode>()
+            }),
+        );
+        let server = test_server::serve(router);
+        let connection = local_connection(&coach, &server.url("/v1"), Some("sk-live")).await;
+        let mut state = crate::StudioState::over(fixture.state.clone());
+        state.notebook = NotebookStore::for_test(
+            crate::infra::path_authority::AppDataDir::for_test(dir.path()),
+            true,
+            MAX_ENTRIES,
+            Arc::new(|| 1),
+        );
+        assert!(state.coach.set(coach).is_ok());
+        crate::studio_state::manage_state(&app, state.clone());
+        let mut new = job_of(1);
+        new.terms.connection = connection.0.clone();
+        new.items[0].game = notebook::JobGame::Chapter { file, chapter: 1 };
+        new.items[0].line_key =
+            game_note_game::stored_line_key("", &["e2e4".to_owned(), "e7e5".to_owned()]).unwrap();
+        let control = jobs::JobControl::of(app.handle()).unwrap();
+        let job = control.create(new).await.unwrap().id;
+        let step =
+            |state: crate::StudioState, handle: tauri::AppHandle<_>, window: &'static str| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "job": job, "position": 0, "workspace": "library", "writesGameComments": true,
+                    "rulesVersion": 1, "reviewSources": [], "repertoireFiles": [],
+                }))
+                .unwrap();
+                async move {
+                    let ticket = state.operations.prepare_read(window).unwrap();
+                    start_job_step(
+                        format!("step-{window}"),
+                        ticket,
+                        input,
+                        &state,
+                        handle,
+                        window,
+                    )
+                    .await
+                }
+            };
+        // The window says which games are open with unsaved changes.
+        let requests = Arc::clone(&the_coach(&state).tool_requests);
+        app.listen_any(personal_bridge::PersonalToolRequest::NAME, move |event| {
+            let asked: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+            requests
+                .answer(
+                    "main",
+                    asked["turn"].as_str().unwrap(),
+                    asked["call"].as_str().unwrap(),
+                    personal_bridge::PersonalToolOutcome::BusyGames { games: Vec::new() },
+                )
+                .unwrap();
+        });
+        let running = tokio::spawn(step(state.clone(), app.handle().clone(), "main"));
+        tokio::time::timeout(Duration::from_secs(5), started_rx.recv())
+            .await
+            .expect("the job's connection is asked");
+        assert_eq!(
+            step(state.clone(), app.handle().clone(), "second")
+                .await
+                .err(),
+            Some(CoachError::Busy)
+        );
+        let (told_tx, told_rx) = std::sync::mpsc::channel();
+        jobs::CoachJobChanged::listen(app.handle(), move |event| {
+            told_tx.send(event.payload.job).unwrap();
+        });
+        let pause = JobAction::Pause {
+            reason: JobPause::Player,
+        };
+        control.act(job.clone(), pause).await.unwrap();
+        let report = tokio::time::timeout(Duration::from_secs(5), running)
+            .await
+            .expect("the step ends with the pause")
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.outcome, jobs::JobStepOutcome::Stopped);
+        let after = report.job.unwrap();
+        assert_eq!((after.status, after.pending), (JobStatus::Paused, vec![0]));
+        assert_eq!(told_rx.recv_timeout(Duration::from_secs(5)).unwrap(), job);
+        // Its place is free again. A job that does not run starts no step and asks for no
+        // connection, which may be gone by now.
+        the_coach(&state).remove(connection).await.unwrap();
+        let after = step(state.clone(), app.handle().clone(), "second").await;
+        assert_eq!(after.unwrap().outcome, jobs::JobStepOutcome::Stopped);
+    }
+
     /// Step 19, D: the personal turn runs under its own, longer deadline, never
     /// under `TURN_DEADLINE`. Pinned on the function body, as a time-paused turn
     /// cannot tell the two deadlines apart without a provider that stays open past the stream's
@@ -3251,6 +3562,9 @@ mod tests {
         };
         let personal = body("start_personal_turn");
         assert!(personal.contains("PERSONAL_TURN_DEADLINE,"));
+        // A step of a job gives way to the player's use of the engine; a chat turn does not.
+        assert!(body("start_job_step").contains(".in_background()"));
+        assert!(!personal.contains(".in_background()"));
         assert!(!personal.contains(" TURN_DEADLINE,"));
         assert_eq!(PERSONAL_TURN_DEADLINE, Duration::from_secs(600));
         assert_eq!(super::driver::TURN_DEADLINE, Duration::from_secs(300));
@@ -3269,6 +3583,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            workspace: None,
             conversation: personal::tests::TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,

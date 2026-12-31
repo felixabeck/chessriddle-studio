@@ -23,6 +23,7 @@ use super::{
     game_note_game::{
         board_note_game, stored_note_game, NoteGame, NoteGameError, NoteGameFields, NoteGameRefusal,
     },
+    jobs::JobControl,
     lines::GameLine,
     material_file::MaterialFileStore,
     notebook::{
@@ -187,8 +188,9 @@ fn undo_spec() -> ToolSpec {
                       game comments and details, games you created, repertoire lines and chapters. \
                       last_answer takes your most recent earlier answer with a change that is not \
                       undone yet, and only that one; change_ids takes the changes you name, \
-                      also single items of a batch, by the change_id in the write results. Give \
-                      exactly one of the two. The result says for each change \
+                      also single items of a batch, by the change_id in the write results; job takes \
+                      everything the newest job changed, once it is finished, paused or stopped, \
+                      and leaves out what was edited since. Give exactly one of the three. The result says for each change \
                       whether it was undone, and if not, why: tell the player that reason, and say \
                       that they changed the item only when the reason says so. When it names an \
                       earlier answer, that one was not touched: ask the player before you undo it \
@@ -197,6 +199,7 @@ fn undo_spec() -> ToolSpec {
             "type": "object",
             "properties": {
                 "last_answer": { "type": "boolean" },
+                "job": { "type": "boolean" },
                 "change_ids": {
                     "type": "array",
                     "minItems": 1,
@@ -259,6 +262,8 @@ struct UndoArgs {
     last_answer: Option<bool>,
     #[serde(default)]
     change_ids: Option<Vec<String>>,
+    #[serde(default)]
+    job: Option<bool>,
 }
 
 fn side_of(raw: Option<&str>) -> Option<BoardOrientation> {
@@ -330,6 +335,8 @@ pub(crate) struct NoteWriteTools<'a> {
     board: Option<BoardNote<'a>>,
     /// Where an undo of the Coach's game comments restores the games (area 2).
     games: Option<Arc<dyn CoachGameStore>>,
+    /// Undoes a whole job.
+    jobs: Option<JobControl>,
     cancellation: CancellationToken,
     deadline: Duration,
 }
@@ -361,6 +368,7 @@ impl<'a> NoteWriteTools<'a> {
             access,
             board,
             games: None,
+            jobs: None,
             cancellation,
             deadline: LOOKUP_DEADLINE,
         }
@@ -369,6 +377,11 @@ impl<'a> NoteWriteTools<'a> {
     /// Undo restores the Coach's game comments through `games` (area 2).
     pub(crate) fn with_game_store(mut self, games: Option<Arc<dyn CoachGameStore>>) -> Self {
         self.games = games;
+        self
+    }
+
+    pub(crate) fn with_jobs(mut self, jobs: Option<JobControl>) -> Self {
+        self.jobs = jobs;
         self
     }
 
@@ -708,12 +721,20 @@ impl<'a> NoteWriteTools<'a> {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let expected = format!(
-            "give exactly one of last_answer: true or change_ids (1 to {MAX_COACH_UNDO_IDS})."
+            "give exactly one of last_answer: true, job: true or change_ids (1 to \
+             {MAX_COACH_UNDO_IDS})."
         );
         let args: UndoArgs = match tool_arguments(arguments, &expected) {
             Ok(args) => args,
             Err(refusal) => return Ok(refusal),
         };
+        if args.job == Some(true) {
+            if args.last_answer == Some(true) || args.change_ids.is_some() {
+                return Ok(invalid_arguments(&expected));
+            }
+            on_activity(PersonalActivity::noting(None));
+            return self.undo_job().await;
+        }
         let selection = match (args.last_answer, args.change_ids) {
             (Some(true), None) => CoachUndoSelection::LastAnswer {
                 current_turn_id: self.turn_id.clone(),
@@ -758,6 +779,46 @@ impl<'a> NoteWriteTools<'a> {
     }
 }
 
+impl NoteWriteTools<'_> {
+    async fn undo_job(&self) -> Result<String, CoachError> {
+        let Some(jobs) = &self.jobs else {
+            return Ok(error_result("There is no job to undo."));
+        };
+        let failed = |error: NotebookError| {
+            log::warn!(
+                "personal_coach: a job was not undone (turn_id={}): {error:?}",
+                self.turn_id
+            );
+            Ok(error_result("The job could not be undone; try once more."))
+        };
+        let job = match jobs.newest().await {
+            Ok(Some(job)) => job,
+            Ok(None) => return Ok(error_result("There is no job to undo.")),
+            Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+            Err(error) => return failed(error),
+        };
+        let undone = jobs.undo(
+            &job.id,
+            &self.files,
+            self.games.as_deref(),
+            self.sources,
+            &self.cancellation,
+        );
+        match undone.await {
+            Ok(outcome) if outcome.items.is_empty() => {
+                Ok(json!({ "result": "The job has nothing left to undo." }).to_string())
+            }
+            Ok(outcome) => Ok(undo_result(&outcome)),
+            Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
+            Err(NotebookError::Conflict) => Ok(error_result(
+                "The job is still running: pause or stop it with control_job first. Nothing was \
+                 undone.",
+            )),
+            Err(error) => failed(error),
+        }
+    }
+}
+
 /// The most changes the undo's result lists, those not undone first; the counts name them all.
 const MAX_UNDO_CHANGES_LISTED: usize = 30;
 /// The most changes of an earlier answer the undo's result names.
@@ -767,10 +828,12 @@ const MAX_LISTED_TITLE_CHARS: usize = 45;
 
 /// A title on one line, cut to [`MAX_LISTED_TITLE_CHARS`].
 pub(super) fn short_title(title: &str) -> String {
-    truncate_chars(
-        &title.replace(char::is_control, " "),
-        MAX_LISTED_TITLE_CHARS,
-    )
+    one_line(title, MAX_LISTED_TITLE_CHARS)
+}
+
+/// `text` on one line, cut to `max_chars` characters.
+pub(super) fn one_line(text: &str, max_chars: usize) -> String {
+    truncate_chars(&text.replace(char::is_control, " "), max_chars)
 }
 
 /// What an undo came to, as the Coach reads it: the changes that were not undone come first, with

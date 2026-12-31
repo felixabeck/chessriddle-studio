@@ -76,6 +76,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachRemoveConnection", CoachCommandError],
     ["coachModels", CoachCommandError],
     ["personalTurn", CoachCommandError],
+    ["coachJobStep", CoachCommandError],
     ["personalToolAnswer", CoachCommandError],
     ["coachSignInChatgpt", CoachCommandError],
     ["coachBeginGrokSignIn", CoachCommandError],
@@ -188,6 +189,9 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookListCoachChanges", NotebookCommandError],
     ["notebookUndoCoachChange", NotebookCommandError],
     ["notebookUndoCoachTurn", NotebookCommandError],
+    ["coachJob", NotebookCommandError],
+    ["coachJobChange", NotebookCommandError],
+    ["coachJobUndo", NotebookCommandError],
     ["notebookGetPlayerProfile", NotebookCommandError],
     ["notebookSetPlayerProfileField", NotebookCommandError],
     ["notebookListCalendar", NotebookCommandError],
@@ -832,6 +836,8 @@ export const tauriSubscriptions = {
         events.secondWindowChanged.listen(callback),
     librarySyncChanged: (callback: Parameters<typeof events.librarySyncChanged.listen>[0]) =>
         events.librarySyncChanged.listen(callback),
+    coachJobChanged: (callback: Parameters<typeof events.coachJobChanged.listen>[0]) =>
+        events.coachJobChanged.listen(callback),
     coachGameChanged: (callback: Parameters<typeof events.coachGameChanged.listen>[0]) =>
         events.coachGameChanged.listen(callback),
     coachFolderRenamed: (callback: Parameters<typeof events.coachFolderRenamed.listen>[0]) =>

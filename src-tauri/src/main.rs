@@ -542,6 +542,30 @@ fn arm_main_window_reveal_fallback<R: tauri::Runtime>(app: tauri::AppHandle<R>) 
     ));
 }
 
+/// Reconciles the path entries the renderer still owns, once per start. The notebook names the ones
+/// its jobs and its undo records refer to; it is read before the blocking reconciliation starts.
+#[tauri::command]
+#[specta::specta]
+async fn reconcile_startup_path_owners(
+    owners: crate::infra::path_authority::StartupPathOwners,
+    state: tauri::State<'_, StudioState>,
+) -> Result<(), Error> {
+    let native = match state.notebook.coach_kept_path_ids().await {
+        Ok(ids) => Some(
+            ids.into_iter()
+                .map(|id| crate::infra::path_authority::PathRef { id })
+                .collect(),
+        ),
+        Err(error) => {
+            log::warn!(
+                "startup path owners: the notebook is unreadable, keeping its files: {error}"
+            );
+            None
+        }
+    };
+    startup_owners::reconcile_reported_path_owners(owners, native, state.inner()).await
+}
+
 #[tauri::command]
 #[specta::specta]
 async fn reconcile_engine_attachments(
@@ -872,6 +896,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_remove_connection,
             coach::coach_models,
             coach::personal_turn,
+            coach::coach_job,
+            coach::coach_job_change,
+            coach::coach_job_undo,
+            coach::coach_job_step,
             coach::personal_tool_answer::<tauri::Wry>,
             coach::coach_sign_in_chatgpt,
             coach::coach_begin_grok_sign_in,
@@ -924,7 +952,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             app_state::cancel_native_read,
             release_previous_document_operations,
             prepare_analysis,
-            startup_owners::reconcile_startup_path_owners,
+            reconcile_startup_path_owners,
             reconcile_engine_attachments,
             issue_pgn_workspace,
             issue_import_workspace,
@@ -1259,6 +1287,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             library_sync::LibrarySyncChanged,
             second_window::SecondWindowChanged,
             coach::game_comments::CoachGameChanged,
+            coach::jobs::CoachJobChanged,
             coach::folder_tools::CoachFolderRenamed,
             pgn_drop::PgnFileDrag
         ));
@@ -4865,7 +4894,7 @@ mod blocking_offload_scans {
             ("import_opponent_games", "import_opponent_games_runtime("),
             (
                 "reconcile_startup_path_owners",
-                "reconcile_startup_path_owners_core(",
+                "reconcile_reported_path_owners(",
             ),
             ("prepare_engine_search", "prepare_engine_search("),
             ("get_best_moves", "get_best_moves_core("),
@@ -5003,6 +5032,14 @@ mod blocking_offload_scans {
             (
                 "coach_connection_handles",
                 "lists Coach connection handles from app-data credential registry only",
+            ),
+            (
+                "coach_job",
+                "Coach jobs: reads the newest job from the notebook store, no folder",
+            ),
+            (
+                "coach_job_change",
+                "Coach jobs: one transition in the notebook store and a cancelled step, no folder",
             ),
             (
                 "coach_connections",
@@ -6547,7 +6584,7 @@ mod close_splashscreen_tests {
 
 #[cfg(test)]
 mod authority_unavailable_command_tests {
-    use super::{startup_owners::reconcile_startup_path_owners, StudioState};
+    use super::{reconcile_startup_path_owners, StudioState};
     use tauri::Manager;
 
     #[tokio::test]
@@ -6571,7 +6608,7 @@ mod authority_unavailable_command_tests {
                     retained_ids: vec![],
                     trusted_families: vec![],
                 },
-                app.state::<chessriddle_studio::AppState>(),
+                app.state::<StudioState>(),
             )
             .await
             .unwrap_err();
@@ -6611,6 +6648,76 @@ mod authority_unavailable_command_tests {
                 .outstanding_labels()
                 .unwrap()
                 .is_empty());
+        }
+    }
+
+    /// An entry only the Coach's notebook names survives the start; so does every entry while the
+    /// notebook cannot be read.
+    #[tokio::test]
+    async fn the_start_keeps_what_the_notebook_names() {
+        use crate::coach::notebook::{
+            job_tests::job_of, jobs::JobGame, NotebookStore, MAX_ENTRIES,
+        };
+        use crate::infra::path_authority::{
+            AppDataDir, FileWorkspaceHandle, PathAuthority, PathClass, PathOperation,
+            PathOwnerFamily, SharedPathAuthority, StartupPathOwners,
+        };
+        for (named, readable, kept) in [
+            (true, true, true),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("puzzles.db3");
+            std::fs::write(&path, b"puzzles").unwrap();
+            let registry = dir.path().join("registry.json");
+            let id = PathAuthority::open(registry.clone(), vec![])
+                .unwrap()
+                .migrate_legacy_os_path(
+                    path.into_os_string(),
+                    "Puzzles",
+                    PathClass::PersistentFile,
+                    vec![PathOperation::PuzzleRead, PathOperation::PuzzleDelete],
+                )
+                .unwrap()
+                .id;
+            let notebook = NotebookStore::for_test(
+                AppDataDir::for_test(dir.path()),
+                readable,
+                MAX_ENTRIES,
+                std::sync::Arc::new(|| 1),
+            );
+            if named {
+                let mut job = job_of(1);
+                job.items[0].game = JobGame::Chapter {
+                    file: FileWorkspaceHandle::new(id.clone()),
+                    chapter: 1,
+                };
+                notebook.create_coach_job(job).await.unwrap();
+            }
+            let state = StudioState {
+                notebook,
+                ..StudioState::with_paths(SharedPathAuthority::installed(
+                    PathAuthority::open(registry, vec![]).unwrap(),
+                ))
+            };
+            let app = tauri::test::mock_app();
+            crate::studio_state::manage_state(&app, state);
+            reconcile_startup_path_owners(
+                StartupPathOwners {
+                    retained_ids: vec![],
+                    trusted_families: vec![PathOwnerFamily::PuzzleDatabase],
+                },
+                app.state::<StudioState>(),
+            )
+            .await
+            .unwrap();
+            let left = app
+                .state::<StudioState>()
+                .pgn_path_authority
+                .with_mut(|authority| authority.has_persistent_id(&id.id))
+                .unwrap();
+            assert_eq!(left, kept, "named={named} readable={readable}");
         }
     }
 }

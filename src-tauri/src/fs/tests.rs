@@ -6962,12 +6962,13 @@ async fn catalog_install_publication_retains_provenance_without_registration() {
         .pgn_path_authority
         .install(test_path_authority(&dir))
         .unwrap();
-    crate::startup_owners::reconcile_startup_path_owners(
+    crate::startup_owners::reconcile_reported_path_owners(
         crate::infra::path_authority::StartupPathOwners {
             retained_ids: vec![],
             trusted_families: vec![crate::infra::path_authority::PathOwnerFamily::Engines],
         },
-        app.state::<AppState>(),
+        Some(Vec::new()),
+        app.state::<AppState>().inner(),
     )
     .await
     .unwrap();
@@ -7055,12 +7056,13 @@ async fn catalog_install_committed_cancel_and_refused_save_are_collected_by_star
             .pgn_path_authority
             .install(test_path_authority(&dir))
             .unwrap();
-        crate::startup_owners::reconcile_startup_path_owners(
+        crate::startup_owners::reconcile_reported_path_owners(
             crate::infra::path_authority::StartupPathOwners {
                 retained_ids: vec![],
                 trusted_families: vec![crate::infra::path_authority::PathOwnerFamily::Engines],
             },
-            app.state::<AppState>(),
+            Some(Vec::new()),
+            app.state::<AppState>().inner(),
         )
         .await
         .unwrap();

@@ -32,6 +32,8 @@ use super::{
     game_comment_tools::{self, BoardStoredGameInput, CommentWriteTools},
     game_comments::{CoachGameStore, NativeCoachGames},
     game_note_tools::{self, BoardNoteGameInput, NoteWriteTools, ReviewSourceInput},
+    job_tools::JobDesk,
+    jobs::JobControl,
     lines::{GameLine, TurnPosition},
     live_marks::{self, AnswerLinks, LiveMarks, OnMarks, ResolvedMark},
     lookup_record::{is_error_result, KeptRecord, LookupRecord},
@@ -334,6 +336,10 @@ pub(crate) struct PersonalTurnInput {
     #[serde(default)]
     #[specta(optional)]
     pub feedback: Option<Vec<EarlierFeedback>>,
+    /// The Library folder open now, which a job started in this turn belongs to.
+    #[serde(default)]
+    #[specta(optional)]
+    pub workspace: Option<String>,
 }
 
 /// The engine a question without a board part may ask (`analyse` with a FEN).
@@ -759,6 +765,8 @@ pub(crate) struct PersonalTurnRequest {
     pub practice_session: Option<String>,
     /// The messages to Studio's developer prepared earlier in the conversation.
     pub feedback: Vec<EarlierFeedback>,
+    /// See [`PersonalTurnInput::workspace`].
+    pub workspace: Option<String>,
 }
 
 impl PersonalTurnRequest {
@@ -1023,6 +1031,7 @@ impl PersonalTurnInput {
                 repertoire_files,
                 practice_session: self.practice_session,
                 feedback: earlier_feedback,
+                workspace: self.workspace,
             },
             board_claim,
             engine: self.engine,
@@ -1044,7 +1053,7 @@ fn valid_board_note_game(game: &BoardNoteGameInput) -> bool {
 /// The review sources within their bounds: at most [`game_note_tools::MAX_REVIEW_SOURCES`], each
 /// identifier non-empty, free of control characters and within the review cache's own bound
 /// ([`super::review_cache::MAX_SOURCE_ID_BYTES`]), so every source a review can name is accepted.
-fn validate_review_sources(
+pub(super) fn validate_review_sources(
     sources: Vec<ReviewSourceInput>,
 ) -> Result<Vec<ReviewSourceInput>, CoachError> {
     if sources.len() > game_note_tools::MAX_REVIEW_SOURCES
@@ -1731,6 +1740,9 @@ pub(crate) struct TurnContext {
     /// Told each mark of the answer that is resolved while the answer is written, and the board's
     /// stored game ([`LiveMarks`]); `None` tells nobody.
     on_marks: Option<OnMarks>,
+    /// How the turn starts, steers and undoes a job, with the connection a new job uses; `None`
+    /// has no jobs.
+    jobs: Option<(JobControl, CoachConnectionHandle)>,
 }
 
 impl TurnContext {
@@ -1780,6 +1792,16 @@ impl TurnContext {
     /// The turn stores the pictures of lessons through `photos`.
     pub(crate) fn with_lesson_photos(mut self, photos: PhotoDirOpener) -> Self {
         self.lesson_photos = Some(photos);
+        self
+    }
+
+    /// The turn starts jobs that ask `connection`, and steers them.
+    pub(crate) fn with_jobs(
+        mut self,
+        control: JobControl,
+        connection: CoachConnectionHandle,
+    ) -> Self {
+        self.jobs = Some((control, connection));
         self
     }
 
@@ -2155,6 +2177,8 @@ pub(crate) async fn run_turn_with_engine<'a>(
     let system = prompt::personal_system_prompt(sight, work);
     let cache_key = conversation_cache_key(&request.conversation);
     let rounds = ModelRounds {
+        max_rounds: super::model_loop::MAX_ROUNDS,
+        last_line: super::model_loop::LAST_STEP_LINE,
         backend,
         model: &request.model,
         effort: request.effort.as_deref(),
@@ -2297,7 +2321,8 @@ pub(crate) async fn run_turn_with_engine<'a>(
             }),
             cancellation.clone(),
         )
-        .with_game_store(context.game_store.clone()),
+        .with_game_store(context.game_store.clone())
+        .with_jobs(context.jobs.as_ref().map(|(control, _)| control.clone())),
         game_comments: CommentWriteTools::new(
             Arc::clone(notebook),
             context.game_store.clone(),
@@ -2316,7 +2341,15 @@ pub(crate) async fn run_turn_with_engine<'a>(
             cancellation.clone(),
         )
         .with_resolved_games(resolved_games.clone())
-        .with_repertoire(&request.repertoire_files),
+        .with_repertoire(&request.repertoire_files)
+        .with_jobs(context.jobs.as_ref().map(|(control, connection)| JobDesk {
+            control: control.clone(),
+            connection: connection.0.clone(),
+            model: request.model.clone(),
+            effort: request.effort.clone(),
+            language: request.language.clone(),
+            workspace: request.workspace.clone(),
+        })),
         training: TrainingWriteTools::new(
             Arc::clone(notebook),
             Arc::clone(material_files),
@@ -2627,7 +2660,11 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
     log::info!(
         "{}",
         turn_usage::format_line(
-            request.board.is_some(),
+            if request.board.is_some() {
+                turn_usage::TurnKind::Board
+            } else {
+                turn_usage::TurnKind::Page
+            },
             driven.ending,
             driven.context,
             driven.counts
@@ -2663,6 +2700,7 @@ pub(crate) fn native_lookup_access<R: tauri::Runtime>(
 fn native_context<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     turn_id: &str,
+    connection: &CoachConnectionHandle,
     transcript: Option<Transcript>,
     tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
 ) -> TurnContext {
@@ -2687,6 +2725,9 @@ fn native_context<R: tauri::Runtime>(
     }
     if let Some(bridge) = tool_bridge {
         context = context.with_tool_bridge(bridge);
+    }
+    if let Some(control) = JobControl::of(app) {
+        context = context.with_jobs(control, connection.clone());
     }
     if let Some(state) = tauri::Manager::try_state::<crate::StudioState>(app) {
         context = context
@@ -2722,8 +2763,14 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
         ConversationContext::NewEpoch
     };
     // Owned here, outside the deadline, so a turn dropped at its deadline is still counted.
-    let context = native_context(app, turn_id, start.take_transcript(), tool_bridge)
-        .with_carried_record(start.take_carried_record());
+    let context = native_context(
+        app,
+        turn_id,
+        connection,
+        start.take_transcript(),
+        tool_bridge,
+    )
+    .with_carried_record(start.take_carried_record());
     let context = Arc::new(context);
     let turn = PersonalTurn {
         turn_id,
@@ -3384,6 +3431,7 @@ pub(crate) mod tests {
 
     pub(crate) fn base_request(question: &str) -> PersonalTurnRequest {
         PersonalTurnRequest {
+            workspace: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
@@ -3440,6 +3488,7 @@ pub(crate) mod tests {
 
         // Digest over 10 KiB refused.
         let over_digest = PersonalTurnInput {
+            workspace: None,
             engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
@@ -3476,6 +3525,7 @@ pub(crate) mod tests {
         // comes with a packet only (step 4, K5).
         let with =
             |digest: PersonalGamesDigest, work: Option<PersonalTurnWork>| PersonalTurnInput {
+                workspace: None,
                 engine: None,
                 conversation: TEST_CONVERSATION.into(),
                 rules_version: 1,
@@ -3530,6 +3580,7 @@ pub(crate) mod tests {
 
         // Language over 32 chars refused.
         let over_lang = PersonalTurnInput {
+            workspace: None,
             engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
@@ -3572,6 +3623,7 @@ pub(crate) mod tests {
             })
             .collect();
         let valid = PersonalTurnInput {
+            workspace: None,
             engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
@@ -3647,6 +3699,7 @@ pub(crate) mod tests {
     #[test]
     fn page_text_validation_accepts_bound_and_lf_and_refuses_over_bound_tab_and_cr() {
         let make_input = |page_text: Option<String>| PersonalTurnInput {
+            workspace: None,
             engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
@@ -7229,6 +7282,7 @@ pub(crate) mod tests {
 
     fn board_turn_input(board: Option<PersonalBoardInput>) -> PersonalTurnInput {
         PersonalTurnInput {
+            workspace: None,
             engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
@@ -8195,7 +8249,13 @@ pub(crate) mod tests {
     #[test]
     fn a_turn_in_the_app_can_store_the_pictures_of_lessons() {
         let app = tauri::test::mock_app();
-        let context = native_context(app.handle(), "t", None, None);
+        let context = native_context(
+            app.handle(),
+            "t",
+            &CoachConnectionHandle("conn".into()),
+            None,
+            None,
+        );
         assert!(context.lesson_photos.is_some());
     }
 
@@ -8208,7 +8268,13 @@ pub(crate) mod tests {
         app.listen_any(PersonalTurnEvent::NAME, move |event| {
             sender.send(event.payload().to_owned()).unwrap();
         });
-        let context = native_context(app.handle(), "t", None, None);
+        let context = native_context(
+            app.handle(),
+            "t",
+            &CoachConnectionHandle("conn".into()),
+            None,
+            None,
+        );
         let told = context.on_marks.as_ref().unwrap();
         told(LiveMarks::Resolved(vec![ResolvedMark {
             written: "Nf3".into(),
@@ -8246,7 +8312,13 @@ pub(crate) mod tests {
         let state = crate::StudioState::default();
         let account = Arc::clone(&state.chessriddle);
         crate::studio_state::manage_state(app.handle(), state);
-        let context = native_context(app.handle(), "t", None, None);
+        let context = native_context(
+            app.handle(),
+            "t",
+            &CoachConnectionHandle("conn".into()),
+            None,
+            None,
+        );
         assert!(Arc::ptr_eq(context.chessriddle.as_ref().unwrap(), &account));
     }
 
@@ -10590,7 +10662,7 @@ pub(crate) mod tests {
         // The line holds the kind, the ending, the context and numbers: no question, answer,
         // tool result or identifier.
         let line = turn_usage::format_line(
-            true,
+            turn_usage::TurnKind::Board,
             driven.ending,
             ConversationContext::NewEpoch,
             driven.counts,

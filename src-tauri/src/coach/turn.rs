@@ -273,6 +273,8 @@ pub(crate) mod tests {
         ends_at: Option<Instant>,
     ) -> (TurnEnd, Vec<String>) {
         let rounds = ModelRounds {
+            max_rounds: crate::coach::model_loop::MAX_ROUNDS,
+            last_line: crate::coach::model_loop::LAST_STEP_LINE,
             backend,
             model: "test-model",
             effort: None,

@@ -10451,7 +10451,7 @@ async fn migrates_a_v10_notebook_keeping_the_change_log() {
         .list_coach_changes(Some("turn-v11".into()))
         .await
         .unwrap();
-    assert_eq!(written[0].id, recorded);
+    assert_eq!(written[0].id, recorded.id());
     assert_eq!(written[0].entry_kind, CoachChangeKind::GameComment);
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)

@@ -1,21 +1,30 @@
 //! Reconciles the path entries the renderer still owns, once per start.
 
-use crate::{error::Error, AppState};
+use crate::{
+    error::Error,
+    infra::path_authority::{PathRef, StartupPathOwners},
+    AppState,
+};
 
-#[tauri::command]
-#[specta::specta]
-pub async fn reconcile_startup_path_owners<'a>(
-    owners: crate::infra::path_authority::StartupPathOwners,
-    state: tauri::State<'a, AppState>,
+/// Reconciles the owners the renderer reports together with the entries native records refer to
+/// (`native`); `None` when those could not be read, and then every candidate entry is kept.
+pub async fn reconcile_reported_path_owners(
+    mut owners: StartupPathOwners,
+    native: Option<Vec<PathRef>>,
+    state: &AppState,
 ) -> Result<(), Error> {
-    let reconciled = reconcile_startup_path_owners_core(owners, state.inner()).await;
+    match native {
+        Some(native) => owners.retained_ids.extend(native),
+        None => owners.trusted_families.clear(),
+    }
+    let reconciled = reconcile_startup_path_owners_core(owners, state).await;
     // Also after a failure: no entry is held then, so the sweep keeps every file and root folder.
     state.startup_owners_reconciled.notify_one();
     reconciled
 }
 
 pub async fn reconcile_startup_path_owners_core(
-    owners: crate::infra::path_authority::StartupPathOwners,
+    owners: StartupPathOwners,
     state: &AppState,
 ) -> Result<(), Error> {
     state
