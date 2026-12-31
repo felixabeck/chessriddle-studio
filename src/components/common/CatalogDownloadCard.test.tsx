@@ -1,25 +1,26 @@
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { PathRef } from "@/bindings";
-import type ProgressButton from "./ProgressButton";
+import type { PathRef, ProgressItem } from "@/bindings";
 import { runDownloadJob } from "@/hooks/downloadJobs";
+import {
+  reportRunningProgress,
+  resetProgressButtonTestHarness,
+} from "@/tests/progressButtonTestHarness";
 import CatalogDownloadCard from "./CatalogDownloadCard";
 
-type ProgressButtonProps = ComponentProps<typeof ProgressButton>;
-
-const mocks = vi.hoisted(() => ({
-  progressButtonProps: null as ProgressButtonProps | null,
-  notify: vi.fn(),
-  downloadFile: vi.fn(),
-  cancelDownload: vi.fn(),
-  cancelDownloadForProgress: vi.fn(),
-  clearProgress: vi.fn(),
-}));
+const mocks = await vi.hoisted(async () => {
+  const { createProgressButtonTestHarness } = await import("@/tests/progressButtonTestHarness");
+  return Object.assign(createProgressButtonTestHarness(), {
+    notify: vi.fn(),
+    downloadFile: vi.fn(),
+  });
+});
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
 vi.mock("@/components/files/notifyError", () => ({
+  notifyListenerError: vi.fn(),
   notifyUnlessCancelled: mocks.notify,
   runUnlessCancelled: async (title: string, run: () => Promise<unknown>, domain?: string) => {
     try {
@@ -39,22 +40,29 @@ vi.mock("@/platform/tauri", async (original) => {
       cancelDownload: mocks.cancelDownload,
       cancelDownloadForProgress: mocks.cancelDownloadForProgress,
       clearProgress: mocks.clearProgress,
-      getProgress: vi.fn(async () => null),
+      getProgress: mocks.getProgress,
     },
-    tauriSubscriptions: { progress: vi.fn(async () => () => {}) },
+    tauriSubscriptions: { progress: mocks.subscribeProgress },
     withDownloadTicket: (run: (ticket: string) => Promise<unknown>) => run("ticket-1"),
   };
 });
 vi.mock("@mantine/core", () => ({
   Box: ({ children }: any) => <div>{children}</div>,
-  Button: ({ children, onClick }: any) => (
-    <button type="button" data-update onClick={onClick}>
+  // Only the card's own Update button is compact; the real ProgressButton renders this mock too.
+  Button: ({ children, disabled, onClick, size }: any) => (
+    <button
+      type="button"
+      data-update={size === "compact-xs" || undefined}
+      disabled={disabled}
+      onClick={onClick}
+    >
       {children}
     </button>
   ),
   Divider: () => <hr />,
   Group: ({ children }: any) => <div>{children}</div>,
   Paper: ({ children }: any) => <div>{children}</div>,
+  Progress: () => null,
   Stack: ({ children }: any) => <div data-stat>{children}</div>,
   Text: ({ children }: any) => <span>{children}</span>,
 }));
@@ -74,16 +82,11 @@ vi.mock("./ConfirmModal", () => ({
     </div>
   ),
 }));
-vi.mock("./ProgressButton", () => ({
-  default: (props: ProgressButtonProps) => {
-    mocks.progressButtonProps = props;
-    return (
-      <button type="button" onClick={() => props.onClick(props.id)}>
-        {props.labels.action}
-      </button>
-    );
-  },
-}));
+vi.mock("./IconAction", () => ({ default: () => null }));
+vi.mock("./ProgressButton", async (original) => {
+  const { mockProgressButton } = await import("@/tests/progressButtonTestHarness");
+  return mockProgressButton(mocks, await original<typeof import("./ProgressButton")>());
+});
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -102,8 +105,7 @@ let host: HTMLDivElement;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.progressButtonProps = null;
-  mocks.clearProgress.mockResolvedValue(1n);
+  resetProgressButtonTestHarness(mocks);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -189,6 +191,57 @@ test("resolves the destination inside the job, downloads the leaf, then runs onI
   expect(mocks.progressButtonProps?.inProgress).toBe(false);
 });
 
+const succeededItem: ProgressItem = {
+  id: progressId,
+  generation: 1n,
+  progress: 100,
+  finished: true,
+  state: "succeeded",
+};
+
+test.each([
+  { initInstalled: false, label: "Common.Install", disabled: false },
+  { initInstalled: true, label: "Common.Installed", disabled: true },
+])(
+  "after a succeeded download the button follows the file: installed $initInstalled",
+  async ({ initInstalled, label, disabled }) => {
+    mocks.realProgressButton = true;
+    mocks.getProgress.mockResolvedValue(succeededItem);
+    await render({ initInstalled });
+
+    expect(mocks.getProgress).toHaveBeenCalledExactlyOnceWith(progressId);
+    const button = host.querySelector("button")!;
+    expect(button.textContent).toBe(label);
+    expect(button.disabled).toBe(disabled);
+  },
+);
+
+test("Install is not offered between the download and the end of onInstalled", async () => {
+  mocks.realProgressButton = true;
+  let downloaded!: () => void;
+  mocks.downloadFile.mockReturnValue(new Promise<void>((resolve) => (downloaded = resolve)));
+  let finish!: () => void;
+  const onInstalled = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+  await render({ onInstalled });
+  const button = host.querySelector("button")!;
+
+  await act(async () => button.click());
+  await reportRunningProgress(mocks, progressId);
+  expect(button.textContent).toBe("Common.Downloading");
+  await act(async () => {
+    mocks.progressListener!({ payload: { ...succeededItem, generation: 7n, cleared: false } });
+    downloaded();
+  });
+  expect(onInstalled).toHaveBeenCalledOnce();
+  expect(button.textContent).toBe("Common.Extracting");
+  expect(button.disabled).toBe(true);
+
+  await render({ onInstalled, initInstalled: true });
+  await act(async () => finish());
+  expect(button.textContent).toBe("Common.Installed");
+  expect(button.disabled).toBe(true);
+});
+
 test("reports a failed download under the card's error domain", async () => {
   const failure = new Error("network");
   mocks.downloadFile.mockRejectedValue(failure);
@@ -259,7 +312,7 @@ test("an install confirms what it does, then runs instead of downloading", async
   expect(mocks.progressButtonProps?.labels.inProgress).toBe("Building");
   expect(mocks.progressButtonProps?.onCancel).toBeUndefined();
 
-  await act(async () => mocks.progressButtonProps!.onClick(progressId));
+  await act(async () => mocks.progressButtonProps!.onClick());
   expect(props.install.prepare).toHaveBeenCalledTimes(1);
   expect(host.querySelector("[data-confirm]")?.textContent).toContain("Downloads Base first.");
   expect(props.install.run).not.toHaveBeenCalled();
@@ -275,7 +328,7 @@ test.each([true, false])(
   async (irreversible) => {
     const prepare = async () => ({ title: "Build", message: "Text", irreversible });
     await render(installProps({ prepare }));
-    await act(async () => mocks.progressButtonProps!.onClick(progressId));
+    await act(async () => mocks.progressButtonProps!.onClick());
     expect(host.querySelector("[data-confirm]")?.getAttribute("data-irreversible")).toBe(
       String(irreversible),
     );
@@ -305,7 +358,7 @@ test("an install whose checks fail reports why and runs nothing", async () => {
   });
   await render(props);
 
-  await act(async () => mocks.progressButtonProps!.onClick(progressId));
+  await act(async () => mocks.progressButtonProps!.onClick());
 
   expect(mocks.notify).toHaveBeenCalledWith("Common.Error", refusal, "database");
   expect(host.querySelector("[data-confirm]")).toBeNull();
@@ -329,7 +382,7 @@ test("a running install keeps the card busy after it is mounted again and refuse
     run: vi.fn(() => new Promise<void>((resolve) => (finish = resolve))),
   });
   await render(props);
-  await act(async () => mocks.progressButtonProps!.onClick(progressId));
+  await act(async () => mocks.progressButtonProps!.onClick());
   await click("[data-confirm-button]");
   expect(props.install.run).toHaveBeenCalledTimes(1);
 
@@ -339,7 +392,7 @@ test("a running install keeps the card busy after it is mounted again and refuse
   await render(props);
   expect(mocks.progressButtonProps?.inProgress).toBe(true);
 
-  await act(async () => mocks.progressButtonProps!.onClick(progressId));
+  await act(async () => mocks.progressButtonProps!.onClick());
   await click("[data-confirm-button]");
   expect(props.install.run).toHaveBeenCalledTimes(1);
   expect(mocks.notify).toHaveBeenCalled();

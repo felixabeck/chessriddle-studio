@@ -521,7 +521,6 @@ function ReportPanel() {
                     leftIcon={<ScanSearch size="0.875rem" />}
                     onClick={openReportingMode}
                     onCancel={handleCancel}
-                    completeOnProgressSuccess={false}
                     labels={{
                       action: t("Board.Analysis.GenerateReport"),
                       inProgress: t("Board.Analysis.GeneratingReport"),

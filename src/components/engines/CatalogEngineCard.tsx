@@ -14,7 +14,7 @@ const PREFERRED_TEXT_COLUMN_BASIS = "12rem";
 
 type Props = Omit<
   ComponentProps<typeof ProgressButton>,
-  "id" | "completeOnProgressSuccess" | "clearOnCancel" | "leftIcon" | "redoable"
+  "id" | "clearOnCancel" | "leftIcon" | "redoable"
 > & {
   engine: DefaultEngine;
   progressId: string | null;
@@ -101,12 +101,7 @@ export default function CatalogEngineCard({
               </Button>
             ) : (
               progressId && (
-                <ProgressButton
-                  {...progressProps}
-                  id={progressId}
-                  completeOnProgressSuccess={false}
-                  clearOnCancel={false}
-                />
+                <ProgressButton {...progressProps} id={progressId} clearOnCancel={false} />
               )
             )}
           </Box>

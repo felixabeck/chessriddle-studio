@@ -1,7 +1,7 @@
 import { Box, Button, Group, Progress } from "@mantine/core";
 import cx from "clsx";
 import { X } from "lucide-react";
-import { memo, useCallback, useEffect, useRef } from "react";
+import { memo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { notifyListenerError } from "@/components/files/notifyError";
 import { useProgress } from "@/hooks/useProgress";
@@ -10,7 +10,10 @@ import classes from "./ProgressButton.module.css";
 
 type Props = {
   id: string;
-  /** The action is already done (an installed engine). Default false. */
+  /**
+   * The action is already done (an installed engine). Default false. Only this shows the button as
+   * completed: a succeeded progress item outlives the file it downloaded.
+   */
   initInstalled?: boolean;
   onClick: (id: string) => void;
   onCancel?: () => void | Promise<void | { clearedGeneration: bigint | null }>;
@@ -24,8 +27,7 @@ type Props = {
   };
   disabled?: boolean;
   redoable?: boolean;
-  /** When false, a succeeded progress job is not treated as the completed action. Default true. */
-  completeOnProgressSuccess?: boolean;
+  /** Set while the caller's action runs. The caller clears it when the action has settled. */
   inProgress: boolean;
   setInProgress: (inProgress: boolean) => void;
   /** Whether the button clears native progress after a successful cancellation. */
@@ -43,27 +45,19 @@ function ProgressButton({
   labels,
   disabled,
   redoable,
-  completeOnProgressSuccess = true,
   inProgress,
   setInProgress,
   clearOnCancel = true,
   compact = false,
 }: Props) {
   const { t } = useTranslation();
-  const { progress, finished, isActive, clear, fence, item } = useProgress(id);
+  const { progress, isActive, clear, fence, item } = useProgress(id);
   const currentId = useRef(id);
   currentId.current = id;
   const showProgress = isActive || inProgress;
   // A running action is never shown as done: a build creates its file under the final name
   // before it fills it, so `initInstalled` turns true while the job still runs.
-  const completed =
-    !showProgress && (initInstalled || (completeOnProgressSuccess && item?.state === "succeeded"));
-
-  useEffect(() => {
-    if (completeOnProgressSuccess && finished) {
-      setInProgress(false);
-    }
-  }, [completeOnProgressSuccess, finished, setInProgress]);
+  const completed = !showProgress && initInstalled;
 
   const handleCancel = useCallback(async () => {
     const cancellingId = id;

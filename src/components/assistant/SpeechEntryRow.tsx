@@ -64,7 +64,6 @@ export function SpeechInstallButton({
         inProgress: t("Common.Downloading"),
         finalizing: t("Common.Extracting"),
       }}
-      completeOnProgressSuccess={false}
       onClick={onInstall}
       onCancel={() => cancelDownloadJob(progressId, t("Common.Error"))}
       clearOnCancel={false}

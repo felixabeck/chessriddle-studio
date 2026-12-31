@@ -405,7 +405,6 @@ test("wires installed state and progress id from the download URL", async () => 
   );
   expect(mocks.progressButtonProps?.id).not.toBe("engine_0");
   expect(mocks.progressButtonProps?.initInstalled).toBe(true);
-  expect(mocks.progressButtonProps?.completeOnProgressSuccess).toBe(false);
 });
 
 test("a running engine download with no local job renders Cancel and calls native lookup", async () => {

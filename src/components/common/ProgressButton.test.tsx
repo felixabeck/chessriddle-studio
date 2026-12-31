@@ -184,7 +184,6 @@ test("failed partial progress has no fill while showProgress is set", async () =
       <ProgressButton
         id="job"
         initInstalled={false}
-        completeOnProgressSuccess={false}
         onClick={() => undefined}
         labels={{ completed: "Done", action: "Install", inProgress: "Downloading" }}
         inProgress
@@ -265,14 +264,14 @@ test("a running action is not shown as installed while its file already exists",
   expect(button?.disabled).toBe(true);
 });
 
-test("completeOnProgressSuccess false ignores a succeeded download job", async () => {
+test("a succeeded download does not mark the action completed", async () => {
   progress.item = { ...progress.item, state: "succeeded" };
+  const setInProgress = vi.fn();
   await act(async () => {
     root.render(
       <ProgressButton
         id="engine_0"
         initInstalled={false}
-        completeOnProgressSuccess={false}
         onClick={() => undefined}
         labels={{
           completed: "Installed",
@@ -281,37 +280,15 @@ test("completeOnProgressSuccess false ignores a succeeded download job", async (
           finalizing: "Extracting",
         }}
         inProgress={false}
-        setInProgress={() => undefined}
+        setInProgress={setInProgress}
       />,
     );
   });
   const button = host.querySelector("button");
   expect(button?.textContent).toContain("Install");
   expect(button?.disabled).toBe(false);
-});
-
-test("a succeeded download marks the action completed", async () => {
-  progress.item = { ...progress.item, state: "succeeded" };
-  await act(async () => {
-    root.render(
-      <ProgressButton
-        id="engine_0"
-        initInstalled={false}
-        onClick={() => undefined}
-        labels={{
-          completed: "Installed",
-          action: "Install",
-          inProgress: "Downloading",
-          finalizing: "Extracting",
-        }}
-        inProgress={false}
-        setInProgress={() => undefined}
-      />,
-    );
-  });
-  const button = host.querySelector("button");
-  expect(button?.textContent).toContain("Installed");
-  expect(button?.disabled).toBe(true);
+  // The caller decides when its action has settled; the download is only a part of it.
+  expect(setInProgress).not.toHaveBeenCalled();
 });
 
 test("a late clear acknowledgement cannot stop a replacement operation", async () => {
@@ -656,7 +633,6 @@ test("retained wire success shows finalization only while owned, including after
       <ProgressButton
         id="job"
         initInstalled={false}
-        completeOnProgressSuccess={false}
         onClick={() => undefined}
         labels={{
           completed: "Done",

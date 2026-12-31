@@ -59,7 +59,6 @@ const mocks = vi.hoisted(() => ({
   },
   progressButtonProps: null as null | {
     id: string;
-    completeOnProgressSuccess?: boolean;
     onCancel?: () => void | Promise<void>;
   },
   reportModalProps: null as null | {
@@ -206,11 +205,7 @@ vi.mock("@/components/files/notifyError", () => ({
 }));
 vi.mock("@/components/common/EvalChart", () => ({ default: () => null }));
 vi.mock("@/components/common/ProgressButton", () => ({
-  default: (props: {
-    id: string;
-    completeOnProgressSuccess?: boolean;
-    onCancel?: () => void | Promise<void>;
-  }) => {
+  default: (props: { id: string; onCancel?: () => void | Promise<void> }) => {
     mocks.progressButtonProps = props;
     return (
       <button type="button" onClick={props.onCancel}>
@@ -645,17 +640,15 @@ test("the shipped en-US catalogue names the count buttons in full", async () => 
   );
 });
 
-test("ProgressButton subscribes to the registered operation id without treating success as complete", async () => {
+test("ProgressButton subscribes to the registered operation id", async () => {
   await renderPanel();
   expect(mocks.progressButtonProps?.id).toBe("report_tab-1");
-  expect(mocks.progressButtonProps?.completeOnProgressSuccess).toBe(false);
 
   await act(async () => {
     mocks.reportModalProps!.registerOperation("report_tab-1_uuid");
   });
 
   expect(mocks.progressButtonProps?.id).toBe("report_tab-1_uuid");
-  expect(mocks.progressButtonProps?.completeOnProgressSuccess).toBe(false);
 });
 
 test("cancel after remount against the same tree store cancels the registered id", async () => {

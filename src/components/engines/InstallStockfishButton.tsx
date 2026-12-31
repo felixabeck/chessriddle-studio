@@ -26,7 +26,6 @@ export function StockfishInstallProgress(
   return (
     <ProgressButton
       {...props}
-      completeOnProgressSuccess={false}
       clearOnCancel={false}
       onCancel={() => cancelDownloadJob(props.id, t("Common.Error"))}
       labels={{
