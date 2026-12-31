@@ -9,6 +9,7 @@ import type {
   TrainingMaterialStatus,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { useMaterialFileErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
@@ -23,7 +24,6 @@ import {
   type TrainingMaterialFieldError,
   validateTrainingMaterialDraft,
 } from "@/utils/coach/training";
-import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { MaterialFileChoice, useMaterialFileChoice } from "./MaterialFileChoice";
 import { MaterialStatusSelect } from "./MaterialStatusSelect";

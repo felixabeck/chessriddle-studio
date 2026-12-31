@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingActivity, TrainingPlan } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
@@ -38,7 +39,6 @@ import {
   withStoredAreaIds,
 } from "@/utils/coach/training";
 import { activityLabel, TRAINING_ACTIVITIES } from "@/utils/coach/trainingActivity";
-import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { weekdaySelectOptions } from "./trainingFormat";

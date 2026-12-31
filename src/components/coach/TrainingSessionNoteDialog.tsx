@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingSessionNote } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -27,7 +28,6 @@ import {
 import { automaticEntryLine } from "@/utils/coach/trainingActivity";
 import { type CalendarDate, isValidCalendarDate } from "@/utils/coach/week";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
-import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { useCalendarRange } from "./useCalendarRange";

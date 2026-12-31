@@ -1,5 +1,6 @@
 import AppModal from "@/components/common/AppModal";
 import { confirmationErrorMessage } from "@/components/common/ConfirmModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { refreshReplacedDatabases } from "@/components/databases/databaseTabGames";
 import { libraryButtonProps } from "@/components/library/presentation";
 import { VersionDetails } from "@/components/library/VersionDetails";
@@ -172,11 +173,16 @@ export function VersionHistoryModal({
     });
 
   const confirming = pending !== null;
+  // A message belongs to the view it appeared in, so opening or leaving the question drops it.
+  const changeQuestion = (question: PendingAction) => {
+    setActionError("");
+    setPending(question);
+  };
 
   return (
     <AppModal
       opened={opened}
-      onClose={() => (confirming ? setPending(null) : onClose())}
+      onClose={() => (confirming ? changeQuestion(null) : onClose())}
       pending={busy}
       size="lg"
       title={t("VersionHistory.Title", { defaultValue: "Version history" })}
@@ -205,6 +211,9 @@ export function VersionHistoryModal({
           </Text>
         )}
 
+        {/* Above the list: below 30 versions it stood far outside the window. */}
+        {actionError && <DialogSaveAlert>{actionError}</DialogSaveAlert>}
+
         {pending ? (
           <Stack gap="sm">
             <Text>
@@ -228,7 +237,7 @@ export function VersionHistoryModal({
               </Text>
             )}
             <Group justify="flex-end">
-              <Button variant="default" disabled={busy} onClick={() => setPending(null)}>
+              <Button variant="default" disabled={busy} onClick={() => changeQuestion(null)}>
                 {t("Common.Cancel")}
               </Button>
               <Button
@@ -296,7 +305,7 @@ export function VersionHistoryModal({
                     size="xs"
                     {...libraryButtonProps}
                     disabled={busy}
-                    onClick={() => setPending({ kind: "restore", version })}
+                    onClick={() => changeQuestion({ kind: "restore", version })}
                   >
                     {t("VersionHistory.Restore", { defaultValue: "Restore" })}
                   </Button>
@@ -312,11 +321,6 @@ export function VersionHistoryModal({
               </Group>
             ))}
           </Stack>
-        )}
-        {actionError && (
-          <Text c="danger" role="alert">
-            {actionError}
-          </Text>
         )}
       </Stack>
     </AppModal>

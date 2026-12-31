@@ -1,9 +1,10 @@
-import { Alert, Button, Group, Paper, Stack, Text, TextInput } from "@mantine/core";
+import { Button, Group, Paper, Stack, Text, TextInput } from "@mantine/core";
 import { useAtomValue, useStore as useJotaiStore } from "jotai";
-import { AlertCircle, Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import IconAction from "@/components/common/IconAction";
 import { warnSafely } from "@/platform/errors";
 import { enginesAtom } from "@/state/atoms";
@@ -149,6 +150,9 @@ export default function BoardLayoutModal({ opened, mode, kind, onClose }: BoardL
     setError(reportLayoutMutationError(t, result.reason, result.error));
   };
 
+  // In the row being renamed or deleted: above up to 20 layouts it stood outside the window.
+  const errorAlert = error && <DialogSaveAlert>{error}</DialogSaveAlert>;
+
   return (
     <AppModal
       opened={opened}
@@ -170,11 +174,7 @@ export default function BoardLayoutModal({ opened, mode, kind, onClose }: BoardL
               }}
               data-autofocus
             />
-            {error && (
-              <Alert color="danger" role="alert" icon={<AlertCircle size="1rem" />}>
-                {error}
-              </Alert>
-            )}
+            {errorAlert}
             {pendingReplace ? (
               <Paper withBorder variant="inset" p="sm">
                 <Stack gap="xs">
@@ -208,11 +208,6 @@ export default function BoardLayoutModal({ opened, mode, kind, onClose }: BoardL
         </form>
       ) : (
         <Stack gap="sm">
-          {error && (
-            <Alert color="danger" role="alert" icon={<AlertCircle size="1rem" />}>
-              {error}
-            </Alert>
-          )}
           <Stack gap="xs">
             <div>
               <Text size="sm" fw={600}>
@@ -261,34 +256,37 @@ export default function BoardLayoutModal({ opened, mode, kind, onClose }: BoardL
                 return (
                   <Paper key={saved.id} withBorder variant="inset" px="sm" py="xs">
                     <form onSubmit={(event) => handleRenameSubmit(event, saved.id)}>
-                      <Group wrap="nowrap" gap="xs">
-                        <TextInput
-                          aria-label={t("Board.Layout.NameLabel")}
-                          size="xs"
-                          style={{ flex: 1 }}
-                          value={renameValue}
-                          onChange={(event) => {
-                            setRenameValue(event.currentTarget.value);
-                            setError(null);
-                          }}
-                          data-autofocus
-                        />
-                        <Button type="submit" size="xs">
-                          {t("Common.Save")}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="default"
-                          onClick={() => {
-                            setRenamingId(null);
-                            setRenameValue("");
-                            setError(null);
-                          }}
-                        >
-                          {t("Common.Cancel")}
-                        </Button>
-                      </Group>
+                      <Stack gap="xs">
+                        <Group wrap="nowrap" gap="xs">
+                          <TextInput
+                            aria-label={t("Board.Layout.NameLabel")}
+                            size="xs"
+                            style={{ flex: 1 }}
+                            value={renameValue}
+                            onChange={(event) => {
+                              setRenameValue(event.currentTarget.value);
+                              setError(null);
+                            }}
+                            data-autofocus
+                          />
+                          <Button type="submit" size="xs">
+                            {t("Common.Save")}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="default"
+                            onClick={() => {
+                              setRenamingId(null);
+                              setRenameValue("");
+                              setError(null);
+                            }}
+                          >
+                            {t("Common.Cancel")}
+                          </Button>
+                        </Group>
+                        {errorAlert}
+                      </Stack>
                     </form>
                   </Paper>
                 );
@@ -301,6 +299,7 @@ export default function BoardLayoutModal({ opened, mode, kind, onClose }: BoardL
                       <Text size="sm" className="wrap-anywhere">
                         {t("Board.Layout.DeletePrompt", { name: saved.name })}
                       </Text>
+                      {errorAlert}
                       <Group justify="flex-end" gap="xs">
                         <Button
                           type="button"

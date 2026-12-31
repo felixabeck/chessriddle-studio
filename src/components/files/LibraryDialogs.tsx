@@ -1,8 +1,9 @@
 import { libraryButtonProps } from "@/components/library/presentation";
-import { Button, Radio, Stack, Text, TextInput } from "@mantine/core";
+import { Button, Radio, Stack, TextInput } from "@mantine/core";
 import type { ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import AppModal from "../common/AppModal";
+import { DialogSaveAlert } from "../common/DialogSaveAlert";
 
 // At 320px/200% the default modal clipped the type Select's "Repertoire"; below this width the
 // Library's dialogs go full-screen. The threshold follows the app font scale, in scaled root-em.
@@ -118,6 +119,7 @@ export function MoveDialog({
             ))}
           </Stack>
         </Radio.Group>
+        {error && <DialogSaveAlert>{error}</DialogSaveAlert>}
         <Button
           miw={0}
           {...libraryButtonProps}
@@ -127,11 +129,6 @@ export function MoveDialog({
         >
           {t("Files.Move", { defaultValue: "Move" })}
         </Button>
-        {error && (
-          <Text c="danger" role="alert">
-            {error}
-          </Text>
-        )}
       </Stack>
     </AppModal>
   );

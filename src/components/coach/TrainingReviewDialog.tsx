@@ -21,6 +21,7 @@ import type {
   TrainingReviewPeriodKind,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
@@ -53,7 +54,6 @@ import {
 import { CoachTrendPlot } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { formatCalendarDateRange } from "./coachPageState";
-import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { type FactBlockState, TrainingReviewFactsView } from "./TrainingReviewFactsView";

@@ -15,6 +15,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BoardOrientation, NotebookEntry, NotebookEntryKind, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
@@ -42,7 +43,6 @@ import { LESSON_DIALOG_BOARD_SIZE, LessonBoardPreview } from "./LessonBoardPrevi
 import { LessonPicture, type LessonPictureView } from "./LessonPicture";
 import { LessonPositionSetup } from "./LessonPositionSetup";
 import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKindDescription";
-import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import type { SideChoice } from "./usePictureRead";
 import { useStoredPicture } from "./useStoredPicture";

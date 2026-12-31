@@ -16,6 +16,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingActivity, TrainingTask } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -32,7 +33,6 @@ import { activityLabel, TRAINING_ACTIVITIES } from "@/utils/coach/trainingActivi
 import { addCalendarDays, type CalendarDate, weekdayOfCalendarDate } from "@/utils/coach/week";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
-import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { useTrainingMaterialOptions } from "./useTrainingMaterialOptions";

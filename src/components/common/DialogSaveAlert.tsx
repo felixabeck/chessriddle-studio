@@ -3,9 +3,11 @@ import { AlertCircle, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
 /**
- * Why a dialog's save did not go through, or what it needs to know first. In a form it stands
- * directly above Save and Cancel, where the player just clicked. It scrolls itself into view, with
- * what stands around it.
+ * Why a dialog's save or action did not go through, or what it needs to know first. In a form it
+ * stands directly above Save and Cancel, where the player just clicked. In a list whose rows have
+ * their own buttons it stands above the list or in the row. It scrolls itself into view, with what
+ * stands around it, only when it is mounted. Where it stands away from the pressed button, the
+ * dialog must render once without the old message before each try, or it does not scroll again.
  */
 export function DialogSaveAlert({
   tone = "danger",

@@ -19,6 +19,7 @@ import type {
   NotebookError,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { REACHABLE_PILL_REMOVE } from "@/components/common/reachablePillRemove";
 import { notebookErrorCode } from "@/platform/coach";
@@ -40,7 +41,6 @@ import {
 } from "./coachPageState";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
 import { useEventKindLabel } from "./TrainingEventLine";
-import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 

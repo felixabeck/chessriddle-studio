@@ -25,6 +25,7 @@ import type {
   NotebookError,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { useDiscardGuard } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
@@ -45,7 +46,6 @@ import { MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
 import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import classes from "./GameNoteDialog.module.css";
 import { formatNotebookErrorMessage } from "./notebookErrorText";
-import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 
 const WHOLE_GAME_VALUE = "__whole__";

@@ -80,6 +80,54 @@ test("version-history: the file panel lists versions and confirms a restore", as
     expect(restores[0].args).toMatchObject({ id: versions[1].id });
 });
 
+test("version-history: a failed copy is explained inside the window with 30 versions", async ({
+    page,
+    mockScenario,
+    capture,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mockScenario({
+        commands: filesWorkspaceCommands([[repertoire]], {
+            ...pgnFileCommands,
+            list_versions: {
+                result: {
+                    enabled: true,
+                    versions: Array.from({ length: 30 }, (_, index) => ({
+                        ...versions[1],
+                        id: `${index}`.padStart(16, "0") + "-dddddddd",
+                    })),
+                },
+            },
+            restore_version_as_copy: {
+                error: { tag: "backend-error", category: "io", message: "private diagnostic" },
+            },
+        }),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, repertoire.name);
+    await chooseLibraryDetailAction(page, "Version history");
+    const dialog = page.getByRole("dialog");
+    const copies = dialog.getByRole("button", { name: "Restore as copy", exact: true });
+    await expect(copies).toHaveCount(30);
+    // The newest version, and again from the end of the list: every failure brings its message.
+    for (const button of [copies.first(), copies.last()]) {
+        await button.click();
+        await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+    }
+    const alertBox = (await dialog.getByRole("alert").boundingBox())!;
+    const newest = (await dialog.getByRole("listitem").first().boundingBox())!;
+    expect(alertBox.y + alertBox.height).toBeLessThanOrEqual(newest.y);
+    await expect(dialog).not.toContainText("private diagnostic");
+    await capture("version-history-copy-failed");
+    const attempts = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "restore_version_as_copy"),
+    );
+    expect(attempts).toHaveLength(2);
+});
+
 test("version-history: Settings shows the space used and removed files", async ({
     page,
     mockScenario,

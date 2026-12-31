@@ -35,8 +35,21 @@ const tauriMock = vi.hoisted(() => ({
 vi.mock("@/platform/tauri", () => ({ tauri: tauriMock }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: vi.fn() } }));
 vi.mock("@/components/common/AppModal", () => ({
-  default: ({ opened, children }: { opened: boolean; children: ReactNode }) =>
-    opened ? <div role="dialog">{children}</div> : null,
+  default: ({
+    opened,
+    onClose,
+    children,
+  }: {
+    opened: boolean;
+    onClose: () => void;
+    children: ReactNode;
+  }) =>
+    opened ? (
+      <div role="dialog">
+        <button onClick={onClose}>Close dialog</button>
+        {children}
+      </div>
+    ) : null,
 }));
 
 const file: FileWorkspaceHandle = { id: { id: "file-1" }, kind: "fileWorkspace" } as never;
@@ -291,6 +304,38 @@ describe("VersionHistoryModal", () => {
     expect(tauriMock.listVersions).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("so you can undo this");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Do not retry");
+  });
+
+  it("drops a failure's message when the restore question opens or is cancelled", async () => {
+    tauriMock.listVersions.mockResolvedValue({ enabled: true, versions: [version("v1")] });
+    tauriMock.restoreVersionAsCopy.mockRejectedValue(new Error("disk full"));
+    await render(
+      <VersionHistoryModal
+        opened
+        onClose={() => {}}
+        source={{ kind: "file", file }}
+        name="Repertoire White"
+        copyDestination={() => ({}) as never}
+        onChanged={vi.fn()}
+      />,
+    );
+    await click(button("Restore as copy"));
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    await click(button("Restore"));
+    expect(container.textContent).toContain("so you can undo this");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    // And a failed restore's message does not stay over the list once the question is left.
+    tauriMock.restoreFileVersion.mockRejectedValue(new Error("disk full"));
+    for (const leave of ["Cancel", "Close dialog"]) {
+      await click(button("Restore"));
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+      await click(button(leave));
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      // Back to the question from the list, for the next way out.
+      expect(button("Restore as copy")).toBeDefined();
+      await click(button("Restore"));
+    }
   });
 
   it("announces that the versions could not be read", async () => {

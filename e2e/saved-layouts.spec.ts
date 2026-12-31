@@ -442,6 +442,47 @@ test("saved-layouts: fresh opponent-preparation tab opens with the Preparation p
     await expect(page.getByRole("tab", { name: "Report", exact: true })).toBeVisible();
 });
 
+test("saved-layouts: a refused rename is explained in its row with 20 saved layouts", async ({
+    page,
+    mockScenario,
+    capture,
+}) => {
+    // The Game review preset shows Report as its own area, which polls report progress.
+    await mockScenario({ commands: { get_progress: { result: null } } });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openFreshAnalysisBoard(page);
+    await chooseApplicationSubmenuItem(page, "View", "Save layout as…");
+    const saveDialog = page.getByRole("dialog", { name: "Save layout as", exact: true });
+    await saveDialog.getByRole("textbox", { name: "Layout name", exact: true }).fill("Layout 1");
+    await saveDialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(saveDialog).toHaveCount(0);
+    await page.evaluate(() => {
+        const stored = JSON.parse(localStorage.getItem("analysis-board-layouts")!);
+        const [first] = stored.saved;
+        stored.saved = Array.from({ length: 20 }, (_, index) => ({
+            ...first,
+            id: index === 0 ? first.id : `copy-${index + 1}`,
+            name: `Layout ${index + 1}`,
+        }));
+        localStorage.setItem("analysis-board-layouts", JSON.stringify(stored));
+    });
+    await preserveStorageForReload(page);
+
+    await chooseApplicationSubmenuItem(page, "View", "Layouts…");
+    const dialog = page.getByRole("dialog", { name: "Board layouts", exact: true });
+    const renames = dialog.getByRole("button", { name: "Rename", exact: true });
+    await expect(renames).toHaveCount(20);
+    await renames.last().click();
+    const name = dialog.getByRole("textbox", { name: "Layout name", exact: true });
+    await name.fill("Layout 1");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const alert = dialog.getByRole("alert");
+    await expect(alert).toHaveText("A saved layout with that name already exists.");
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await expect(name).toBeInViewport({ ratio: 1 });
+    await capture("layout-rename-refused");
+});
+
 test("saved-layouts: narrow save and manage layout dialogs fit without overflow", async ({
     page,
     assertNoHorizontalOverflow,

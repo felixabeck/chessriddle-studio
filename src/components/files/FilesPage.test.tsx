@@ -295,6 +295,7 @@ vi.mock("@mantine/core", async (importOriginal) => {
         ))}
       </select>
     ),
+    Alert: ({ children }: { children: React.ReactNode }) => <div role="alert">{children}</div>,
     SimpleGrid: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
     Stack: ({

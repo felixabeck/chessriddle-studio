@@ -438,6 +438,10 @@ describe("BoardLayoutModal", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
       "Board.Layout.Error.Storage Common.StorageQuotaExceeded",
     );
+    // In the row, between its question and its buttons.
+    const deleteAlert = host.querySelector('[role="alert"]');
+    expect(deleteAlert?.previousElementSibling?.textContent).toContain("Board.Layout.DeletePrompt");
+    expect(deleteAlert?.nextElementSibling?.textContent).toContain("Common.Delete");
     expect(errorMocks.warnSafely).toHaveBeenCalledTimes(2);
     expect(onClose).not.toHaveBeenCalled();
     expect(store.get(boardLayoutsAtom).saved.map((s) => s.name)).toEqual(["Keep Me"]);

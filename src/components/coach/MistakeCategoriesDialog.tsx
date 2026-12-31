@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MistakeCategory, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DialogSaveAlert } from "@/components/common/DialogSaveAlert";
 import { useDiscardGuard } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
@@ -14,7 +15,6 @@ import {
   type MistakeCategoryNameError,
   validateMistakeCategoryName,
 } from "@/utils/coach/notebook";
-import { DialogSaveAlert } from "./DialogSaveAlert";
 import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import { formatNotebookErrorMessage } from "./notebookErrorText";
 

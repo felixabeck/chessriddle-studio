@@ -1116,6 +1116,44 @@ test("files-preview: the card fills the window and shows the whole board and its
     await expect(page).toHaveScreenshot("files-preview.png");
 });
 
+test("files-preview: a failed move is explained beside its button with 20 folders", async ({
+    page,
+    mockScenario,
+    capture,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const folders = Array.from({ length: 20 }, (_, index) => ({
+        ...filesWorkspaceFixture.openingDirectory,
+        handle: { id: { id: `folder-${index}` }, kind: "fileWorkspace" },
+        name: `Folder ${index + 1}`,
+    }));
+    const listing = [...folders, repertoireFile];
+    await mockScenario({
+        commands: filesWorkspaceCommands([listing, listing], {
+            ...pgnFileCommands,
+            move_workspace_entry: {
+                error: { tag: "backend-error", category: "conflict", message: "name exists" },
+            },
+        }),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, repertoireFile.name);
+    await page
+        .getByRole("treeitem", { name: repertoireFile.name, exact: true })
+        .getByRole("button", { name: "Move", exact: true })
+        .click();
+    const dialog = page.getByRole("dialog", { name: "Move file", exact: true });
+    await dialog.getByRole("radio", { name: "Folder 1", exact: true }).check();
+    const move = dialog.getByRole("button", { name: "Move", exact: true });
+    await move.click();
+    await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+    await expect(move).toBeInViewport({ ratio: 1 });
+    const alertBox = (await dialog.getByRole("alert").boundingBox())!;
+    expect(alertBox.y + alertBox.height).toBeLessThanOrEqual((await move.boundingBox())!.y);
+    await capture("move-failed-20-folders");
+});
+
 test("files-preview: Export to PGN saves the file under its name where the user picks", async ({
     page,
     mockScenario,

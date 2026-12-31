@@ -253,6 +253,7 @@
           "src/components/common/CheckboxRow.tsx",
           "src/components/common/ChoiceRow.tsx",
           "src/components/common/ConfirmModal.tsx",
+          "src/components/common/DialogSaveAlert.tsx",
           "src/components/common/DiscardQuestion.tsx",
           "src/components/common/DraftNumberInput.tsx",
           "src/components/common/Emoji.tsx",
