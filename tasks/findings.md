@@ -44697,7 +44697,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The games-per-year chart in the player Overview leaves out every game whose date has only a year
 
-* **ID:** f-20261230-63 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-63 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/home/PersonalCardPanels/OverviewPanel.tsx:35-58 (fillMissingMonths keeps only YYYY-MM), :60-80 (mergeYears runs after it), :339-345; src/components/home/PersonalCardPanels/overviewStatistics.ts:229-241.
@@ -44706,6 +44706,10 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Count the year view directly from the rows by their year, including year-only rows, and fill empty years between the first and the last. Use the year view when the months span more than 36, as now, and also whenever some game states a year but no month, so that the short view does not hide games either. The month view of a chosen year can only show games with a month; a year without any keeps the year view. Games without a year stay out, as they have no place on the axis. No 'unknown month' bar is needed.
 * **Proof:** Unit test: year-only, year-and-month and full dates together; every year has its full count, and the sum equals the headline minus games without a year. A player with only year-only games gets bars. The existing tests of fillMissingMonths stay green.
 * **Prior art:** f-20261008-02 (handled) repaired the month list and left an 'unknown month' bar aside as a product choice; it did not look at the year view. d-20261107-04 rules that Ratings counts incomplete dates under All time so that both tabs count the same games; it says nothing about this chart. Run: a browser probe of the chart, and a jsdom run of extractMonthlyResults with fillMissingMonths (year only gives no row, year and month gives its month).
+* **Fixed (2026-12-31):** resultsPerYear counts years from the rows themselves and fills the years between. The chart starts with years when the months span more than 36 or a game states a year but no month. A year without months does not open.
+* **Proof:** Unit test of resultsPerYear with year-only, year-and-month and undated rows, and component tests of the chart; red on the old component. Seen in Chromium with the mocked app: 8 games dated 2012.??.?? have their bar.
+* **Commit:** 230a9566a (before any rebase)
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"296eb29fd5a4e55d34a21a5aadca68e5417b541bdfa3eb2e18abff5f2c489b78","header_sha256":"6d41b50aad6821522619874decacba74c3989d67e9c11db34525ba649785dd5f","header_status":"handled","input_sha256":"9f1a1a85d01dbb5a36c91af89e6bada8a691a54ea61b1aceb4e15e8cd797f719","kind":"mutation-receipt","operation":"b49722dada18f5d2e50fe2e93e9864d04dcce297eec0ae861eed7d8f787c68c4","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-63"],"target":"f-20261230-63","v":1} -->
 
 ### The axis labels of the rating and games charts are nearly unreadable in Dark and Dim, while their gridlines are glaring
 
