@@ -10,6 +10,7 @@
 
 use crate::{
     error::Error,
+    file_workspace::WorkspaceMetadata,
     infra::{
         fs::{
             create_regular_at, entry_identity_at, AtomicFileOutcome, DirectoryEntryKind,
@@ -36,6 +37,9 @@ const SETTINGS_FILE_NAME: &str = "settings.json";
 const STORE_VERSION: u32 = 1;
 const MAX_INDEX_BYTES: u64 = 1024 * 1024;
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+/// Tags beyond this are left out of the index: a metadata file may hold as much as a whole index,
+/// and an index over `MAX_INDEX_BYTES` makes the history unreadable.
+const MAX_INDEXED_TAG_BYTES: usize = 64 * 1024;
 /// Bounds the bucket count the same way the path-authority registry bounds capability ids.
 pub(crate) const MAX_BUCKETS: usize = 4096;
 /// At most one automatic version per file per hour (d-20261201-07).
@@ -144,6 +148,11 @@ struct BucketIndex {
     key: String,
     kind: VersionKind,
     display_name: String,
+    /// Type and tags of the PGN file as last seen. They live beside the PGN, not in it, so a copy
+    /// of a removed file has no other source for them. `None` for a database and in an index that
+    /// an older Studio wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    metadata: Option<WorkspaceMetadata>,
     versions: Vec<StoredVersion>,
 }
 
@@ -160,6 +169,7 @@ pub(crate) struct BucketSummary {
     pub key: String,
     pub kind: VersionKind,
     pub display_name: String,
+    pub metadata: Option<WorkspaceMetadata>,
     pub version_count: usize,
     /// Payloads and practice copies.
     pub bytes: u64,
@@ -184,6 +194,16 @@ pub struct CapturedPayload {
     pub has_practice: bool,
     /// A better label read from the payload itself (a database's title), if any.
     pub display_name: Option<String>,
+}
+
+/// `metadata` as the index keeps it: without tags that would take too much of its size limit.
+fn indexed_metadata(mut metadata: WorkspaceMetadata) -> WorkspaceMetadata {
+    // One more byte per tag, so that very many empty tags count too.
+    let tag_bytes: usize = metadata.tags.iter().map(|tag| tag.len() + 1).sum();
+    if tag_bytes > MAX_INDEXED_TAG_BYTES {
+        metadata.tags.clear();
+    }
+    metadata
 }
 
 /// Writes one version's payload. `content` is the bucket directory and the temporary payload
@@ -736,6 +756,7 @@ impl VersionStore {
             key: key.to_owned(),
             kind,
             display_name: display_name.to_owned(),
+            metadata: None,
             versions: Vec::new(),
         });
         index.kind = kind;
@@ -851,6 +872,31 @@ impl VersionStore {
             Self::remove_payload(&bucket, &removed.id, kind);
             total = total.saturating_sub(removed.stored_bytes());
         }
+    }
+
+    /// Updates the file's type and tags in an existing bucket; without versions there is nothing
+    /// to describe. `read` runs under the global lock, so the last call always records what the
+    /// last writer saved. It must read an already opened folder and take no other lock. The bucket
+    /// lock is not taken: a restore holds it while it waits for databases and collections, and
+    /// their owners change types too.
+    pub(crate) fn record_metadata(
+        &self,
+        key: &str,
+        read: impl FnOnce() -> Result<WorkspaceMetadata, Error>,
+    ) -> Result<(), Error> {
+        let _global = self.global.lock();
+        let Some(bucket) = self.existing_bucket(key)? else {
+            return Ok(());
+        };
+        let Some(mut index) = Self::read_index(&bucket, key)? else {
+            return Ok(());
+        };
+        let metadata = Some(indexed_metadata(read()?));
+        if index.metadata == metadata {
+            return Ok(());
+        }
+        index.metadata = metadata;
+        write_json(&bucket, INDEX_FILE_NAME, &index)
     }
 
     pub(crate) fn list(&self, key: &str) -> Result<Vec<StoredVersion>, Error> {
@@ -1049,6 +1095,7 @@ impl VersionStore {
                 key: index.key,
                 kind: index.kind,
                 display_name: index.display_name,
+                metadata: index.metadata,
             });
         }
         Ok(summaries)
@@ -2129,5 +2176,39 @@ mod tests {
         }
         assert_eq!(store.list("a").unwrap().len(), 1);
         assert_eq!(store.list("b").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn tags_that_would_fill_the_index_are_left_out_but_the_type_stays() {
+        use crate::file_workspace::WorkspaceFileType;
+        let (_temp, store, _clock) = store_with_clock();
+        store
+            .capture(
+                "k1",
+                VersionKind::Pgn,
+                "a.pgn",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                bytes_writer("[Event \"x\"]", 1),
+            )
+            .unwrap();
+        let recorded = |tags: Vec<String>| {
+            store
+                .record_metadata("k1", || {
+                    Ok(WorkspaceMetadata {
+                        file_type: WorkspaceFileType::Repertoire,
+                        tags,
+                    })
+                })
+                .unwrap();
+            store.summaries().unwrap().remove(0).metadata.unwrap()
+        };
+        let largest = vec!["t".repeat(MAX_INDEXED_TAG_BYTES - 1)];
+        assert_eq!(recorded(largest.clone()).tags, largest);
+        let kept = recorded(vec!["t".repeat(MAX_INDEXED_TAG_BYTES)]);
+        assert_eq!(kept.file_type, WorkspaceFileType::Repertoire);
+        assert!(kept.tags.is_empty());
+        assert_eq!(store.list("k1").unwrap().len(), 1);
     }
 }

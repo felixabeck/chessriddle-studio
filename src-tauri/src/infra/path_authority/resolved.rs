@@ -15,7 +15,10 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{is_write_operation, opened_file_identity, DatabaseFileTarget, PathOperation};
+use super::{
+    is_write_operation, opened_file_identity, CapabilityDirectory, DatabaseFileTarget,
+    PathOperation,
+};
 
 #[cfg(windows)]
 fn windows_path_parts(path: &Path) -> Result<(PathBuf, Vec<OsString>), Error> {
@@ -654,6 +657,28 @@ impl ResolvedPath {
             .ok_or_else(|| Error::InvalidInput("PGN capability names a directory".into()))?
             .try_clone()?;
         Self::pgn_snapshot_file(file)
+    }
+
+    /// The resolved PGN as an entry of its retained parent, for reading the metadata file beside it.
+    pub(crate) fn pgn_directory_entry(
+        &self,
+    ) -> Result<(CapabilityDirectory, crate::infra::fs::DirectoryEntry), Error> {
+        let snapshot = self.pgn_snapshot()?;
+        let (Some(parent), Some(leaf)) = (&self.parent, &self.leaf) else {
+            return Err(Error::Conflict("PGN parent handle is unavailable".into()));
+        };
+        let modified_seconds = snapshot.revision.mtime_nanos.div_euclid(1_000_000_000);
+        Ok((
+            CapabilityDirectory {
+                directory: parent.try_clone()?,
+            },
+            crate::infra::fs::DirectoryEntry {
+                name: leaf.clone(),
+                kind: crate::infra::fs::DirectoryEntryKind::RegularFile,
+                identity: snapshot.identity.pair(),
+                modified_seconds: i64::try_from(modified_seconds).unwrap_or_default(),
+            },
+        ))
     }
 
     /// Re-establish publication durability before resolving a pending practice remap.

@@ -465,21 +465,29 @@ pub async fn write_workspace_file_metadata(
     let cancellation = operation.token();
     let pgn_path_authority = state.pgn_path_authority.clone();
     let workspace_mutation = Arc::clone(&state.workspace_mutation);
+    let pgn_repository = state.pgn_repository.clone();
     crate::infra::operations::run_native_operation(
         operation,
         "write_workspace_file_metadata",
         async move {
             BLOCKING_GATEWAY
                 .spawn_cancellable(cancellation, move |token| {
-                    write_workspace_file_metadata_blocking(
+                    let result = write_workspace_file_metadata_blocking(
                         workspace.clone(),
-                        entry,
+                        entry.clone(),
                         metadata,
                         &pgn_path_authority,
                         &workspace_mutation,
                         token,
-                    )?;
-                    reconcile_workspace_collections(&pgn_path_authority, &workspace)
+                    );
+                    finish_committed_workspace_step(result, || {
+                        crate::version_history::record_file_metadata(
+                            &pgn_repository,
+                            &pgn_path_authority,
+                            &entry,
+                        );
+                        reconcile_workspace_collections(&pgn_path_authority, &workspace)
+                    })
                 })
                 .await
         },
@@ -2112,12 +2120,13 @@ pub async fn rename_workspace_file(
     let cancellation = operation.token();
     let pgn_path_authority = state.pgn_path_authority.clone();
     let workspace_mutation = Arc::clone(&state.workspace_mutation);
+    let pgn_repository = state.pgn_repository.clone();
     crate::infra::operations::run_native_operation(operation, "rename_workspace_file", async move {
         BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
                 let result = rename_workspace_file_blocking(
                     workspace.clone(),
-                    entry,
+                    entry.clone(),
                     name,
                     metadata,
                     &pgn_path_authority,
@@ -2125,6 +2134,11 @@ pub async fn rename_workspace_file(
                     token,
                 );
                 finish_committed_workspace_step(result, || {
+                    crate::version_history::record_file_metadata(
+                        &pgn_repository,
+                        &pgn_path_authority,
+                        &entry,
+                    );
                     reconcile_workspace_collections(&pgn_path_authority, &workspace)
                 })
             })

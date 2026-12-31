@@ -95,8 +95,9 @@ test("version-history: Settings shows the space used and removed files", async (
                             bucket: "a".repeat(64),
                             kind: "pgn",
                             displayName: "Old Sicilian.pgn",
+                            metadata: { type: "repertoire", tags: [] },
                             bytes: 20_480,
-                            versions: [versions[2]],
+                            versions: [versions[1]],
                         },
                     ],
                 },
@@ -112,5 +113,6 @@ test("version-history: Settings shows the space used and removed files", async (
     await row.getByRole("button", { name: "Versions of removed files (1)", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Old Sicilian.pgn");
+    await expect(dialog).toContainText("Chapters: 12 · 20 KB · with practice progress");
     await expect(page).toHaveScreenshot("version-history-removed-files.png");
 });

@@ -50,6 +50,7 @@ const overview: VersionHistoryOverview = {
       bucket: "a".repeat(64),
       kind: "pgn",
       displayName: "Old repertoire.pgn",
+      metadata: { type: "repertoire", tags: ["black"] },
       bytes: 2048,
       versions: [
         {
@@ -57,7 +58,7 @@ const overview: VersionHistoryOverview = {
           createdAt: "2026-11-30T09:05:00",
           gameCount: 3,
           size: 2048,
-          hasPractice: false,
+          hasPractice: true,
           reason: "edit",
         },
       ],
@@ -122,6 +123,7 @@ it("shows the space used and restores a removed file's version into the Library 
   expect(container.textContent).toContain("Files: 2 KB");
   await click(button("Versions of removed files (1)"));
   expect(container.textContent).toContain("Old repertoire.pgn");
+  expect(container.textContent).toContain("Chapters: 3 · 2 KB · with practice progress");
   await click(button("Restore as copy"));
   expect(mocks.restoreVersionAsCopy).toHaveBeenCalledWith(
     { kind: "removed", bucket: "a".repeat(64) },
@@ -131,7 +133,7 @@ it("shows the space used and restores a removed file's version into the Library 
       workspace,
       parent: workspace,
       name: "Old repertoire (version 2026-11-30 09.05)",
-      metadata: { type: "game", tags: [] },
+      metadata: { type: "repertoire", tags: ["black"] },
     },
   );
 });
@@ -140,6 +142,7 @@ const removedDatabase = {
   bucket: "b".repeat(64),
   kind: "database" as const,
   displayName: "Tournament games.db3",
+  metadata: null,
   bytes: 4096,
   versions: [
     {
@@ -160,6 +163,8 @@ it("restores a removed database's version into the Databases root with its own t
   mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "database", file: {} });
   await render();
   await click(button("Versions of removed files (1)"));
+  expect(container.textContent).toContain("Games: 40 · 4 KB");
+  expect(container.textContent).not.toContain("with practice progress");
   await click(button("Restore as copy"));
   expect(mocks.restoreVersionAsCopy).toHaveBeenCalledWith(
     { kind: "removed", bucket: "b".repeat(64) },
@@ -170,6 +175,23 @@ it("restores a removed database's version into the Databases root with its own t
       target: { kind: "root" },
       title: "Tournament games (version 2026-11-29 18.30)",
     }),
+  );
+});
+
+it("restores a removed file of games as games", async () => {
+  mocks.versionHistoryOverview.mockResolvedValue({
+    ...overview,
+    removed: [{ ...overview.removed[0], metadata: { type: "tournament", tags: [] } }],
+  });
+  mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "file", entry: {} });
+  await render();
+  await click(button("Versions of removed files (1)"));
+  expect(container.textContent).toContain("Games: 3 · 2 KB");
+  await click(button("Restore as copy"));
+  expect(mocks.restoreVersionAsCopy).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.anything(),
+    expect.objectContaining({ kind: "file", metadata: { type: "tournament", tags: [] } }),
   );
 });
 

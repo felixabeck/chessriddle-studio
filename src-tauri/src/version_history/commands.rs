@@ -9,7 +9,7 @@ use crate::{
         copy_database_version_blocking, restore_database_version_blocking, DatabaseRestoreError,
     },
     error::Error,
-    file_workspace::{CreatedFileContent, WorkspaceEntry, WorkspaceMetadata},
+    file_workspace::{CreatedFileContent, WorkspaceEntry, WorkspaceFileType, WorkspaceMetadata},
     infra::{
         blocking::BLOCKING_GATEWAY,
         fs::is_missing_path,
@@ -119,6 +119,8 @@ pub struct RemovedFileVersions {
     pub bucket: String,
     pub kind: VersionKind,
     pub display_name: String,
+    /// Type and tags for a copy of a PGN file; none for a database.
+    pub metadata: Option<WorkspaceMetadata>,
     pub bytes: f64,
     pub versions: Vec<FileVersion>,
 }
@@ -429,6 +431,20 @@ pub async fn delete_removed_versions(
     .await
 }
 
+/// Type and tags of a removed PGN file whose index an older Studio wrote without them: only a
+/// repertoire has practice progress.
+fn assumed_metadata(versions: &[StoredVersion]) -> WorkspaceMetadata {
+    let file_type = if versions.iter().any(|version| version.has_practice) {
+        WorkspaceFileType::Repertoire
+    } else {
+        WorkspaceFileType::Game
+    };
+    WorkspaceMetadata {
+        file_type,
+        tags: Vec::new(),
+    }
+}
+
 /// Space used per kind and the files whose versions outlived them.
 pub(crate) fn overview_blocking(
     store: &VersionStore,
@@ -452,13 +468,19 @@ pub(crate) fn overview_blocking(
         if !removed || summary.version_count == 0 {
             continue;
         }
+        let versions = store.list(&summary.key)?;
+        let metadata = match summary.kind {
+            VersionKind::Pgn => Some(
+                summary
+                    .metadata
+                    .unwrap_or_else(|| assumed_metadata(&versions)),
+            ),
+            VersionKind::Database => None,
+        };
         overview.removed.push(RemovedFileVersions {
             bucket: super::store::bucket_leaf(&summary.key),
-            versions: store
-                .list(&summary.key)?
-                .into_iter()
-                .map(FileVersion::from)
-                .collect(),
+            metadata,
+            versions: versions.into_iter().map(FileVersion::from).collect(),
             kind: summary.kind,
             display_name: summary.display_name,
             bytes: summary.bytes as f64,

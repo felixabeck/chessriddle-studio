@@ -598,6 +598,7 @@ impl CollectionService {
                 workspace_mutation,
                 cancellation,
             )?;
+            crate::version_history::record_file_metadata(&self.pgn_repository, authority, &file);
         }
         let snapshot = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
             authority

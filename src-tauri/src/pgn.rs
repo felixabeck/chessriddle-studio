@@ -2608,10 +2608,11 @@ async fn capture_pgn_version_with(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let mut source = resolved.pgn_snapshot()?.file;
+    let entry = resolved.pgn_directory_entry();
     BLOCKING_GATEWAY
         .spawn_cancellable(cancellation.clone(), move |token| {
             let size = source.metadata()?.len();
-            store.capture(
+            let version = store.capture(
                 &key,
                 crate::version_history::store::VersionKind::Pgn,
                 &display_name,
@@ -2643,7 +2644,23 @@ async fn capture_pgn_version_with(
                         display_name: None,
                     })
                 }),
-            )
+            )?;
+            if version.is_some() {
+                // The version is worth more than the file's type, so an unreadable metadata file
+                // only leaves the type recorded before.
+                let recorded = entry.and_then(|(directory, entry)| {
+                    store.record_metadata(&key, || {
+                        crate::file_workspace::metadata_from(&directory, &entry)
+                    })
+                });
+                if let Err(error) = recorded {
+                    log::warn!(
+                        "PGN version was taken without the file's type: {}",
+                        error.diagnostic()
+                    );
+                }
+            }
+            Ok(version)
         })
         .await
 }

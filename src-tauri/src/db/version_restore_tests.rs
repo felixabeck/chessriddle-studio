@@ -455,6 +455,14 @@ fn the_overview_lists_only_versions_whose_file_is_gone() {
         "the live database is not listed as removed"
     );
     assert_eq!(overview.removed[0].display_name, "Old Sicilian.pgn");
+    assert_eq!(
+        overview.removed[0].metadata,
+        Some(crate::file_workspace::WorkspaceMetadata {
+            file_type: crate::file_workspace::WorkspaceFileType::Repertoire,
+            tags: vec![],
+        }),
+        "without a stored type, practice progress means a repertoire"
+    );
     assert_eq!(overview.removed[0].bytes, stored);
     assert_eq!(overview.removed[0].versions.len(), 1);
     assert_eq!(
@@ -521,7 +529,6 @@ async fn versions_and_the_switch_survive_a_restart_without_owners() {
         crate::version_history::commands::overview_blocking(&store, &state.pgn_path_authority)
             .unwrap()
             .removed
-            .len()
     };
     let registry = dir.path().join("registry.json");
     let handle = list();
@@ -556,7 +563,7 @@ async fn versions_and_the_switch_survive_a_restart_without_owners() {
     // Versions alone keep it too.
     store.set_database_enabled(&key, false).unwrap();
     restart_without_owners(&state, &registry).await;
-    assert_eq!(removed(), 0, "the file still exists");
+    assert_eq!(removed().len(), 0, "the file still exists");
     assert_eq!(key_of(&state, &list()), key);
 
     // Deleted outside Studio: the retained entry does not hide its versions, and the file coming
@@ -564,9 +571,11 @@ async fn versions_and_the_switch_survive_a_restart_without_owners() {
     restart_without_owners(&state, &registry).await;
     let aside = dir.path().join("aside");
     std::fs::rename(&renamed, &aside).unwrap();
-    assert_eq!(removed(), 1);
+    let listed = removed();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].metadata, None, "a database has no file type");
     std::fs::rename(&aside, &renamed).unwrap();
-    assert_eq!(removed(), 0);
+    assert_eq!(removed().len(), 0);
 
     // An unreadable store keeps the entry even though no data is left under its key.
     store.delete_all().unwrap();
@@ -781,56 +790,21 @@ async fn exporting_a_library_file_copies_its_bytes_and_versions_a_library_destin
 
 #[test]
 fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
-    use crate::file_workspace::{
-        create_workspace_file_blocking, WorkspaceFileContent, WorkspaceFileType, WorkspaceMetadata,
-    };
+    use crate::file_workspace::{WorkspaceFileType, WorkspaceMetadata};
     let (dir, app, _handle, _database) = blocking_database_case();
     let state = app.state::<AppState>();
     let store = store_for(dir.path(), &state);
-    let root_path = dir.path().join("library");
-    std::fs::create_dir(&root_path).unwrap();
-    let workspace = state
-        .pgn_path_authority
-        .with_mut(|authority| {
-            authority.migrate_legacy_os_path(
-                root_path.clone().into_os_string(),
-                "library",
-                crate::infra::path_authority::PathClass::PersistentCustomRoot,
-                vec![PathOperation::ReadPgn, PathOperation::WritePgn],
-            )
-        })
-        .unwrap()
-        .map(|commit| FileWorkspaceHandle::new(commit.id))
-        .unwrap();
+    let (workspace, source, root_path, key) = library_repertoire(&state, dir.path());
     let metadata = WorkspaceMetadata {
         file_type: WorkspaceFileType::Repertoire,
         tags: vec![],
     };
-    let source = create_workspace_file_blocking(
-        workspace.clone(),
-        workspace.clone(),
-        "Repertoire".into(),
-        metadata.clone(),
-        WorkspaceFileContent::Text {
-            pgn: "[Event \"Now\"]\n\n1. d4 *\n".into(),
-        },
-        &state.pgn_path_authority,
-        &state.workspace_mutation,
-        &state.pgn_repository,
-        &CancellationToken::new(),
-    )
-    .unwrap();
-    let key = state
-        .pgn_path_authority
-        .with_mut(|authority| authority.practice_storage_key(source.handle.path_ref()))
-        .unwrap()
-        .unwrap();
     let saved = "[Event \"Then\"]\n\n1. e4 *\n";
     let version = store
         .capture(
             &key,
             crate::version_history::store::VersionKind::Pgn,
-            "Repertoire.pgn",
+            "Najdorf.pgn",
             crate::version_history::store::CaptureMode::Forced,
             VersionReason::Edit,
             None,
@@ -840,7 +814,7 @@ fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
         .unwrap();
     let context = copy_context(&state);
     let from = crate::version_history::commands::VersionSource::File {
-        file: source.handle.clone(),
+        file: source.clone(),
     };
 
     let copy = crate::version_history::commands::restore_version_as_copy_blocking(
@@ -851,7 +825,7 @@ fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
         crate::version_history::commands::CopyDestination::File {
             workspace: workspace.clone(),
             parent: workspace.clone(),
-            name: "Repertoire (version)".into(),
+            name: "Najdorf (version)".into(),
             metadata,
         },
         &CancellationToken::new(),
@@ -860,19 +834,19 @@ fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
     let crate::version_history::commands::RestoredCopy::File { entry } = copy else {
         panic!("a PGN version is copied into a PGN file");
     };
-    assert_eq!(entry.name, "Repertoire (version)");
+    assert_eq!(entry.name, "Najdorf (version)");
     assert_eq!(
         entry.metadata.map(|metadata| metadata.file_type),
         Some(WorkspaceFileType::Repertoire),
         "the copy keeps the file type"
     );
     assert_eq!(
-        std::fs::read_to_string(root_path.join("Repertoire (version).pgn")).unwrap(),
+        std::fs::read_to_string(root_path.join("Najdorf (version).pgn")).unwrap(),
         saved
     );
-    assert!(std::fs::read_to_string(root_path.join("Repertoire.pgn"))
+    assert!(std::fs::read_to_string(root_path.join("Najdorf.pgn"))
         .unwrap()
-        .contains("Now"));
+        .contains("1. e4 c5"));
 
     let (_databases, database_root) = database_root(&state, dir.path());
     let refused = crate::version_history::commands::restore_version_as_copy_blocking(
@@ -885,4 +859,249 @@ fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
     );
     assert!(matches!(refused, Err(Error::InvalidInput(_))));
     assert!(!dir.path().join("databases").join("pgn.db3").exists());
+}
+
+/// A Library folder with the repertoire "Najdorf" (tag "black"): the folder's and the file's
+/// handles, the folder's path, and the file's storage key.
+fn library_repertoire(
+    state: &AppState,
+    dir: &std::path::Path,
+) -> (
+    FileWorkspaceHandle,
+    FileWorkspaceHandle,
+    std::path::PathBuf,
+    String,
+) {
+    use crate::file_workspace::{
+        create_workspace_file_blocking, WorkspaceFileContent, WorkspaceFileType, WorkspaceMetadata,
+    };
+    let root = dir.join("library");
+    std::fs::create_dir(&root).unwrap();
+    let workspace = state
+        .pgn_path_authority
+        .with_mut(|authority| {
+            authority.migrate_legacy_os_path(
+                root.clone().into_os_string(),
+                "library",
+                crate::infra::path_authority::PathClass::PersistentCustomRoot,
+                vec![PathOperation::ReadPgn, PathOperation::WritePgn],
+            )
+        })
+        .unwrap()
+        .map(|commit| FileWorkspaceHandle::new(commit.id))
+        .unwrap();
+    let file = create_workspace_file_blocking(
+        workspace.clone(),
+        workspace.clone(),
+        "Najdorf".into(),
+        WorkspaceMetadata {
+            file_type: WorkspaceFileType::Repertoire,
+            tags: vec!["black".into()],
+        },
+        WorkspaceFileContent::Text {
+            pgn: "[Event \"A\"]\n\n1. e4 c5 *\n".into(),
+        },
+        &state.pgn_path_authority,
+        &state.workspace_mutation,
+        &state.pgn_repository,
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .handle;
+    let key = state
+        .pgn_path_authority
+        .with_mut(|authority| authority.practice_storage_key(file.path_ref()))
+        .unwrap()
+        .unwrap();
+    (workspace, file, root, key)
+}
+
+/// Adds a game through the real edit path, which takes a version first when one is due.
+async fn append_game(state: &AppState, file: &FileWorkspaceHandle) {
+    crate::pgn::write_game_with_state(
+        state,
+        file.clone(),
+        1,
+        "[Event \"B\"]\n\n1. e4 c5 2. Nf3 *\n".into(),
+        crate::pgn::WriteExpectation::Append,
+    )
+    .await
+    .unwrap();
+}
+
+fn removed_metadata(
+    state: &AppState,
+    store: &VersionStore,
+) -> Vec<Option<crate::file_workspace::WorkspaceMetadata>> {
+    crate::version_history::commands::overview_blocking(store, &state.pgn_path_authority)
+        .unwrap()
+        .removed
+        .into_iter()
+        .map(|entry| entry.metadata)
+        .collect()
+}
+
+fn remove_file_and_metadata(root: &std::path::Path, stem: &str) {
+    for extension in ["pgn", "info"] {
+        std::fs::remove_file(root.join(format!("{stem}.{extension}"))).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_removed_repertoire_is_copied_back_with_its_type_and_tags() {
+    use crate::file_workspace::{WorkspaceFileType, WorkspaceMetadata};
+    let (dir, app, _handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let (workspace, file, root, key) = library_repertoire(&state, dir.path());
+    let store = state.pgn_repository.open_test_version_history(dir.path());
+    append_game(&state, &file).await;
+    remove_file_and_metadata(&root, "Najdorf");
+
+    let expected = WorkspaceMetadata {
+        file_type: WorkspaceFileType::Repertoire,
+        tags: vec!["black".into()],
+    };
+    assert_eq!(
+        removed_metadata(&state, &store),
+        [Some(expected.clone())],
+        "the version names the file's type and tags"
+    );
+    let version = store.list(&key).unwrap().remove(0);
+    let copy = crate::version_history::commands::restore_version_as_copy_blocking(
+        &store,
+        &copy_context(&state),
+        &crate::version_history::commands::VersionSource::Removed {
+            bucket: crate::version_history::store::bucket_leaf(&key),
+        },
+        &version.id,
+        crate::version_history::commands::CopyDestination::File {
+            workspace: workspace.clone(),
+            parent: workspace,
+            name: "Najdorf (version)".into(),
+            metadata: removed_metadata(&state, &store).remove(0).unwrap(),
+        },
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let crate::version_history::commands::RestoredCopy::File { entry } = copy else {
+        panic!("a PGN version is copied into a PGN file");
+    };
+    assert_eq!(entry.metadata, Some(expected));
+
+    // An older Studio wrote no type into the index.
+    let index = dir
+        .path()
+        .join("version-history")
+        .join(crate::version_history::store::bucket_leaf(&key))
+        .join("index.json");
+    let mut stored: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&index).unwrap()).unwrap();
+    assert!(stored.as_object_mut().unwrap().remove("metadata").is_some());
+    std::fs::write(&index, serde_json::to_vec(&stored).unwrap()).unwrap();
+    assert_eq!(
+        removed_metadata(&state, &store),
+        [Some(WorkspaceMetadata {
+            file_type: WorkspaceFileType::Game,
+            tags: vec![],
+        })],
+        "without a type and without practice progress it is a file of games"
+    );
+}
+
+#[tokio::test]
+async fn an_unreadable_metadata_file_does_not_stop_the_version() {
+    let (dir, app, _handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let (_workspace, file, root, key) = library_repertoire(&state, dir.path());
+    let store = state.pgn_repository.open_test_version_history(dir.path());
+    std::fs::write(root.join("Najdorf.info"), b"not json").unwrap();
+    append_game(&state, &file).await;
+    assert_eq!(store.list(&key).unwrap().len(), 1);
+
+    // A type recorded before stays when a later version cannot read it.
+    let recorded = crate::file_workspace::WorkspaceMetadata {
+        file_type: crate::file_workspace::WorkspaceFileType::Repertoire,
+        tags: vec!["black".into()],
+    };
+    store
+        .record_metadata(&key, || Ok(recorded.clone()))
+        .unwrap();
+    let version = store.list(&key).unwrap().remove(0);
+    crate::pgn::restore_pgn_version_core(
+        crate::pgn::resolve_pgn(&state, &file, PathOperation::WritePgn).unwrap(),
+        state.pgn_repository.clone(),
+        crate::pgn::PgnCapabilityRebind::new(state.pgn_path_authority.clone(), &file),
+        version.id,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(store.list(&key).unwrap().len(), 2);
+    assert_eq!(
+        store.summaries().unwrap().remove(0).metadata,
+        Some(recorded)
+    );
+    assert!(!std::fs::read_to_string(root.join("Najdorf.pgn"))
+        .unwrap()
+        .contains("2. Nf3"));
+}
+
+#[tokio::test]
+async fn a_changed_type_reaches_the_versions_without_a_new_one() {
+    use crate::file_workspace::{
+        rename_workspace_file, write_workspace_file_metadata, WorkspaceFileType, WorkspaceMetadata,
+    };
+    let (dir, app, _handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let (workspace, file, root, key) = library_repertoire(&state, dir.path());
+    let store = state.pgn_repository.open_test_version_history(dir.path());
+    let metadata = |file_type, tag: &str| WorkspaceMetadata {
+        file_type,
+        tags: vec![tag.into()],
+    };
+    write_workspace_file_metadata(
+        workspace.clone(),
+        file.clone(),
+        metadata(WorkspaceFileType::Repertoire, "before"),
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        store.list(&key).unwrap().is_empty(),
+        "a type alone starts no history"
+    );
+    append_game(&state, &file).await;
+
+    let edited = metadata(WorkspaceFileType::Tournament, "edited");
+    write_workspace_file_metadata(
+        workspace.clone(),
+        file.clone(),
+        edited.clone(),
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    let summary = |store: &VersionStore| {
+        let mut summaries = store.summaries().unwrap();
+        assert_eq!(summaries.len(), 1);
+        summaries.remove(0).metadata
+    };
+    assert_eq!(summary(&store), Some(edited));
+
+    let renamed = metadata(WorkspaceFileType::Puzzle, "renamed");
+    rename_workspace_file(
+        workspace,
+        file,
+        "Sicilian".into(),
+        renamed.clone(),
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(summary(&store), Some(renamed.clone()));
+    assert_eq!(store.list(&key).unwrap().len(), 1);
+
+    remove_file_and_metadata(&root, "Sicilian");
+    assert_eq!(removed_metadata(&state, &store), [Some(renamed)]);
 }

@@ -3,6 +3,7 @@ import ConfirmModal, { confirmationErrorMessage } from "@/components/common/Conf
 import { databaseCopyDestination } from "@/components/databases/databaseVersionHistory";
 import { wrappingButton } from "@/components/common/wrappingButton";
 import { libraryButtonProps, libraryDangerButtonProps } from "@/components/library/presentation";
+import { VersionDetails } from "@/components/library/VersionDetails";
 import { versionNameStamp } from "@/components/library/versionTime";
 import { tauri } from "@/platform/tauri";
 import { ensureFileWorkspace } from "@/utils/files";
@@ -51,7 +52,8 @@ export function VersionHistorySetting() {
     version: FileVersion,
   ): Promise<CopyDestination | null> {
     const date = versionNameStamp(version.createdAt);
-    if (entry.kind === "pgn") {
+    // Every PGN file names its type here, a database none.
+    if (entry.metadata) {
       const workspace = await ensureFileWorkspace();
       if (!workspace) return null;
       return {
@@ -63,7 +65,7 @@ export function VersionHistorySetting() {
           name: stripExtension(entry.displayName, ".pgn"),
           date,
         }),
-        metadata: { type: "game", tags: [] },
+        metadata: entry.metadata,
       };
     }
     const root = (await tauri.getDatabaseWorkspace()).root;
@@ -192,13 +194,12 @@ export function VersionHistorySetting() {
               </Group>
               {entry.versions.map((version) => (
                 <Group key={version.id} justify="space-between" wrap="wrap" gap="xs">
-                  <Text size="sm">
+                  <Text size="sm" flex="1 1 16rem">
                     {formatDateTime(version.createdAt, i18n.language)} ·{" "}
-                    {t("VersionHistory.Details", {
-                      defaultValue: "Games: {{games}} · {{size}}",
-                      games: formatNumber(version.gameCount),
-                      size: formatBytes(version.size),
-                    })}
+                    <VersionDetails
+                      version={version}
+                      repertoire={entry.metadata?.type === "repertoire"}
+                    />
                   </Text>
                   <Button
                     size="xs"

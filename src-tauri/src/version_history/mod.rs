@@ -11,7 +11,11 @@ pub mod store;
 use crate::{
     db::bound_sqlite::{open_bound_rusqlite, SqliteMode},
     error::Error,
-    infra::path_authority::{DatabaseFileTarget, DatabaseHandle, SharedPathAuthority},
+    infra::path_authority::{
+        DatabaseFileTarget, DatabaseHandle, FileWorkspaceHandle, PathOperation, Place,
+        SharedPathAuthority,
+    },
+    pgn::PgnRepository,
 };
 use std::sync::Arc;
 use store::{
@@ -169,6 +173,35 @@ fn capture_database_if_enabled(
         cancellation,
     )
     .map(|_| ())
+}
+
+/// Keeps the type and tags of a file with versions current after Studio wrote them. Best effort
+/// like a capture: the metadata is already saved, and the next version records it again.
+pub(crate) fn record_file_metadata(
+    repository: &PgnRepository,
+    authority: &SharedPathAuthority,
+    file: &FileWorkspaceHandle,
+) {
+    let record = || -> Result<(), Error> {
+        let Some(store) = repository.version_store()? else {
+            return Ok(());
+        };
+        let key =
+            authority.with_mut(|authority| authority.practice_storage_key(file.path_ref()))??;
+        let resolved = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
+            authority.resolve(file.path_ref(), PathOperation::ReadPgn, &[])
+        })??;
+        let (directory, entry) = resolved.pgn_directory_entry()?;
+        store.record_metadata(&key, || {
+            crate::file_workspace::metadata_from(&directory, &entry)
+        })
+    };
+    if let Err(error) = record() {
+        log::warn!(
+            "version history could not record a file's type: {}",
+            error.diagnostic()
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

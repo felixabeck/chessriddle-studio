@@ -7306,7 +7306,11 @@ export type RecordLessonReviewInput = { entryId: string; due: number; stability:
  */
 export type RegionReading = { status: "diagram"; diagram: BookDiagram } | { status: "noDiagram" }
 export type RemoteHttpRejection = { status: number; authorizationSent: boolean }
-export type RemovedFileVersions = { bucket: string; kind: VersionKind; displayName: string; bytes: number; versions: FileVersion[] }
+export type RemovedFileVersions = { bucket: string; kind: VersionKind; displayName: string; 
+/**
+ * Type and tags for a copy of a PGN file; none for a database.
+ */
+metadata: WorkspaceMetadata | null; bytes: number; versions: FileVersion[] }
 export type RenumberResult = { 
 /**
  * How many games the database holds, now numbered 1 to `games`.

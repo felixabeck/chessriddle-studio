@@ -414,6 +414,11 @@ pub async fn reselect_linked_collection(
                         &mutation,
                         token,
                     )?;
+                    crate::version_history::record_file_metadata(
+                        &service.pgn_repository,
+                        &authority,
+                        &source,
+                    );
                     let locator = relative_locator(&authority, &workspace, &source)?;
                     record.bind_source(&authority, source);
                     record.workspace = workspace;

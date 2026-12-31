@@ -2,10 +2,11 @@ import AppModal from "@/components/common/AppModal";
 import { confirmationErrorMessage } from "@/components/common/ConfirmModal";
 import { refreshReplacedDatabases } from "@/components/databases/databaseTabGames";
 import { libraryButtonProps } from "@/components/library/presentation";
+import { VersionDetails } from "@/components/library/VersionDetails";
 import { normalizeError } from "@/platform/errors";
 import { recordFileWrite } from "@/platform/fileWrites";
 import { tauri } from "@/platform/tauri";
-import { formatBytes, formatDateTime, formatNumber } from "@/utils/format";
+import { formatDateTime } from "@/utils/format";
 import { Badge, Button, Group, Loader, Stack, Switch, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -285,15 +286,7 @@ export function VersionHistoryModal({
                     )}
                   </Group>
                   <Text size="sm" c="dimmed">
-                    {t("VersionHistory.Details", {
-                      defaultValue: "Games: {{games}} · {{size}}",
-                      games: formatNumber(version.gameCount),
-                      size: formatBytes(version.size),
-                      context: repertoire ? "chapter" : undefined,
-                    })}
-                    {version.hasPractice
-                      ? ` · ${t("VersionHistory.WithPractice", { defaultValue: "with practice progress" })}`
-                      : ""}
+                    <VersionDetails version={version} repertoire={repertoire} />
                   </Text>
                 </Stack>
                 <Group gap="xs">

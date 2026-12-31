@@ -3160,6 +3160,71 @@ mod native_tests {
             .contains("Nf3"));
     }
 
+    /// Both change the type of a file whose versions already name another one.
+    #[tokio::test]
+    async fn a_type_changed_for_a_collection_reaches_the_files_versions() {
+        use crate::file_workspace::WorkspaceMetadata;
+        use tauri::Manager;
+        for reselect in [true, false] {
+            let fixture = Fixture::new();
+            let versions = fixture.version_history();
+            let body = game(None, "e4 e5", "versioned");
+            let file = fixture.create("versioned", &body, WorkspaceFileType::Repertoire);
+            let key = fixture
+                .state
+                .pgn_path_authority
+                .with_mut(|authority| authority.practice_storage_key(file.path_ref()))
+                .unwrap()
+                .unwrap();
+            versions
+                .capture(
+                    &key,
+                    crate::version_history::store::VersionKind::Pgn,
+                    "versioned.pgn",
+                    crate::version_history::store::CaptureMode::Forced,
+                    crate::version_history::store::VersionReason::Edit,
+                    None,
+                    crate::version_history::store::bytes_writer(body.clone(), 1),
+                )
+                .unwrap();
+            if reselect {
+                fixture.create("source", &body, WorkspaceFileType::Game);
+                let collection = fixture.list().pop().unwrap();
+                let app = fixture.app();
+                reselect_linked_collection(
+                    collection.id,
+                    fixture.workspace.clone(),
+                    file,
+                    app.state::<AppState>(),
+                )
+                .await
+                .unwrap();
+            } else {
+                let database = fixture.reference("reference", &body);
+                let intent = fixture.migration(database, Some(file), MigrationChoice::Pgn);
+                fixture
+                    .service
+                    .migrate(
+                        &fixture.state.pgn_path_authority,
+                        &fixture.state.workspace_mutation,
+                        intent,
+                        &CancellationToken::new(),
+                    )
+                    .unwrap();
+            }
+            let summaries = versions.summaries().unwrap();
+            assert_eq!(summaries.len(), 1);
+            assert_eq!(
+                summaries[0].metadata,
+                Some(WorkspaceMetadata {
+                    file_type: WorkspaceFileType::Game,
+                    tags: vec!["preserved".into()],
+                }),
+                "reselected: {reselect}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn native_repair_reselection_keeps_pending_and_coverage_published_while_waiting() {
         use tauri::Manager;
