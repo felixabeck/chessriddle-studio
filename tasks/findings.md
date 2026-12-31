@@ -45686,3 +45686,22 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Prior art:** f-20261231-01 is another fault of the same spec (a click during a fade), with a different cause.
 * **Done:** 2026-12-31, 0c843ef1a. The helper decodes the attached PNG itself and refuses transparent pixels. The spec passed 8 times each in Chromium and WebKit in the CI container, and three review lenses approved it. The cause inside WebKit is not proven: 3,856 reads of the old way in WebKit under load gave no empty canvas.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1986007bc0bc081a9242291cefd71cabb0e66470274d39e252e4bec0bb7688e4","header_sha256":"eb6ea3accdd45219eecc2ac6b06bb06477fda81330305d00a4508a8fe5ef7d20","header_status":"handled","input_sha256":"db282d7e53dc434a97892afad0db79faf87ed19d8a88f59b0aaf49653bcd6b10","kind":"mutation-receipt","operation":"b3bd4d443241da471cccf97fd448938f48c031028440e0dfb9974c78228960d6","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-10"],"target":"f-20261231-10","v":1} -->
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### A feedback screenshot can come out empty in WebKit, the engine Studio runs in, and the test that sees it turns master red
+
+* **ID:** f-20261231-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** ae81ba2a-ada8-49b8-9647-8dd0078edfbe
+* **Impact class:** behaviour
+* **CI run:** 52974067415
+* **Repair owner:** ae81ba2a-ada8-49b8-9647-8dd0078edfbe on tuxedo-atlas, 2026-12-31T14:00:56Z
+* **Found by:** Claude Code (Opus 5.6), drain session ae81ba2a-ada8-49b8-9647-8dd0078edfbe, from the red job e2e (1/5) of run 52974067415 (first red run, head 4879c49bc, a commit that changes only the ledger). Run 52903387288 failed at the same check before.
+* **Where:** src/components/feedback/FeedbackModal.tsx (captureScreenshot), e2e/feedback-screenshot.spec.ts:74
+* **Defect:** The picture html-to-image returns is sometimes empty in WebKit: the check reads the brightness 0 where the page is bright. The dialog takes any picture that is not too large, without looking whether something is drawn.
+* **Failure scenario:** A player takes a screenshot for a bug report, and an empty picture is attached and sent. In CI the project feedback-screenshot-webkit fails now and then, and every code push is refused until the next green run.
+* **Fix direction:** Find out by repeated runs why the picture is empty, and take it again until the page is drawn, with a limit and the existing message when it stays empty.
+* **Proof:** The WebKit project passes in repeated runs in the e2e container; a unit test with an empty first picture shows that a second one is taken.
+* **Prior art:** f-20261230-103 (handled) made the picture bright and complete; f-20261231-01 is about another step of the same test.
