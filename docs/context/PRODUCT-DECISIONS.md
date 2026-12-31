@@ -2501,3 +2501,34 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** Studio adds the AI model's name without folders and the names of the answer's last tools to the message. After sending or a "No" one line stays in place of the card. The draft no longer hangs on the link to the form, so that link opens it empty; a draft in a conversation of 2026-12-30 is no longer offered. The Coach's notice stays at v30, because "your conversation with the Coach so far" covers what the next question carries. The website's privacy text changes with it.
 - **Replaces:** the prefilled form behind the "Send feedback" link of "2026-12-30 — One Coach answers every AI question; the Assistant is gone".
 - **Date:** 2026-12-30.
+
+## 2026-12-31 — An accepted update never restarts Studio by itself
+
+- **Question:** What should Studio do when an accepted update has been downloaded?
+- **Choice (Felix, 2026-12-31, accepting the recommendation):** Show that the update is ready, with a "Restart now" button, and never restart by itself. Without a click the new version is active after the next start; on Windows the update is offered again then.
+- **Felix's words (verbatim, 2026-12-31):** "Record all the decisions as you recommend so that the drain can pick them up later."
+- **In the recommendation Felix answered:** today's restart also comes during an engine game or a Coach import. The cost of the button is one more click for each update.
+- **Ruled out:** A countdown before the restart: a player who is away or thinking about a move still loses the game.
+- **Finding:** f-20261230-106.
+- **Date:** 2026-12-31.
+
+## 2026-12-31 — A deleted repertoire restored from version history gets its practice progress back
+
+- **Question:** When a player restores a permanently deleted repertoire from version history, should its practice progress come back too?
+- **Choice (Felix, 2026-12-31, accepting the recommendation):** Yes, the newest progress Studio still stores. A copy of a file that still exists stays without progress.
+- **Felix's words (verbatim, 2026-12-31):** "Record all the decisions as you recommend so that the drain can pick them up later."
+- **In the recommendation Felix answered:** a copy leaves the progress out because the original keeps it, and here there is no original.
+- **Ruled out:** Progress in every copy: beside an existing repertoire each position would be asked twice.
+- **Adds to:** the version history entry of 2026-12-01 ("a repertoire copy keeps its type and colour but no practice progress"), which now holds only while the original exists.
+- **Finding:** f-20261230-80.
+- **Date:** 2026-12-31.
+
+## 2026-12-31 — A player's Overview keeps rating scales apart
+
+- **Question:** When a player's Overview covers several rating scales, for example Lichess blitz and Chess.com rapid, how should it show Peak and Latest?
+- **Choice (Felix, 2026-12-31, accepting the recommendation):** One short line per website and time control, each with its own peak and latest rating. Average opponent and performance appear only when the filters leave one scale.
+- **Felix's words (verbatim, 2026-12-31):** "Record all the decisions as you recommend so that the drain can pick them up later."
+- **In the recommendation Felix answered:** with one website and one time control the Overview looks as it does today.
+- **Ruled out:** Converting the ratings into one common scale: any formula would be an estimate.
+- **Finding:** f-20261230-67.
+- **Date:** 2026-12-31.
