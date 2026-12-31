@@ -2,14 +2,14 @@
 id: databases
 title: Bases de datos, explorador, búsqueda de posición, jugadores y torneos
 summary: Añade o descarga bases de datos de partidas, elige una base de referencia, busca posiciones en el explorador y consulta partidas, jugadores y torneos.
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 Las bases de datos viven en [[page:library]] ({{label:SideBar.Library}}) junto a tus archivos PGN y se guardan en [[setting:databases-directory]].
 
 Para añadir una base de datos, abre [[page:library]] y haz clic en {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: descarga bases de datos seleccionadas del catálogo.
-- {{label:Common.Local}}: elige un archivo PGN local (incluidos `.pgn.zst` o `.pgn.bz2`), una base de datos o un archivo comprimido de ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) o una base de datos de SCID (`.si4`, `.si5`), introduce un {{label:Common.Name}} y una {{label:Common.Description}} opcional, y haz clic en {{label:Databases.Add.Convert}}. También puedes soltar un archivo de ChessBase en la ventana, pero no los demás: un archivo PGN soltado ahí se abre en pestañas de tablero, y una base de datos SCID no se puede soltar.
+- {{label:Common.Local}}: elige un archivo PGN local (incluidos `.pgn.zst` o `.pgn.bz2`), una base de datos o un archivo comprimido de ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) o una base de datos de SCID (`.si4`, `.si5`), introduce un {{label:Common.Name}} y una {{label:Common.Description}} opcional, y haz clic en {{label:Databases.Add.Convert}}. También puedes soltar en la ventana una base de datos o un archivo comprimido de ChessBase, o el archivo `.si4` o `.si5` de una base de datos SCID: este diálogo se abre con el archivo ya indicado. Guarda todos los archivos de la base de datos en una misma carpeta. Un archivo PGN soltado sobre una base de datos se añade a ella; soltado en cualquier otro lugar, se abre en pestañas de tablero.
 
 Selecciona una base de datos en [[page:library]] para gestionarla:
 - Marca {{label:Databases.Settings.ReferenceDatabase}} para convertirla en la base de referencia predeterminada para el explorador, el creador de repertorios, las novedades del informe de partida y el Coach.
@@ -17,7 +17,7 @@ Selecciona una base de datos en [[page:library]] para gestionarla:
 - Haz clic en {{label:Databases.OpenDatabase}} para abrir la vista de tabla de la base de datos.
 - Usa {{label:Databases.Settings.AddGames}} para añadir archivos PGN o {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} para exportar a PGN.
 - En {{label:Board.Action.More}} (⋯), usa {{label:Files.Move}} para mover la base de datos a otra carpeta o {{label:Common.Delete}} para eliminarla. Las mismas dos acciones aparecen como iconos al final de cada fila de base de datos.
-- Haz clic en {{label:Board.Action.More}} (⋯) para mostrar {{label:Databases.Settings.MergePlayers}}, que combina entradas duplicadas de jugadores, {{label:Databases.Settings.RemoveDup}} y {{label:Databases.Settings.RemoveEmpty}}, que limpian partidas, y {{label:Collections.Migrate}}, que guarda las partidas en un archivo PGN de tu Biblioteca y convierte la base de datos en el índice de búsqueda de ese archivo.
+- Haz clic en {{label:Board.Action.More}} (⋯) para mostrar {{label:Databases.Settings.MergePlayers}}, que combina entradas duplicadas de jugadores, {{label:Databases.Settings.RemoveDup}} y {{label:Databases.Settings.RemoveEmpty}}, que limpian partidas, y, en Linux y macOS, {{label:Collections.Migrate}}, que guarda las partidas en un archivo PGN de tu Biblioteca y convierte la base de datos en el índice de búsqueda de ese archivo.
 
 Dentro de la vista de tabla de la base de datos, cambia entre {{label:Common.Games}}, {{label:Databases.Card.Players}} y {{label:Databases.Settings.Events}}:
 - Busca y ordena partidas, previsualiza una partida (la vista previa puede ocultar las jugadas con el botón del ojo, [[setting:hide-preview-moves]]) o ábrela en el tablero de análisis. Pulsa {{label:Common.MoreOptions}} para ver más filtros, entre ellos {{label:Databases.Game.Event}} (cada edición de un torneo que se repite aparece con su año); mientras están ocultos, un punto en el botón indica que alguno está activo. {{label:Databases.Game.SearchByPosition}} abre un tablero cuyo panel {{label:Board.Tabs.Database}} muestra las partidas de esta base de datos para la posición que montes o juegues allí.

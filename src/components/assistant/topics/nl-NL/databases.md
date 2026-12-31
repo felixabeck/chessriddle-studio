@@ -2,14 +2,14 @@
 id: databases
 title: Databases, verkenner, zoeken op stelling, spelers en toernooien
 summary: Voeg partijdatabases toe of download ze, kies een referentiedatabase, zoek stellingen in de verkenner en blader door partijen, spelers en toernooien.
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 Databases staan in [[page:library]] ({{label:SideBar.Library}}) naast je PGN-bestanden en worden bewaard in [[setting:databases-directory]].
 
 Open [[page:library]] en klik op {{label:Library.AddDatabase}} om een database toe te voegen:
 - {{label:Databases.Add.Web}}: download zorgvuldig gekozen partijdatabases uit de catalogus.
-- {{label:Common.Local}}: kies een lokaal PGN-bestand (ook `.pgn.zst` of `.pgn.bz2`), een ChessBase-database of -archief (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) of een SCID-database (`.si4`, `.si5`), voer een {{label:Common.Name}} en eventueel een {{label:Common.Description}} in en klik op {{label:Databases.Add.Convert}}. Een ChessBase-bestand kun je ook op het venster slepen, de andere niet: een PGN-bestand opent daar in bordtabbladen, en een SCID-database kun je niet slepen.
+- {{label:Common.Local}}: kies een lokaal PGN-bestand (ook `.pgn.zst` of `.pgn.bz2`), een ChessBase-database of -archief (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) of een SCID-database (`.si4`, `.si5`), voer een {{label:Common.Name}} en eventueel een {{label:Common.Description}} in en klik op {{label:Databases.Add.Convert}}. Je kunt ook een ChessBase-database of -archief, of het `.si4`- of `.si5`-bestand van een SCID-database, op het venster slepen: dit dialoogvenster opent dan met het bestand ingevuld. Bewaar alle bestanden van de database in één map. Een PGN-bestand dat je op een database sleept, wordt eraan toegevoegd; sleep je het ergens anders heen, dan opent het in bordtabbladen.
 
 Selecteer een database in [[page:library]] om haar te beheren:
 - Vink {{label:Databases.Settings.ReferenceDatabase}} aan om haar de standaardreferentiedatabase te maken voor de verkenner, het opbouwen van repertoires, nieuwtjes in het partijrapport en de Coach.
@@ -17,7 +17,7 @@ Selecteer een database in [[page:library]] om haar te beheren:
 - Klik op {{label:Databases.OpenDatabase}} om de tabelweergave van de database te openen.
 - Gebruik {{label:Databases.Settings.AddGames}} om PGN-bestanden toe te voegen, of {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} om naar PGN te exporteren.
 - Gebruik onder {{label:Board.Action.More}} (⋯) {{label:Files.Move}} om de database naar een andere map te verplaatsen of {{label:Common.Delete}} om haar te verwijderen. Dezelfde twee acties staan als pictogram aan het einde van elke databaserij.
-- Klik op {{label:Board.Action.More}} (⋯) voor {{label:Databases.Settings.MergePlayers}}, dat dubbele spelers samenvoegt, {{label:Databases.Settings.RemoveDup}} en {{label:Databases.Settings.RemoveEmpty}}, die partijen opschonen, en {{label:Collections.Migrate}}, dat de partijen in een PGN-bestand in je Bibliotheek bewaart en van de database de zoekindex van dat bestand maakt.
+- Klik op {{label:Board.Action.More}} (⋯) voor {{label:Databases.Settings.MergePlayers}}, dat dubbele spelers samenvoegt, {{label:Databases.Settings.RemoveDup}} en {{label:Databases.Settings.RemoveEmpty}}, die partijen opschonen, en, op Linux en macOS, {{label:Collections.Migrate}}, dat de partijen in een PGN-bestand in je Bibliotheek bewaart en van de database de zoekindex van dat bestand maakt.
 
 In de tabelweergave van de database wissel je tussen {{label:Common.Games}}, {{label:Databases.Card.Players}} en {{label:Databases.Settings.Events}}:
 - Zoek en sorteer partijen, bekijk een voorvertoning van een partij (met de knop met het oog verberg je daarin de zetten, [[setting:hide-preview-moves]]), of open haar op het analysebord. Klik op {{label:Common.MoreOptions}} voor meer filters, waaronder {{label:Databases.Game.Event}} (elke editie van een terugkerend toernooi staat er met het jaar); zolang ze verborgen zijn, toont een stip op de knop dat er een is ingesteld. {{label:Databases.Game.SearchByPosition}} opent een bord waarvan het paneel {{label:Board.Tabs.Database}} de partijen van deze database toont voor de stelling die je daar opzet of speelt.

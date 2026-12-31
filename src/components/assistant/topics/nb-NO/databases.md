@@ -2,14 +2,14 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
 
 For å legge til en database åpner du [[page:library]] og klikker {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: last ned utvalgte partidatabaser fra katalogen.
-- {{label:Common.Local}}: velg en lokal PGN-fil (inkludert `.pgn.zst` eller `.pgn.bz2`), en ChessBase-database eller et ChessBase-arkiv (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) eller en SCID-database (`.si4`, `.si5`), skriv inn et {{label:Common.Name}} og en valgfri {{label:Common.Description}}, og klikk {{label:Databases.Add.Convert}}. En ChessBase-fil kan du også slippe på vinduet, men ikke de andre: En PGN-fil som slippes der, åpnes i brettfaner, og en SCID-database kan ikke slippes.
+- {{label:Common.Local}}: velg en lokal PGN-fil (inkludert `.pgn.zst` eller `.pgn.bz2`), en ChessBase-database eller et ChessBase-arkiv (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) eller en SCID-database (`.si4`, `.si5`), skriv inn et {{label:Common.Name}} og en valgfri {{label:Common.Description}}, og klikk {{label:Databases.Add.Convert}}. Du kan også slippe en ChessBase-database eller et ChessBase-arkiv, eller `.si4`- eller `.si5`-filen til en SCID-database, på vinduet: Denne dialogen åpnes med filen fylt inn. Ha alle filene til databasen i én mappe. En PGN-fil som slippes på en database, legges til i den; slippes den et annet sted, åpnes den i brettfaner.
 
 Velg en database i [[page:library]] for å administrere den:
 - Kryss av for {{label:Databases.Settings.ReferenceDatabase}} for å gjøre den til standard referansedatabase for utforskeren, repertoarbyggeren, nyheter i partirapporten og Coach.
@@ -17,7 +17,7 @@ Velg en database i [[page:library]] for å administrere den:
 - Klikk {{label:Databases.OpenDatabase}} for å åpne tabellvisningen av databasen.
 - Bruk {{label:Databases.Settings.AddGames}} til å legge til PGN-filer eller {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} til å eksportere til PGN.
 - Under {{label:Board.Action.More}} (⋯) kan du bruke {{label:Files.Move}} til å flytte databasen til en annen mappe eller {{label:Common.Delete}} for å fjerne den. De samme to handlingene finnes som ikoner på slutten av hver databaserad.
-- Klikk {{label:Board.Action.More}} (⋯) for å vise {{label:Databases.Settings.MergePlayers}}, som slår sammen dupliserte spilleroppføringer, {{label:Databases.Settings.RemoveDup}} og {{label:Databases.Settings.RemoveEmpty}}, som rydder opp i partier, og {{label:Collections.Migrate}}, som legger partiene i en PGN-fil i biblioteket ditt og gjør databasen til søkeindeksen for den filen.
+- Klikk {{label:Board.Action.More}} (⋯) for å vise {{label:Databases.Settings.MergePlayers}}, som slår sammen dupliserte spilleroppføringer, {{label:Databases.Settings.RemoveDup}} og {{label:Databases.Settings.RemoveEmpty}}, som rydder opp i partier, og, på Linux og macOS, {{label:Collections.Migrate}}, som legger partiene i en PGN-fil i biblioteket ditt og gjør databasen til søkeindeksen for den filen.
 
 Inne i tabellvisningen av databasen bytter du mellom {{label:Common.Games}}, {{label:Databases.Card.Players}} og {{label:Databases.Settings.Events}}:
 - Søk og sorter partier, forhåndsvis et parti (forhåndsvisningen kan skjule trekkene med øyeknappen, [[setting:hide-preview-moves]]) eller åpne det på analysebrettet. Klikk {{label:Common.MoreOptions}} for flere filtre, blant dem {{label:Databases.Game.Event}} (hver utgave av en turnering som går igjen, står med årstallet sitt); når de er skjult, viser en prikk på knappen at ett av dem er satt. {{label:Databases.Game.SearchByPosition}} åpner et brett der panelet {{label:Board.Tabs.Database}} viser partiene i denne databasen for stillingen du stiller opp eller spiller der.

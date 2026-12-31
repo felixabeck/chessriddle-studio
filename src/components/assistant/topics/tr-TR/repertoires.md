@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, bölümlerini tek bir ağaç veya liste halinde görme, varyantlarını gruplara ayırma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir parça üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar dosyasının oyunlarına bölüm denir, örneğin her varyant için bir bölüm. Bir repertuvar dosyasını açmak tüm bölümlerini tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır. [[setting:default-repertoire-panel-tab]] ile başka bir panel seçilir.
@@ -96,5 +96,5 @@ Adlandırılmış konumlar ve ağacın bir kısmı:
 Büyük bir ağacın sınırları:
 - Kütüphane senkronizasyonu bir repertuvarı diğer herhangi bir dosya gibi yükler. Web sitesi oyun başına en fazla 20.000 hamle, 40 iç içe varyant ve dosya başına 5 MB kabul eder; konum adlarını ve katlamayı göstermez.
 - Coach sorduğunuz konumun altındaki repertuvardan en fazla yaklaşık 8 KB okur. Büyük bir ağacın başlangıcına yakın yerlerde bu yalnızca bir kısımdır ve Coach bundan haberdar edilir.
-- Birleştirilemeyecek kadar büyük (2.000'den fazla bölüm veya 32 MB) ya da bölümleri farklı konumlardan başlayan bir repertuvar, ağaç yerine nedenini ve bölümlerini gösterir.
+- Birleştirilemeyecek kadar büyük bir repertuvar (örneğin 2.000'den fazla bölüm, 32 MB veya 100.000 konum), ağaç yerine nedenini ve bölümlerini gösterir. Bölümleri farklı konumlardan başlıyor ve hiçbiri normal başlangıç konumundan başlamıyorsa da aynısı olur.
 - Açık bir ağaç uygulamanın oturum depolamasında da tutulur. 100.000 hamleye yaklaşan bir ağaç bu depolamayı aşabilir; bu durumda uygulama uyarır, dosyanın kendisi ise kayıtlı kalır.

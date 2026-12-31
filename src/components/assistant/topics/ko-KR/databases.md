@@ -2,14 +2,14 @@
 id: databases
 title: 데이터베이스, 탐색기, 포지션 검색, 선수 및 토너먼트
 summary: 기보 데이터베이스 추가 또는 다운로드, 참조 데이터베이스 지정, 탐색기에서 포지션 검색, 대국·선수·토너먼트 탐색하기.
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 데이터베이스는 PGN 파일과 함께 [[page:library]] ({{label:SideBar.Library}})에 표시되며 [[setting:databases-directory]]에 저장됩니다.
 
 데이터베이스를 추가하려면 [[page:library]]를 열고 {{label:Library.AddDatabase}}을(를) 클릭하세요:
 - {{label:Databases.Add.Web}}: 카탈로그에서 엄선된 기보 데이터베이스를 다운로드합니다.
-- {{label:Common.Local}}: 로컬 PGN 파일(`.pgn.zst` 또는 `.pgn.bz2` 포함), ChessBase 데이터베이스 또는 압축 파일(`.cbh`, `.2cbh`, `.cbv`, `.cbz`), SCID 데이터베이스(`.si4`, `.si5`) 중 하나를 선택하고 {{label:Common.Name}}과 선택 사항인 {{label:Common.Description}}을 입력한 뒤 {{label:Databases.Add.Convert}}을(를) 클릭합니다. ChessBase 파일은 창에 끌어다 놓을 수도 있지만 다른 파일은 그렇지 않습니다. PGN 파일을 놓으면 보드 탭으로 열리고, SCID 데이터베이스는 끌어다 놓을 수 없습니다.
+- {{label:Common.Local}}: 로컬 PGN 파일(`.pgn.zst` 또는 `.pgn.bz2` 포함), ChessBase 데이터베이스 또는 압축 파일(`.cbh`, `.2cbh`, `.cbv`, `.cbz`), SCID 데이터베이스(`.si4`, `.si5`) 중 하나를 선택하고 {{label:Common.Name}}과 선택 사항인 {{label:Common.Description}}을 입력한 뒤 {{label:Databases.Add.Convert}}을(를) 클릭합니다. ChessBase 데이터베이스나 압축 파일, 또는 SCID 데이터베이스의 `.si4`나 `.si5` 파일을 창에 끌어다 놓을 수도 있습니다. 그러면 파일이 입력된 상태로 이 대화 상자가 열립니다. 데이터베이스의 모든 파일을 한 폴더에 두세요. PGN 파일을 데이터베이스 위에 놓으면 그 데이터베이스에 추가되고, 다른 곳에 놓으면 보드 탭으로 열립니다.
 
 [[page:library]]에서 데이터베이스를 선택해 관리하세요:
 - 탐색기, 레퍼토리 빌더, 게임 보고서의 새로운 수(노벨티), Coach에서 기본 참조 데이터베이스로 사용하려면 {{label:Databases.Settings.ReferenceDatabase}}을(를) 선택하세요.
@@ -17,7 +17,7 @@ source: 31d0d10eaca9bcbc
 - 데이터베이스 표 보기를 열려면 {{label:Databases.OpenDatabase}}을(를) 클릭하세요.
 - {{label:Databases.Settings.AddGames}}로 PGN 파일을 추가하거나 {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}}로 PGN으로 내보낼 수 있습니다.
 - {{label:Board.Action.More}} (⋯)에서 {{label:Files.Move}}로 데이터베이스를 다른 폴더로 옮기거나 {{label:Common.Delete}}로 삭제할 수 있습니다. 같은 두 작업은 각 데이터베이스 행 끝의 아이콘으로도 있습니다.
-- {{label:Board.Action.More}} (⋯)을(를) 클릭하면 중복된 선수 항목을 병합하는 {{label:Databases.Settings.MergePlayers}}, 대국을 정리하는 {{label:Databases.Settings.RemoveDup}} 및 {{label:Databases.Settings.RemoveEmpty}}, 그리고 대국을 라이브러리의 PGN 파일에 두고 데이터베이스를 그 파일의 검색 색인으로 만드는 {{label:Collections.Migrate}}이(가) 표시됩니다.
+- {{label:Board.Action.More}} (⋯)을(를) 클릭하면 중복된 선수 항목을 병합하는 {{label:Databases.Settings.MergePlayers}}, 대국을 정리하는 {{label:Databases.Settings.RemoveDup}} 및 {{label:Databases.Settings.RemoveEmpty}}, 그리고 Linux와 macOS에서는 대국을 라이브러리의 PGN 파일에 두고 데이터베이스를 그 파일의 검색 색인으로 만드는 {{label:Collections.Migrate}}이(가) 표시됩니다.
 
 데이터베이스 표 보기에서는 {{label:Common.Games}}, {{label:Databases.Card.Players}}, {{label:Databases.Settings.Events}} 사이를 전환할 수 있습니다:
 - 대국을 검색 및 정렬하고, 미리 보거나(미리보기는 눈 버튼으로 수를 숨길 수 있습니다, [[setting:hide-preview-moves]]) 분석 보드에서 엽니다. {{label:Common.MoreOptions}}를 누르면 {{label:Databases.Game.Event}} 등 다른 필터가 나옵니다(반복 개최되는 대회는 회차마다 연도와 함께 표시됩니다). 필터가 접혀 있을 때 버튼의 점은 그중 하나가 설정되어 있음을 뜻합니다. {{label:Databases.Game.SearchByPosition}}는 보드를 열고, 그 보드의 {{label:Board.Tabs.Database}} 패널은 거기서 배치하거나 둔 포지션에 대한 이 데이터베이스의 게임을 보여 줍니다.

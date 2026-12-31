@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, przeglądaj jego rozdziały jako jedno drzewo lub jako listę, układaj jego warianty w grupy, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Partie pliku repertuaru nazywają się rozdziałami, na przykład po jednym na wariant. Otwarcie pliku repertuaru pokazuje wszystkie jego rozdziały połączone w jedno drzewo (zobacz niżej). Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}. Inny panel wybierzesz w ustawieniu [[setting:default-repertoire-panel-tab]].
@@ -96,5 +96,5 @@ Nazwane pozycje i jedna część drzewa:
 Ograniczenia dużego drzewa:
 - Synchronizacja Biblioteki wysyła repertuar jak każdy inny plik. Strona internetowa akceptuje najwyżej 20 000 ruchów na partię, 40 zagnieżdżonych wariantów i 5 MB na plik oraz nie pokazuje nazw pozycji ani zwijania.
 - Coach czyta najwyżej około 8 KB repertuaru poniżej pozycji, o którą pytasz. Blisko początku dużego drzewa to tylko wycinek, o czym Coach jest informowany.
-- Repertuar zbyt duży do scalenia (ponad 2000 rozdziałów lub 32 MB) albo taki, którego rozdziały zaczynają się od różnych pozycji, pokazuje powód i swoje rozdziały zamiast drzewa.
+- Repertuar zbyt duży do scalenia (na przykład ponad 2000 rozdziałów, 32 MB lub 100 000 pozycji) pokazuje powód i swoje rozdziały zamiast drzewa. To samo dzieje się, gdy jego rozdziały zaczynają się od różnych pozycji, a żaden od zwykłej pozycji początkowej.
 - Otwarte drzewo jest też przechowywane w pamięci sesji aplikacji. Drzewo zbliżające się do 100 000 ruchów może przekroczyć tę pamięć; aplikacja wyświetli wtedy ostrzeżenie, a sam plik pozostanie zapisany.

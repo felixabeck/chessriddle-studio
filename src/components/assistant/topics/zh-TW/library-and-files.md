@@ -2,7 +2,7 @@
 id: library-and-files
 title: 檔案與資料庫
 summary: 設定工作區資料夾、建立與整理 PGN 檔案、開啟與儲存對局，以及管理垃圾桶。
-source: 94a714b80b5d7607
+source: ea0025a9a75510d5
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) 整合了您的工作區 PGN 檔案（對局、開局庫、賽事、謎題與其他檔案）以及棋局資料庫。
@@ -14,9 +14,9 @@ source: 94a714b80b5d7607
 - 使用 {{label:Common.Search}} 輸入框與 {{label:Files.FileType}} 下拉選單，依檔案類型或 {{label:Library.GamesDatabase}} 篩選。
 - 選取檔案即可預覽其中的對局（預覽可用眼睛按鈕隱藏著法，[[setting:hide-preview-moves]]）、在分析棋盤上開啟，或使用 {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}、{{label:Files.Move}} 與 {{label:Common.Delete}}。
 - 檔案預覽中的 {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} 會將檔案的完全相同的副本（例如包含所有變著的開局庫）儲存到您選擇的位置。
-- 對於從您的帳號下載的對局以及其他帶有搜尋索引的 PGN 檔案，{{label:Collections.SearchGames}} 會在資料庫檢視中顯示相同的對局，並提供篩選以及棋手和開局統計。在清單中雙擊此類檔案會開啟相同的檢視。PGN 檔案仍是原始檔案：您在那裡所做的變更會儲存到該檔案中。
+- 在 Linux 和 macOS 上，對於從您的帳號下載的對局以及其他帶有搜尋索引的 PGN 檔案，{{label:Collections.SearchGames}} 會在資料庫檢視中顯示相同的對局，並提供篩選以及棋手和開局統計。在清單中雙擊此類檔案會開啟相同的檢視。PGN 檔案仍是原始檔案：您在那裡所做的變更會儲存到該檔案中。
 - 將 PGN 檔案或單一對局拖曳到資料庫上即可複製。將檔案管理員中的 PGN 檔案拖放到資料庫上可匯入它們，拖放到其他任意位置則會在棋盤分頁中開啟。
-- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} 會為您的資料庫建立一個資料夾。將資料庫和資料夾拖入其中，或使用 {{label:Files.Move}}。這些資料夾是您的資料庫資料夾中的真實資料夾。您自己的線上對局的新下載會放入 {{label:Library.Folders.OnlineGames}}，對手的對局放入 {{label:Library.Folders.Opponents}}；您可以將它們移到任何位置。
+- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} 會為您的資料庫建立一個資料夾。將資料庫和資料夾拖入其中，或使用 {{label:Files.Move}}。這些資料夾是您的資料庫資料夾中的真實資料夾。下載的對手對局會放入 {{label:Library.Folders.Opponents}}。您自己的線上對局會放入 {{label:Library.Folders.OnlineGames}}：在 Windows 上位於您的資料庫資料夾中，在 Linux 和 macOS 上則作為 PGN 檔案放在您的檔案中。您可以將這些對局移到任何位置。
 
 在分析棋盤上編輯檔案時：
 - 使用棋盤頂部列中的儲存按鈕（在自動儲存關閉、無法使用或失敗時顯示）、應用程式選單中的 {{label:Common.Save}}，或 {{label:Settings.Keybinds.Actions.SAVE_FILE}} 快捷鍵儲存變更。

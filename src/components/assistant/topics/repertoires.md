@@ -95,5 +95,5 @@ Named positions and one part of the tree:
 Limits of a large tree:
 - Library sync uploads a repertoire like any other file. The website accepts at most 20,000 moves per game, 40 nested variations and 5 MB per file, and it shows no position names and no folding.
 - The Coach reads at most about 8 KB of the repertoire below the position you ask about. Near the start of a large tree that is only a part, and the Coach is told so.
-- A repertoire too large to merge (more than 2,000 chapters or 32 MB) or whose chapters start from different positions shows the reason and its chapters instead of a tree.
+- A repertoire that is too large to merge (for example more than 2,000 chapters, 32 MB or 100,000 positions) shows the reason and its chapters instead of a tree. The same happens when its chapters start from different positions and none of them from the normal starting position.
 - An open tree is kept in the app's session storage as well. A tree close to 100,000 moves can exceed that storage; the app then warns, and the file itself stays saved.

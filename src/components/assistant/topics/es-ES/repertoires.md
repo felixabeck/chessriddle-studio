@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, consulta sus capítulos como un solo árbol o como una lista, ordena sus líneas en grupos, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. Las partidas de un archivo de repertorio se llaman capítulos, por ejemplo uno por variante. Al abrir un archivo de repertorio, todos sus capítulos se muestran combinados en un solo árbol (ver más abajo). El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}. Con [[setting:default-repertoire-panel-tab]] eliges otro panel.
@@ -96,5 +96,5 @@ Posiciones con nombre y una parte del árbol:
 Límites de un árbol grande:
 - La sincronización de la Biblioteca sube un repertorio como cualquier otro archivo. El sitio web acepta como máximo 20 000 jugadas por partida, 40 variantes anidadas y 5 MB por archivo, y no muestra nombres de posición ni plegado.
 - Coach lee como máximo unos 8 KB del repertorio por debajo de la posición sobre la que preguntas. Cerca del inicio de un árbol grande eso es solo una parte, y a Coach se le informa de ello.
-- Un repertorio demasiado grande para combinarse (más de 2000 capítulos o 32 MB) o cuyos capítulos empiezan desde posiciones distintas muestra el motivo y sus capítulos en lugar de un árbol.
+- Un repertorio demasiado grande para combinarse (por ejemplo, más de 2000 capítulos, 32 MB o 100 000 posiciones) muestra el motivo y sus capítulos en lugar de un árbol. Lo mismo ocurre cuando sus capítulos empiezan desde posiciones distintas y ninguno desde la posición inicial normal.
 - Un árbol abierto se guarda también en el almacenamiento de sesión de la aplicación. Un árbol cercano a las 100 000 jugadas puede superar ese almacenamiento; la aplicación avisará entonces, y el archivo en sí permanece guardado.

@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, veja os seus capítulos como uma única árvore ou como uma lista, organize as suas linhas em grupos, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. As partidas de um ficheiro de repertório chamam-se capítulos, por exemplo um por variante. Abrir um ficheiro de repertório mostra todos os seus capítulos fundidos numa única árvore (ver abaixo). O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}. Com [[setting:default-repertoire-panel-tab]] escolhe outro painel.
@@ -96,5 +96,5 @@ Posições com nome e uma parte da árvore:
 Limites de uma árvore grande:
 - A sincronização da Biblioteca envia um repertório como qualquer outro ficheiro. O site aceita no máximo 20 000 lances por partida, 40 variantes encadeadas e 5 MB por ficheiro, e não mostra nomes de posições nem recolha.
 - O Coach lê no máximo cerca de 8 KB do repertório abaixo da posição sobre a qual pergunta. Perto do início de uma árvore grande isso é apenas uma parte, e o Coach é avisado disso.
-- Um repertório demasiado grande para fundir (mais de 2 000 capítulos ou 32 MB) ou cujos capítulos começam em posições diferentes mostra o motivo e os seus capítulos em vez de uma árvore.
+- Um repertório demasiado grande para fundir (por exemplo, mais de 2 000 capítulos, 32 MB ou 100 000 posições) mostra o motivo e os seus capítulos em vez de uma árvore. O mesmo acontece quando os seus capítulos começam em posições diferentes e nenhum começa na posição inicial normal.
 - Uma árvore aberta também é guardada no armazenamento de sessão da aplicação. Uma árvore perto de 100 000 lances pode exceder esse armazenamento; a aplicação avisa nesse caso e o ficheiro em si permanece guardado.

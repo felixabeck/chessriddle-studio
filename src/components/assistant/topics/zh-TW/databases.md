@@ -2,14 +2,14 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
 
 若要新增資料庫，請開啟 [[page:library]] 並點擊 {{label:Library.AddDatabase}}：
 - {{label:Databases.Add.Web}}：從目錄下載精選棋局資料庫。
-- {{label:Common.Local}}：選取本機 PGN 檔案（包括 `.pgn.zst` 或 `.pgn.bz2`）、ChessBase 資料庫或壓縮檔（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）或 SCID 資料庫（`.si4`、`.si5`），輸入 {{label:Common.Name}} 與選填的 {{label:Common.Description}}，然後點擊 {{label:Databases.Add.Convert}}。ChessBase 檔案也可以拖放到視窗上，其他檔案則不行：拖放到那裡的 PGN 檔案會在棋盤分頁中開啟，SCID 資料庫無法拖放。
+- {{label:Common.Local}}：選取本機 PGN 檔案（包括 `.pgn.zst` 或 `.pgn.bz2`）、ChessBase 資料庫或壓縮檔（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）或 SCID 資料庫（`.si4`、`.si5`），輸入 {{label:Common.Name}} 與選填的 {{label:Common.Description}}，然後點擊 {{label:Databases.Add.Convert}}。您也可以把 ChessBase 資料庫或壓縮檔，或者 SCID 資料庫的 `.si4` 或 `.si5` 檔案拖放到視窗上：此對話框會開啟並已填入該檔案。請將資料庫的所有檔案放在同一個資料夾中。拖放到某個資料庫上的 PGN 檔案會加入該資料庫；拖放到其他任何位置，則會在棋盤分頁中開啟。
 
 在 [[page:library]] 中選取資料庫以進行管理：
 - 勾選 {{label:Databases.Settings.ReferenceDatabase}}，將其設為探索器、開局庫建立器、對局報告新著與 Coach 的預設參考資料庫。
@@ -17,7 +17,7 @@ source: 31d0d10eaca9bcbc
 - 點擊 {{label:Databases.OpenDatabase}} 開啟資料庫表格檢視。
 - 使用 {{label:Databases.Settings.AddGames}} 附加 PGN 檔案，或使用 {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} 匯出為 PGN。
 - 在 {{label:Board.Action.More}} (⋯) 下，使用 {{label:Files.Move}} 將資料庫移到其他資料夾，或使用 {{label:Common.Delete}} 刪除它。每個資料庫列末端的圖示提供同樣的兩個操作。
-- 點選 {{label:Board.Action.More}} (⋯) 可顯示 {{label:Databases.Settings.MergePlayers}}（合併重複的棋手項目）、{{label:Databases.Settings.RemoveDup}} 與 {{label:Databases.Settings.RemoveEmpty}}（清理對局），以及 {{label:Collections.Migrate}}（將對局存放在資料庫中的 PGN 檔案裡，並讓資料庫成為該檔案的搜尋索引）。
+- 點選 {{label:Board.Action.More}} (⋯) 可顯示 {{label:Databases.Settings.MergePlayers}}（合併重複的棋手項目）、{{label:Databases.Settings.RemoveDup}} 與 {{label:Databases.Settings.RemoveEmpty}}（清理對局），以及 {{label:Collections.Migrate}}（僅限 Linux 和 macOS，將對局存放在資料庫中的 PGN 檔案裡，並讓資料庫成為該檔案的搜尋索引）。
 
 在資料庫表格檢視中，可在 {{label:Common.Games}}、{{label:Databases.Card.Players}} 與 {{label:Databases.Settings.Events}} 之間切換：
 - 搜尋與排序對局、預覽對局（預覽可用眼睛按鈕隱藏著法，[[setting:hide-preview-moves]]），或在分析棋盤上開啟。 點擊{{label:Common.MoreOptions}}可使用更多篩選條件，其中包括{{label:Databases.Game.Event}}（定期舉辦的賽事每一屆都標有年份）；這些條件收起時，按鈕上的圓點表示其中有條件已設定。{{label:Databases.Game.SearchByPosition}}會開啟一個棋盤，其{{label:Board.Tabs.Database}}面板顯示本資料庫中與你在棋盤上擺出或下到的局面相符的對局。

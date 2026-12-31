@@ -2,14 +2,14 @@
 id: databases
 title: डेटाबेस, एक्सप्लोरर, स्थिति की खोज, खिलाड़ी और टूर्नामेंट
 summary: बाजियों के डेटाबेस जोड़ें या डाउनलोड करें, संदर्भ डेटाबेस चुनें, एक्सप्लोरर में स्थितियाँ खोजें, और बाजियाँ, खिलाड़ी और टूर्नामेंट देखें।
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 डेटाबेस आपकी PGN फ़ाइलों के साथ [[page:library]] ({{label:SideBar.Library}}) में रहते हैं और [[setting:databases-directory]] में सहेजे जाते हैं।
 
 डेटाबेस जोड़ने के लिए [[page:library]] खोलें और {{label:Library.AddDatabase}} पर क्लिक करें:
 - {{label:Databases.Add.Web}}: कैटलॉग से चुने हुए बाजी डेटाबेस डाउनलोड करें।
-- {{label:Common.Local}}: कोई स्थानीय PGN फ़ाइल (`.pgn.zst` या `.pgn.bz2` भी), ChessBase का डेटाबेस या आर्काइव (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) या SCID डेटाबेस (`.si4`, `.si5`) चुनें, {{label:Common.Name}} और चाहें तो {{label:Common.Description}} डालें, और {{label:Databases.Add.Convert}} पर क्लिक करें। ChessBase फ़ाइल को आप विंडो पर भी छोड़ सकते हैं, बाकी को नहीं: वहाँ छोड़ी गई PGN फ़ाइल बोर्ड टैब में खुलती है, और SCID डेटाबेस को छोड़ा नहीं जा सकता।
+- {{label:Common.Local}}: कोई स्थानीय PGN फ़ाइल (`.pgn.zst` या `.pgn.bz2` भी), ChessBase का डेटाबेस या आर्काइव (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) या SCID डेटाबेस (`.si4`, `.si5`) चुनें, {{label:Common.Name}} और चाहें तो {{label:Common.Description}} डालें, और {{label:Databases.Add.Convert}} पर क्लिक करें। ChessBase का डेटाबेस या आर्काइव, या SCID डेटाबेस की `.si4` या `.si5` फ़ाइल आप विंडो पर भी छोड़ सकते हैं: यह डायलॉग उस फ़ाइल के साथ खुलता है। डेटाबेस की सभी फ़ाइलें एक ही फ़ोल्डर में रखें। किसी डेटाबेस पर छोड़ी गई PGN फ़ाइल उसमें जुड़ जाती है; कहीं और छोड़ने पर वह बोर्ड टैब में खुलती है।
 
 किसी डेटाबेस को प्रबंधित करने के लिए उसे [[page:library]] में चुनें:
 - {{label:Databases.Settings.ReferenceDatabase}} पर सही का निशान लगाएँ, ताकि वह एक्सप्लोरर, रेपर्टोयर बनाने, बाजी की रिपोर्ट की नई चालों और कोच के लिए डिफ़ॉल्ट संदर्भ डेटाबेस बन जाए।
@@ -17,7 +17,7 @@ source: 31d0d10eaca9bcbc
 - डेटाबेस की तालिका खोलने के लिए {{label:Databases.OpenDatabase}} पर क्लिक करें।
 - PGN फ़ाइलें जोड़ने के लिए {{label:Databases.Settings.AddGames}} का, या PGN में एक्सपोर्ट करने के लिए {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} का उपयोग करें।
 - {{label:Board.Action.More}} (⋯) में {{label:Files.Move}} से डेटाबेस को दूसरे फ़ोल्डर में ले जाएँ या {{label:Common.Delete}} से हटाएँ। यही दो क्रियाएँ हर डेटाबेस की पंक्ति के अंत में आइकन के रूप में भी हैं।
-- {{label:Board.Action.More}} (⋯) पर क्लिक करने से {{label:Databases.Settings.MergePlayers}} दिखता है, जो खिलाड़ियों की दोहरी प्रविष्टियाँ मिलाता है; {{label:Databases.Settings.RemoveDup}} और {{label:Databases.Settings.RemoveEmpty}}, जो बाजियाँ साफ़ करते हैं; और {{label:Collections.Migrate}}, जो बाजियों को आपकी लाइब्रेरी की एक PGN फ़ाइल में रखता है और डेटाबेस को उस फ़ाइल की खोज अनुक्रमणिका बनाता है।
+- {{label:Board.Action.More}} (⋯) पर क्लिक करने से {{label:Databases.Settings.MergePlayers}} दिखता है, जो खिलाड़ियों की दोहरी प्रविष्टियाँ मिलाता है; {{label:Databases.Settings.RemoveDup}} और {{label:Databases.Settings.RemoveEmpty}}, जो बाजियाँ साफ़ करते हैं; और, Linux और macOS पर, {{label:Collections.Migrate}}, जो बाजियों को आपकी लाइब्रेरी की एक PGN फ़ाइल में रखता है और डेटाबेस को उस फ़ाइल की खोज अनुक्रमणिका बनाता है।
 
 डेटाबेस की तालिका में {{label:Common.Games}}, {{label:Databases.Card.Players}} और {{label:Databases.Settings.Events}} के बीच बदलें:
 - बाजियाँ खोजें और क्रम में लगाएँ, किसी बाजी की झलक देखें (आँख वाले बटन से झलक अपनी चालें छिपा सकती है, [[setting:hide-preview-moves]]), या उसे विश्लेषण बोर्ड पर खोलें। और फ़िल्टर के लिए {{label:Common.MoreOptions}} पर क्लिक करें, जिनमें {{label:Databases.Game.Event}} भी है (बार-बार होने वाले टूर्नामेंट का हर संस्करण अपने साल के साथ दिखता है); जब ये छिपे हों, तो बटन पर एक बिंदु बताता है कि इनमें से कोई सेट है। {{label:Databases.Game.SearchByPosition}} एक बोर्ड खोलता है, जिसका {{label:Board.Tabs.Database}} पैनल आपकी बनाई या खेली हुई स्थिति के लिए इस डेटाबेस की बाजियाँ दिखाता है।

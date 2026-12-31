@@ -2,14 +2,14 @@
 id: databases
 title: Database, esploratore, ricerca di posizione, giocatori e tornei
 summary: Aggiungi o scarica database di partite, scegli un database di riferimento, cerca posizioni nell’esploratore e sfoglia partite, giocatori e tornei.
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 I database si trovano in [[page:library]] ({{label:SideBar.Library}}) insieme ai tuoi file PGN e sono archiviati in [[setting:databases-directory]].
 
 Per aggiungere un database, apri [[page:library]] e fai clic su {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: scarica database selezionati dal catalogo.
-- {{label:Common.Local}}: scegli un file PGN locale (inclusi `.pgn.zst` o `.pgn.bz2`), un database o un archivio ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) o un database SCID (`.si4`, `.si5`), inserisci un {{label:Common.Name}} e una {{label:Common.Description}} facoltativa, quindi fai clic su {{label:Databases.Add.Convert}}. Puoi anche trascinare un file ChessBase sulla finestra, ma non gli altri: un file PGN trascinato lì si apre in schede della scacchiera, e un database SCID non si può trascinare.
+- {{label:Common.Local}}: scegli un file PGN locale (inclusi `.pgn.zst` o `.pgn.bz2`), un database o un archivio ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) o un database SCID (`.si4`, `.si5`), inserisci un {{label:Common.Name}} e una {{label:Common.Description}} facoltativa, quindi fai clic su {{label:Databases.Add.Convert}}. Puoi anche trascinare sulla finestra un database o un archivio ChessBase, oppure il file `.si4` o `.si5` di un database SCID: questa finestra di dialogo si apre con il file già inserito. Tieni tutti i file del database in un’unica cartella. Un file PGN trascinato su un database viene aggiunto a esso; trascinato altrove, si apre in schede della scacchiera.
 
 Seleziona un database in [[page:library]] per gestirlo:
 - Seleziona {{label:Databases.Settings.ReferenceDatabase}} per renderlo il database di riferimento predefinito per l’esploratore, la creazione del repertorio, le novità del report della partita e il Coach.
@@ -17,7 +17,7 @@ Seleziona un database in [[page:library]] per gestirlo:
 - Fai clic su {{label:Databases.OpenDatabase}} per aprire la vista tabellare del database.
 - Usa {{label:Databases.Settings.AddGames}} per accodare file PGN oppure {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} per esportare in PGN.
 - Sotto {{label:Board.Action.More}} (⋯), usa {{label:Files.Move}} per spostare il database in un'altra cartella oppure {{label:Common.Delete}} per eliminarlo. Le stesse due azioni sono icone alla fine di ogni riga di database.
-- Fai clic su {{label:Board.Action.More}} (⋯) per mostrare {{label:Databases.Settings.MergePlayers}}, che unisce voci giocatore duplicate, {{label:Databases.Settings.RemoveDup}} e {{label:Databases.Settings.RemoveEmpty}}, che ripuliscono le partite, e {{label:Collections.Migrate}}, che tiene le partite in un file PGN della tua Libreria e rende il database l'indice di ricerca di quel file.
+- Fai clic su {{label:Board.Action.More}} (⋯) per mostrare {{label:Databases.Settings.MergePlayers}}, che unisce voci giocatore duplicate, {{label:Databases.Settings.RemoveDup}} e {{label:Databases.Settings.RemoveEmpty}}, che ripuliscono le partite, e, su Linux e macOS, {{label:Collections.Migrate}}, che tiene le partite in un file PGN della tua Libreria e rende il database l'indice di ricerca di quel file.
 
 All’interno della vista tabellare del database, passa tra {{label:Common.Games}}, {{label:Databases.Card.Players}} e {{label:Databases.Settings.Events}}:
 - Cerca e ordina le partite, visualizza un’anteprima (l’anteprima può nascondere le mosse con il pulsante a forma di occhio, [[setting:hide-preview-moves]]) o apri una partita sulla scacchiera di analisi. Fai clic su {{label:Common.MoreOptions}} per altri filtri, tra cui {{label:Databases.Game.Event}} (ogni edizione di un torneo ricorrente compare con il suo anno); quando sono nascosti, un punto sul pulsante indica che uno di essi è impostato. {{label:Databases.Game.SearchByPosition}} apre una scacchiera il cui pannello {{label:Board.Tabs.Database}} mostra le partite di questo database per la posizione che vi imposti o giochi.

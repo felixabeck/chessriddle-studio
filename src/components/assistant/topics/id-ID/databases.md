@@ -2,14 +2,14 @@
 id: databases
 title: Basis data, penjelajah, pencarian posisi, pemain, dan turnamen
 summary: Tambahkan atau unduh basis data partai, pilih basis data referensi, cari posisi di penjelajah, dan jelajahi partai, pemain, dan turnamen.
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 Basis data berada di [[page:library]] ({{label:SideBar.Library}}) bersama berkas PGN Anda, dan disimpan di [[setting:databases-directory]].
 
 Untuk menambahkan basis data, buka [[page:library]] dan klik {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: unduh basis data partai pilihan dari katalog.
-- {{label:Common.Local}}: pilih berkas PGN lokal (termasuk `.pgn.zst` atau `.pgn.bz2`), basis data atau arsip ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`), atau basis data SCID (`.si4`, `.si5`), masukkan {{label:Common.Name}} dan {{label:Common.Description}} opsional, lalu klik {{label:Databases.Add.Convert}}. File ChessBase juga dapat Anda lepaskan ke jendela, tetapi yang lain tidak: file PGN yang dilepaskan di sana terbuka di tab papan, dan database SCID tidak dapat dilepaskan.
+- {{label:Common.Local}}: pilih berkas PGN lokal (termasuk `.pgn.zst` atau `.pgn.bz2`), basis data atau arsip ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`), atau basis data SCID (`.si4`, `.si5`), masukkan {{label:Common.Name}} dan {{label:Common.Description}} opsional, lalu klik {{label:Databases.Add.Convert}}. Anda juga dapat melepaskan basis data atau arsip ChessBase, atau berkas `.si4` atau `.si5` dari basis data SCID, ke jendela: dialog ini terbuka dengan berkas itu sudah terisi. Simpan semua berkas basis data dalam satu folder. Berkas PGN yang dilepaskan ke sebuah basis data ditambahkan ke dalamnya; jika dilepaskan di tempat lain, berkas itu terbuka di tab papan.
 
 Pilih sebuah basis data di [[page:library]] untuk mengelolanya:
 - Centang {{label:Databases.Settings.ReferenceDatabase}} untuk menjadikannya basis data referensi bawaan bagi penjelajah, penyusun repertoar, langkah baru dalam laporan partai, dan Pelatih.
@@ -17,7 +17,7 @@ Pilih sebuah basis data di [[page:library]] untuk mengelolanya:
 - Klik {{label:Databases.OpenDatabase}} untuk membuka tampilan tabel basis data.
 - Gunakan {{label:Databases.Settings.AddGames}} untuk menambahkan berkas PGN atau {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} untuk mengekspor ke PGN.
 - Di {{label:Board.Action.More}} (⋯), gunakan {{label:Files.Move}} untuk memindahkan basis data ke folder lain atau {{label:Common.Delete}} untuk menghapusnya. Kedua tindakan itu juga tersedia sebagai ikon di ujung setiap baris basis data.
-- Klik {{label:Board.Action.More}} (⋯) untuk menampilkan {{label:Databases.Settings.MergePlayers}}, yang menggabungkan entri pemain ganda, {{label:Databases.Settings.RemoveDup}} dan {{label:Databases.Settings.RemoveEmpty}}, yang merapikan partai, serta {{label:Collections.Migrate}}, yang menyimpan partai dalam berkas PGN di Pustaka Anda dan menjadikan basis data itu indeks pencarian berkas tersebut.
+- Klik {{label:Board.Action.More}} (⋯) untuk menampilkan {{label:Databases.Settings.MergePlayers}}, yang menggabungkan entri pemain ganda, {{label:Databases.Settings.RemoveDup}} dan {{label:Databases.Settings.RemoveEmpty}}, yang merapikan partai, serta, di Linux dan macOS, {{label:Collections.Migrate}}, yang menyimpan partai dalam berkas PGN di Pustaka Anda dan menjadikan basis data itu indeks pencarian berkas tersebut.
 
 Di dalam tampilan tabel basis data, beralihlah antara {{label:Common.Games}}, {{label:Databases.Card.Players}}, dan {{label:Databases.Settings.Events}}:
 - Cari dan urutkan partai, lihat pratinjau sebuah partai (pratinjau dapat menyembunyikan langkahnya dengan tombol mata, [[setting:hide-preview-moves]]), atau buka di papan analisis. Klik {{label:Common.MoreOptions}} untuk filter lainnya, termasuk {{label:Databases.Game.Event}} (setiap edisi turnamen berkala dicantumkan dengan tahunnya); selama filter itu tersembunyi, sebuah titik di tombol menunjukkan bahwa salah satunya aktif. {{label:Databases.Game.SearchByPosition}} membuka papan yang panel {{label:Board.Tabs.Database}}-nya menampilkan partai basis data ini untuk posisi yang Anda susun atau mainkan di sana.

@@ -2,14 +2,14 @@
 id: databases
 title: 数据库、开局探索器、局面搜索、棋手与赛事
 summary: 添加或下载棋局数据库、选择参考数据库、在探索器中搜索局面，以及浏览对局、棋手和赛事。
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 数据库与您的 PGN 文件一起位于 [[page:library]] ({{label:SideBar.Library}}) 中，并保存在 [[setting:databases-directory]]。
 
 要添加数据库，请打开 [[page:library]] 并点击 {{label:Library.AddDatabase}}：
 - {{label:Databases.Add.Web}}：从目录中下载精选棋局数据库。
-- {{label:Common.Local}}：选择本地 PGN 文件（包括 `.pgn.zst` 或 `.pgn.bz2`）、ChessBase 数据库或压缩包（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）或 SCID 数据库（`.si4`、`.si5`），输入 {{label:Common.Name}} 和可选的 {{label:Common.Description}}，然后点击 {{label:Databases.Add.Convert}}。ChessBase 文件也可以拖放到窗口上，其他文件则不行：拖放到那里的 PGN 文件会在棋盘标签页中打开，SCID 数据库无法拖放。
+- {{label:Common.Local}}：选择本地 PGN 文件（包括 `.pgn.zst` 或 `.pgn.bz2`）、ChessBase 数据库或压缩包（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）或 SCID 数据库（`.si4`、`.si5`），输入 {{label:Common.Name}} 和可选的 {{label:Common.Description}}，然后点击 {{label:Databases.Add.Convert}}。您也可以把 ChessBase 数据库或压缩包，或者 SCID 数据库的 `.si4` 或 `.si5` 文件拖放到窗口上：此对话框会打开并已填入该文件。请将数据库的所有文件放在同一个文件夹中。拖放到某个数据库上的 PGN 文件会添加到该数据库；拖放到其他任何位置，则会在棋盘标签页中打开。
 
 在 [[page:library]] 中选择一个数据库以进行管理：
 - 勾选 {{label:Databases.Settings.ReferenceDatabase}}，将其设为开局探索器、开局库构建器、对局报告新着和 Coach 的默认参考数据库。
@@ -17,7 +17,7 @@ source: 31d0d10eaca9bcbc
 - 点击 {{label:Databases.OpenDatabase}} 打开数据库表格视图。
 - 使用 {{label:Databases.Settings.AddGames}} 追加 PGN 文件，或使用 {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} 导出为 PGN。
 - 在 {{label:Board.Action.More}} (⋯) 下，使用 {{label:Files.Move}} 把数据库移到其他文件夹，或使用 {{label:Common.Delete}} 删除它。每个数据库行末尾的图标提供同样的两个操作。
-- 点击 {{label:Board.Action.More}} (⋯) 可显示 {{label:Databases.Settings.MergePlayers}}（合并重复的棋手条目）、{{label:Databases.Settings.RemoveDup}} 和 {{label:Databases.Settings.RemoveEmpty}}（清理对局），以及 {{label:Collections.Migrate}}（把对局保存在资料库中的 PGN 文件里，并让数据库成为该文件的搜索索引）。
+- 点击 {{label:Board.Action.More}} (⋯) 可显示 {{label:Databases.Settings.MergePlayers}}（合并重复的棋手条目）、{{label:Databases.Settings.RemoveDup}} 和 {{label:Databases.Settings.RemoveEmpty}}（清理对局），以及 {{label:Collections.Migrate}}（仅限 Linux 和 macOS，把对局保存在资料库中的 PGN 文件里，并让数据库成为该文件的搜索索引）。
 
 在数据库表格视图中，可在 {{label:Common.Games}}、{{label:Databases.Card.Players}} 和 {{label:Databases.Settings.Events}} 之间切换：
 - 搜索和排序对局、预览对局（预览可用眼睛按钮隐藏着法，[[setting:hide-preview-moves]]）或在分析棋盘上打开。 点击{{label:Common.MoreOptions}}可使用更多筛选条件，其中包括{{label:Databases.Game.Event}}（定期举办的赛事每一届都标有年份）；这些条件收起时，按钮上的圆点表示其中有条件已设置。{{label:Databases.Game.SearchByPosition}}会打开一个棋盘，其{{label:Board.Tabs.Database}}面板显示本数据库中与你在棋盘上摆出或下到的局面相符的对局。

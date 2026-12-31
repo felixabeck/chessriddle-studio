@@ -2,14 +2,14 @@
 id: databases
 title: Базы дадзеных, аглядальнік, пошук пазіцый, гульцы і турніры
 summary: Даданне або спампоўка баз партый, выбар даведачнай базы, пошук пазіцый у аглядальніку, а таксама прагляд партый, гульцоў і турніраў.
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 Базы дадзеных знаходзяцца ў [[page:library]] ({{label:SideBar.Library}}) побач з вашымі файламі PGN і захоўваюцца ў [[setting:databases-directory]].
 
 Каб дадаць базу дадзеных, адкрыйце [[page:library]] і націсніце {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: спампаваць падрыхтаваныя базы партый з каталога.
-- {{label:Common.Local}}: выбраць лакальны файл PGN (уключаючы `.pgn.zst` ці `.pgn.bz2`), базу ці архіў ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) або базу SCID (`.si4`, `.si5`), увесці {{label:Common.Name}}, па жаданні дадаць {{label:Common.Description}} і націснуць {{label:Databases.Add.Convert}}. Файл ChessBase можна таксама перацягнуць у акно, а іншыя не: PGN-файл, перацягнуты туды, адкрываецца ва ўкладках дошкі, а базу SCID перацягнуць нельга.
+- {{label:Common.Local}}: выбраць лакальны файл PGN (уключаючы `.pgn.zst` ці `.pgn.bz2`), базу ці архіў ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) або базу SCID (`.si4`, `.si5`), увесці {{label:Common.Name}}, па жаданні дадаць {{label:Common.Description}} і націснуць {{label:Databases.Add.Convert}}. У акно можна таксама перацягнуць базу ці архіў ChessBase або файл `.si4` ці `.si5` базы SCID: гэта акно дадання адкрыецца з ужо выбраным файлам. Трымайце ўсе файлы базы ў адной папцы. PGN-файл, перацягнуты на базу даных, дадаецца ў яе, а перацягнуты ў любое іншае месца адкрываецца ва ўкладках дошкі.
 
 Выберыце базу дадзеных у [[page:library]], каб кіраваць ёю:
 - Адзначце {{label:Databases.Settings.ReferenceDatabase}}, каб зрабіць яе даведачнай базай па змаўчанні для аглядальніка, канструктара рэпертуару, навінак у справаздачы па партыі і Coach.
@@ -17,7 +17,7 @@ source: 31d0d10eaca9bcbc
 - Націсніце {{label:Databases.OpenDatabase}}, каб адкрыць таблічны прагляд базы дадзеных.
 - Выкарыстоўвайце {{label:Databases.Settings.AddGames}} для дадання файлаў PGN або {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} для экспарту ў PGN.
 - У меню {{label:Board.Action.More}} (⋯) выкарыстоўвайце {{label:Files.Move}}, каб перамясціць базу ў іншую папку, або {{label:Common.Delete}}, каб выдаліць яе. Тыя ж два дзеянні ёсць значкамі ў канцы кожнага радка базы.
-- Націсніце {{label:Board.Action.More}} (⋯), каб паказаць {{label:Databases.Settings.MergePlayers}} для аб’яднання дублікатаў гульцоў, {{label:Databases.Settings.RemoveDup}} і {{label:Databases.Settings.RemoveEmpty}} для ачысткі партый, а таксама {{label:Collections.Migrate}}: партыі тады захоўваюцца ў PGN-файле ў Бібліятэцы, а база становіцца пошукавым індэксам гэтага файла.
+- Націсніце {{label:Board.Action.More}} (⋯), каб паказаць {{label:Databases.Settings.MergePlayers}} для аб’яднання дублікатаў гульцоў, {{label:Databases.Settings.RemoveDup}} і {{label:Databases.Settings.RemoveEmpty}} для ачысткі партый, а таксама, у Linux і macOS, {{label:Collections.Migrate}}: партыі тады захоўваюцца ў PGN-файле ў Бібліятэцы, а база становіцца пошукавым індэксам гэтага файла.
 
 У таблічным праглядзе базы дадзеных пераключайцеся паміж {{label:Common.Games}}, {{label:Databases.Card.Players}} і {{label:Databases.Settings.Events}}:
 - Шукайце і сартуйце партыі, праглядайце партыю (папярэдні прагляд можа схаваць хады кнопкай-вокам, [[setting:hide-preview-moves]]) або адкрывайце яе на дошцы аналізу. Націсніце {{label:Common.MoreOptions}}, каб убачыць іншыя фільтры, сярод іх {{label:Databases.Game.Event}} (кожны выпуск турніру, які праводзіцца рэгулярна, паказаны з годам); калі яны схаваныя, кропка на кнопцы паказвае, што адзін з іх зададзены. {{label:Databases.Game.SearchByPosition}} адкрывае дошку, дзе панэль {{label:Board.Tabs.Database}} паказвае гульні гэтай базы для пазіцыі, якую вы там расстаўляеце або разыгрываеце.

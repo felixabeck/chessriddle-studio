@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, affichez ses chapitres en un seul arbre ou en liste, classez ses lignes en groupes, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions. Des listes montrent les lignes sous une position et les positions où vous avez plusieurs coups.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. Les parties d’un fichier de répertoire s’appellent des chapitres, par exemple un par variante. Ouvrir un fichier de répertoire affiche tous ses chapitres fusionnés en un seul arbre (voir ci-dessous). L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}. [[setting:default-repertoire-panel-tab]] permet de choisir un autre panneau.
@@ -96,5 +96,5 @@ Positions nommées et une partie de l’arbre :
 Limites d’un grand arbre :
 - La synchronisation de la Bibliothèque envoie un répertoire comme n’importe quel autre fichier. Le site accepte au maximum 20 000 coups par partie, 40 variantes imbriquées et 5 Mo par fichier, et n’affiche ni noms de position ni pliage.
 - Coach lit au maximum environ 8 Ko du répertoire sous la position sur laquelle vous l’interrogez. Près du début d’un grand arbre, cela ne représente qu’une partie, et Coach en est informé.
-- Un répertoire trop grand pour être fusionné (plus de 2 000 chapitres ou 32 Mo) ou dont les chapitres partent de positions différentes affiche la raison et ses chapitres à la place d’un arbre.
+- Un répertoire trop grand pour être fusionné (par exemple plus de 2 000 chapitres, 32 Mo ou 100 000 positions) affiche la raison et ses chapitres à la place d’un arbre. Il en va de même lorsque ses chapitres partent de positions différentes et qu’aucun ne part de la position initiale normale.
 - Un arbre ouvert est aussi conservé dans le stockage de session de l’application. Un arbre approchant les 100 000 coups peut dépasser ce stockage ; l’application avertit alors, et le fichier lui-même reste enregistré.

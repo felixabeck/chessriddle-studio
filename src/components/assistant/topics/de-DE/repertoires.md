@@ -2,7 +2,7 @@
 id: repertoires
 title: Eröffnungsrepertoires
 summary: Repertoire anlegen, seine Kapitel als einen Baum oder als Liste sehen, seine Varianten in Gruppen ordnen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen. Listen zeigen die Varianten unter einer Stellung und die Stellungen mit mehreren eigenen Zügen.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die dem Analysebrett die Reiter {{label:Board.Tabs.Repertoire}} und {{label:Board.Tabs.Practice}} hinzufügen. Die Partien einer Repertoiredatei heißen Kapitel, zum Beispiel eines pro Variante. Öffnest du eine Repertoiredatei, werden alle ihre Kapitel zu einem Baum zusammengeführt (siehe unten). Das Brett eines Repertoires öffnet sich im Reiter {{label:Board.Tabs.Repertoire}}. Einen anderen Bereich wählst du mit [[setting:default-repertoire-panel-tab]].
@@ -96,5 +96,5 @@ Benannte Stellungen und ein Teil des Baums:
 Grenzen eines großen Baums:
 - Die Bibliothekssynchronisierung lädt ein Repertoire wie jede andere Datei hoch. Die Website nimmt höchstens 20.000 Züge pro Partie, 40 verschachtelte Varianten und 5 MB pro Datei an und zeigt keine Stellungsnamen und kein Zuklappen.
 - Der Coach liest höchstens etwa 8 KB des Repertoires unterhalb der Stellung, nach der du fragst. Nahe am Anfang eines großen Baums ist das nur ein Teil, und der Coach erfährt das.
-- Ein Repertoire, das zum Zusammenführen zu groß ist (mehr als 2.000 Kapitel oder 32 MB) oder dessen Kapitel in verschiedenen Stellungen beginnen, zeigt statt eines Baums den Grund und seine Kapitel.
+- Ein Repertoire, das zum Zusammenführen zu groß ist (zum Beispiel mehr als 2.000 Kapitel, 32 MB oder 100.000 Stellungen), zeigt statt eines Baums den Grund und seine Kapitel. Dasselbe geschieht, wenn seine Kapitel in verschiedenen Stellungen beginnen und keines davon in der normalen Grundstellung.
 - Ein offener Baum liegt zusätzlich im Sitzungsspeicher der App. Ein Baum mit fast 100.000 Zügen kann diesen Speicher überschreiten; die App warnt dann, und die Datei selbst bleibt gespeichert.

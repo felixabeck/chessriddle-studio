@@ -2,14 +2,14 @@
 id: databases
 title: Bases de données, explorateur, recherche de position, joueurs et tournois
 summary: Ajoutez ou téléchargez des bases de parties, choisissez une base de référence, recherchez des positions dans l’explorateur et parcourez parties, joueurs et tournois.
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 Les bases de données se trouvent dans [[page:library]] ({{label:SideBar.Library}}) aux côtés de vos fichiers PGN et sont stockées dans [[setting:databases-directory]].
 
 Pour ajouter une base de données, ouvrez [[page:library]] et cliquez sur {{label:Library.AddDatabase}} :
 - {{label:Databases.Add.Web}} : téléchargez des bases de parties sélectionnées depuis le catalogue.
-- {{label:Common.Local}} : sélectionnez un fichier PGN local (y compris `.pgn.zst` ou `.pgn.bz2`), une base ou une archive ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) ou une base SCID (`.si4`, `.si5`), saisissez un {{label:Common.Name}} et une {{label:Common.Description}} facultative, puis cliquez sur {{label:Databases.Add.Convert}}. Vous pouvez aussi déposer un fichier ChessBase sur la fenêtre, mais pas les autres : un fichier PGN déposé là s’ouvre dans des onglets d’échiquier, et une base SCID ne peut pas être déposée.
+- {{label:Common.Local}} : sélectionnez un fichier PGN local (y compris `.pgn.zst` ou `.pgn.bz2`), une base ou une archive ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) ou une base SCID (`.si4`, `.si5`), saisissez un {{label:Common.Name}} et une {{label:Common.Description}} facultative, puis cliquez sur {{label:Databases.Add.Convert}}. Vous pouvez aussi déposer sur la fenêtre une base ou une archive ChessBase, ou le fichier `.si4` ou `.si5` d’une base SCID : cette boîte de dialogue s’ouvre avec le fichier déjà renseigné. Gardez tous les fichiers de la base dans un même dossier. Un fichier PGN déposé sur une base de données y est ajouté ; déposé ailleurs, il s’ouvre dans des onglets d’échiquier.
 
 Sélectionnez une base de données dans [[page:library]] pour la gérer :
 - Cochez {{label:Databases.Settings.ReferenceDatabase}} pour en faire la base de référence par défaut pour l’explorateur, le créateur de répertoire, les nouveautés du rapport de partie et le Coach.
@@ -17,7 +17,7 @@ Sélectionnez une base de données dans [[page:library]] pour la gérer :
 - Cliquez sur {{label:Databases.OpenDatabase}} pour ouvrir la vue tabulaire de la base de données.
 - Utilisez {{label:Databases.Settings.AddGames}} pour ajouter des fichiers PGN ou {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} pour exporter en PGN.
 - Sous {{label:Board.Action.More}} (⋯), utilisez {{label:Files.Move}} pour déplacer la base de données dans un autre dossier ou {{label:Common.Delete}} pour la supprimer. Les deux mêmes actions sont des icônes au bout de chaque ligne de base de données.
-- Cliquez sur {{label:Board.Action.More}} (⋯) pour afficher {{label:Databases.Settings.MergePlayers}}, qui regroupe des fiches de joueurs en double, {{label:Databases.Settings.RemoveDup}} et {{label:Databases.Settings.RemoveEmpty}}, qui nettoient les parties, et {{label:Collections.Migrate}}, qui place les parties dans un fichier PGN de votre Bibliothèque et fait de la base de données l'index de recherche de ce fichier.
+- Cliquez sur {{label:Board.Action.More}} (⋯) pour afficher {{label:Databases.Settings.MergePlayers}}, qui regroupe des fiches de joueurs en double, {{label:Databases.Settings.RemoveDup}} et {{label:Databases.Settings.RemoveEmpty}}, qui nettoient les parties, et, sous Linux et macOS, {{label:Collections.Migrate}}, qui place les parties dans un fichier PGN de votre Bibliothèque et fait de la base de données l'index de recherche de ce fichier.
 
 Dans la vue tabulaire de la base de données, passez de {{label:Common.Games}} à {{label:Databases.Card.Players}} et {{label:Databases.Settings.Events}} :
 - Recherchez et triez les parties, prévisualisez une partie (l’aperçu peut masquer les coups avec le bouton œil, [[setting:hide-preview-moves]]) ou ouvrez-la sur l’échiquier d’analyse. Cliquez sur {{label:Common.MoreOptions}} pour d’autres filtres, dont {{label:Databases.Game.Event}} (chaque édition d’un tournoi récurrent apparaît avec son année) ; tant qu’ils sont masqués, un point sur le bouton indique qu’un filtre est actif. {{label:Databases.Game.SearchByPosition}} ouvre un échiquier dont le panneau {{label:Board.Tabs.Database}} affiche les parties de cette base pour la position que vous y placez ou jouez.

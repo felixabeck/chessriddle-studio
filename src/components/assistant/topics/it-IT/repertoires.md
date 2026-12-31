@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, vedi i suoi capitoli come un unico albero o come elenco, ordina le sue linee in gruppi, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Le partite di un file di repertorio si chiamano capitoli, ad esempio uno per variante. Aprendo un file di repertorio, tutti i suoi capitoli vengono mostrati uniti in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}. Con [[setting:default-repertoire-panel-tab]] scegli un altro pannello.
@@ -96,5 +96,5 @@ Posizioni con nome e una parte dell’albero:
 Limiti di un albero grande:
 - La sincronizzazione della Biblioteca carica un repertorio come qualsiasi altro file. Il sito web accetta al massimo 20.000 mosse per partita, 40 varianti annidate e 5 MB per file, e non mostra nomi di posizione né chiusura dei nodi.
 - Coach legge al massimo circa 8 KB del repertorio al di sotto della posizione su cui chiedi informazioni. Vicino all’inizio di un albero grande si tratta solo di una parte, e Coach ne viene informato.
-- Un repertorio troppo grande per essere unito (oltre 2.000 capitoli o 32 MB) o i cui capitoli iniziano da posizioni diverse mostra il motivo e i suoi capitoli anziché un albero.
+- Un repertorio troppo grande per essere unito (per esempio oltre 2.000 capitoli, 32 MB o 100.000 posizioni) mostra il motivo e i suoi capitoli anziché un albero. Lo stesso accade quando i suoi capitoli iniziano da posizioni diverse e nessuno dalla normale posizione iniziale.
 - Un albero aperto viene conservato anche nell’archiviazione di sessione dell’app. Un albero vicino a 100.000 mosse può superare tale spazio; in quel caso l’app avvisa e il file stesso rimane salvato.

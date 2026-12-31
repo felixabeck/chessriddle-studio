@@ -8,7 +8,7 @@ Databases live in [[page:library]] ({{label:SideBar.Library}}) alongside your PG
 
 To add a database, open [[page:library]] and click {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: download curated game databases from the catalog.
-- {{label:Common.Local}}: pick a local PGN file (including `.pgn.zst` or `.pgn.bz2`), a ChessBase database or archive (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) or a SCID database (`.si4`, `.si5`), enter a {{label:Common.Name}} and optional {{label:Common.Description}}, and click {{label:Databases.Add.Convert}}. You can also drop a ChessBase file on the window, but not the others: a PGN file dropped there opens in board tabs, and a SCID database cannot be dropped.
+- {{label:Common.Local}}: pick a local PGN file (including `.pgn.zst` or `.pgn.bz2`), a ChessBase database or archive (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) or a SCID database (`.si4`, `.si5`), enter a {{label:Common.Name}} and optional {{label:Common.Description}}, and click {{label:Databases.Add.Convert}}. You can also drop a ChessBase database or archive, or the `.si4` or `.si5` file of a SCID database, on the window: this dialog opens with the file filled in. Keep all files of the database in one folder. A PGN file dropped on a database is added to it; dropped anywhere else, it opens in board tabs.
 
 Select a database in [[page:library]] to manage it:
 - Check {{label:Databases.Settings.ReferenceDatabase}} to make it the default reference database for the explorer, repertoire builder, game report novelties, and the Coach.
@@ -16,7 +16,7 @@ Select a database in [[page:library]] to manage it:
 - Click {{label:Databases.OpenDatabase}} to open the database table view.
 - Use {{label:Databases.Settings.AddGames}} to append PGN files or {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} to export to PGN.
 - Under {{label:Board.Action.More}} (⋯), use {{label:Files.Move}} to move the database to another folder or {{label:Common.Delete}} to remove it. The same two actions are icons at the end of each database row.
-- Click {{label:Board.Action.More}} (⋯) to show {{label:Databases.Settings.MergePlayers}}, which combines duplicate player entries, {{label:Databases.Settings.RemoveDup}} and {{label:Databases.Settings.RemoveEmpty}}, which clean up games, and {{label:Collections.Migrate}}, which keeps the games in a PGN file in your Library and makes the database that file's search index.
+- Click {{label:Board.Action.More}} (⋯) to show {{label:Databases.Settings.MergePlayers}}, which combines duplicate player entries, {{label:Databases.Settings.RemoveDup}} and {{label:Databases.Settings.RemoveEmpty}}, which clean up games, and, on Linux and macOS, {{label:Collections.Migrate}}, which keeps the games in a PGN file in your Library and makes the database that file's search index.
 
 Inside the database table view, switch between {{label:Common.Games}}, {{label:Databases.Card.Players}}, and {{label:Databases.Settings.Events}}:
 - Search and sort games, preview a game (the preview can hide its moves with the eye button, [[setting:hide-preview-moves]]), or open it on the analysis board. Click {{label:Common.MoreOptions}} for further filters, including {{label:Databases.Game.Event}} (each edition of a recurring tournament is listed with its year); while they are hidden, a dot on the button shows that one of them is set. {{label:Databases.Game.SearchByPosition}} opens a board whose {{label:Board.Tabs.Database}} panel shows this database's games for the position you set up or play there.

@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertoar pembukaan
 summary: Buat repertoar, lihat babnya sebagai pohon atau daftar, kelompokkan varian, impor dan tambahkan varian, beri nama posisi dan kerjakan satu bagian, bangun cakupan terhadap basis data referensi, berlatih dengan pengulangan berjarak, simpan beberapa balasan sendiri dalam satu posisi, dan lacak varian terbuka serta transposisi. Daftar menampilkan varian di bawah sebuah posisi dan posisi dengan beberapa balasan Anda.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 Repertoar adalah berkas PGN berjenis Repertoar yang menambahkan tab {{label:Board.Tabs.Repertoire}} dan {{label:Board.Tabs.Practice}} ke papan analisis. Partai dalam berkas repertoar disebut bab, misalnya satu bab per varian. Membuka berkas repertoar menampilkan semua babnya digabung menjadi satu pohon (lihat di bawah). Papan sebuah repertoar terbuka di {{label:Board.Tabs.Repertoire}}. Pilih panel lain dengan [[setting:default-repertoire-panel-tab]].
@@ -96,5 +96,5 @@ Posisi bernama dan satu bagian dari pohon:
 Batas pohon yang besar:
 - Sinkronisasi Pustaka mengunggah repertoar seperti berkas lainnya. Situs web menerima paling banyak 20.000 langkah per partai, 40 varian bersarang, dan 5 MB per berkas, dan tidak menampilkan nama posisi maupun lipatan.
 - Pelatih membaca paling banyak sekitar 8 KB dari repertoar di bawah posisi yang Anda tanyakan. Di dekat awal pohon yang besar itu hanya sebagian, dan Pelatih diberi tahu tentang hal itu.
-- Repertoar yang terlalu besar untuk digabung (lebih dari 2.000 bab atau 32 MB) atau yang babnya dimulai dari posisi berbeda menampilkan alasannya dan bab-babnya sebagai ganti pohon.
+- Repertoar yang terlalu besar untuk digabung (misalnya lebih dari 2.000 bab, 32 MB, atau 100.000 posisi) menampilkan alasannya dan bab-babnya sebagai ganti pohon. Hal yang sama terjadi jika bab-babnya dimulai dari posisi berbeda dan tidak satu pun dari posisi awal normal.
 - Pohon yang terbuka juga disimpan di penyimpanan sesi aplikasi. Pohon dengan hampir 100.000 langkah dapat melampaui penyimpanan itu; aplikasi kemudian memperingatkan, dan berkasnya sendiri tetap tersimpan.

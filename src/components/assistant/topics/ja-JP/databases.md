@@ -2,14 +2,14 @@
 id: databases
 title: データベース、エクスプローラー、局面検索、プレイヤー、大会
 summary: 対局データベースを追加・ダウンロードし、参照データベースを選び、エクスプローラーで局面を検索し、対局、プレイヤー、大会を見ます。
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 データベースは、PGN ファイルと一緒に [[page:library]]（{{label:SideBar.Library}}）にあり、[[setting:databases-directory]] に保存されます。
 
 データベースを追加するには、[[page:library]] を開いて「{{label:Library.AddDatabase}}」をクリックします。
 - {{label:Databases.Add.Web}}: 厳選された対局データベースをカタログからダウンロードします。
-- {{label:Common.Local}}: ローカルの PGN ファイル（`.pgn.zst` と `.pgn.bz2` を含む）、ChessBase のデータベースまたはアーカイブ（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）、SCID データベース（`.si4`、`.si5`）を選び、「{{label:Common.Name}}」と、必要なら「{{label:Common.Description}}」を入力して、「{{label:Databases.Add.Convert}}」をクリックします。ChessBase のファイルはウィンドウにドロップすることもできますが、ほかの形式はできません。PGN ファイルをドロップすると盤のタブで開き、SCID データベースはドロップできません。
+- {{label:Common.Local}}: ローカルの PGN ファイル（`.pgn.zst` と `.pgn.bz2` を含む）、ChessBase のデータベースまたはアーカイブ（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）、SCID データベース（`.si4`、`.si5`）を選び、「{{label:Common.Name}}」と、必要なら「{{label:Common.Description}}」を入力して、「{{label:Databases.Add.Convert}}」をクリックします。ChessBase のデータベースやアーカイブ、または SCID データベースの `.si4` か `.si5` ファイルは、ウィンドウにドロップすることもできます。そのファイルが入力された状態でこのダイアログが開きます。データベースのファイルはすべて同じフォルダーに置いてください。PGN ファイルは、データベースの上にドロップするとそのデータベースに追加され、それ以外の場所にドロップすると盤のタブで開きます。
 
 [[page:library]] でデータベースを選ぶと管理できます。
 - 「{{label:Databases.Settings.ReferenceDatabase}}」にチェックを入れると、エクスプローラー、レパートリーの作成、対局レポートの新手、コーチが使う既定の参照データベースになります。
@@ -17,7 +17,7 @@ source: 31d0d10eaca9bcbc
 - 「{{label:Databases.OpenDatabase}}」をクリックすると、データベースの表が開きます。
 - 「{{label:Databases.Settings.AddGames}}」で PGN ファイルを追加し、{{label:Board.Action.More}}（⋯）-> {{label:Databases.Settings.ExportPGN}} で PGN にエクスポートします。
 - {{label:Board.Action.More}}（⋯）の「{{label:Files.Move}}」でデータベースを別のフォルダーに移動し、「{{label:Common.Delete}}」で削除します。この 2 つの操作は、各データベースの行の端にもアイコンとしてあります。
-- {{label:Board.Action.More}}（⋯）には、重複したプレイヤーをまとめる「{{label:Databases.Settings.MergePlayers}}」、対局を整理する「{{label:Databases.Settings.RemoveDup}}」と「{{label:Databases.Settings.RemoveEmpty}}」、そして「{{label:Collections.Migrate}}」もあります。最後の操作は、対局をライブラリの PGN ファイルに保存し、データベースをそのファイルの検索用索引にします。
+- {{label:Board.Action.More}}（⋯）には、重複したプレイヤーをまとめる「{{label:Databases.Settings.MergePlayers}}」、対局を整理する「{{label:Databases.Settings.RemoveDup}}」と「{{label:Databases.Settings.RemoveEmpty}}」、そして Linux と macOS では「{{label:Collections.Migrate}}」もあります。最後の操作は、対局をライブラリの PGN ファイルに保存し、データベースをそのファイルの検索用索引にします。
 
 データベースの表では、「{{label:Common.Games}}」「{{label:Databases.Card.Players}}」「{{label:Databases.Settings.Events}}」を切り替えます。
 - 対局を検索して並べ替え、プレビューし（目のボタン、[[setting:hide-preview-moves]] で手を隠せます）、分析盤で開きます。「{{label:Common.MoreOptions}}」をクリックすると、「{{label:Databases.Game.Event}}」（定期開催の大会は、回ごとに年を付けて表示）などのフィルターが増えます。これらが隠れている間は、設定中のものがあるとボタンに点が付きます。「{{label:Databases.Game.SearchByPosition}}」は盤を開きます。その「{{label:Board.Tabs.Database}}」パネルには、盤に作った局面や指した局面に合うこのデータベースの対局が表示されます。

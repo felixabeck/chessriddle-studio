@@ -2,14 +2,14 @@
 id: databases
 title: Datenbanken, Explorer, Stellungssuche, Spieler und Turniere
 summary: Partiedatenbanken hinzufügen oder herunterladen, Referenzdatenbank wählen, Stellungen im Explorer suchen sowie Partien, Spieler und Turniere durchsuchen.
-source: 31d0d10eaca9bcbc
+source: 0b690de056f7a7ee
 ---
 
 Datenbanken befinden sich neben deinen PGN-Dateien in [[page:library]] ({{label:SideBar.Library}}) und werden unter [[setting:databases-directory]] gespeichert.
 
 Um eine Datenbank hinzuzufügen, öffne [[page:library]] und klicke auf {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: Kuratierte Partiedatenbanken aus dem Katalog herunterladen.
-- {{label:Common.Local}}: Eine lokale PGN-Datei (einschließlich `.pgn.zst` oder `.pgn.bz2`), eine ChessBase-Datenbank oder ein ChessBase-Archiv (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) oder eine SCID-Datenbank (`.si4`, `.si5`) auswählen, {{label:Common.Name}} und optional eine {{label:Common.Description}} eingeben und auf {{label:Databases.Add.Convert}} klicken. Eine ChessBase-Datei kannst du auch auf das Fenster ziehen, die anderen nicht: Eine PGN-Datei öffnet sich dort in Brett-Tabs, und eine SCID-Datenbank lässt sich nicht hineinziehen.
+- {{label:Common.Local}}: Eine lokale PGN-Datei (einschließlich `.pgn.zst` oder `.pgn.bz2`), eine ChessBase-Datenbank oder ein ChessBase-Archiv (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) oder eine SCID-Datenbank (`.si4`, `.si5`) auswählen, {{label:Common.Name}} und optional eine {{label:Common.Description}} eingeben und auf {{label:Databases.Add.Convert}} klicken. Du kannst auch eine ChessBase-Datenbank, ein ChessBase-Archiv oder die `.si4`- oder `.si5`-Datei einer SCID-Datenbank auf das Fenster ziehen: Dann öffnet sich dieser Dialog mit der eingetragenen Datei. Lass alle Dateien der Datenbank in einem Ordner. Eine PGN-Datei, die du auf eine Datenbank ziehst, wird ihr hinzugefügt; an jeder anderen Stelle öffnet sie sich in Brett-Tabs.
 
 Wähle eine Datenbank in [[page:library]] aus, um sie zu verwalten:
 - Aktiviere {{label:Databases.Settings.ReferenceDatabase}}, um sie zur Standard-Referenzdatenbank für den Explorer, den Repertoire-Aufbau, Neuerungen im Partiebericht und den Coach zu machen.
@@ -17,7 +17,7 @@ Wähle eine Datenbank in [[page:library]] aus, um sie zu verwalten:
 - Klicke auf {{label:Databases.OpenDatabase}}, um die Tabellenansicht der Datenbank zu öffnen.
 - Nutze {{label:Databases.Settings.AddGames}} zum Anhängen von PGN-Dateien oder {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} für den PGN-Export.
 - Nutze unter {{label:Board.Action.More}} (⋯) die Optionen {{label:Files.Move}}, um die Datenbank in einen anderen Ordner zu verschieben, oder {{label:Common.Delete}}, um sie zu entfernen. Dieselben zwei Aktionen stehen als Symbole am Ende jeder Datenbankzeile.
-- Klicke auf {{label:Board.Action.More}} (⋯), um {{label:Databases.Settings.MergePlayers}} zum Zusammenführen doppelter Spielereinträge, {{label:Databases.Settings.RemoveDup}} und {{label:Databases.Settings.RemoveEmpty}} zum Bereinigen von Partien sowie {{label:Collections.Migrate}} anzuzeigen. Damit liegen die Partien in einer PGN-Datei in deiner Bibliothek, und die Datenbank wird zum Suchindex dieser Datei.
+- Klicke auf {{label:Board.Action.More}} (⋯), um {{label:Databases.Settings.MergePlayers}} zum Zusammenführen doppelter Spielereinträge, {{label:Databases.Settings.RemoveDup}} und {{label:Databases.Settings.RemoveEmpty}} zum Bereinigen von Partien sowie unter Linux und macOS {{label:Collections.Migrate}} anzuzeigen. Mit der letzten Aktion liegen die Partien in einer PGN-Datei in deiner Bibliothek, und die Datenbank wird zum Suchindex dieser Datei.
 
 Wechsle in der Tabellenansicht der Datenbank zwischen {{label:Common.Games}}, {{label:Databases.Card.Players}} und {{label:Databases.Settings.Events}}:
 - Durchsuche und sortiere Partien, sieh dir eine Vorschau an (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]) oder öffne sie auf dem Analysebrett. Über {{label:Common.MoreOptions}} erreichst du weitere Filter, darunter {{label:Databases.Game.Event}} (jede Ausgabe eines wiederkehrenden Turniers steht mit ihrem Jahr in der Liste); sind sie eingeklappt, zeigt ein Punkt am Knopf, dass einer davon gesetzt ist. {{label:Databases.Game.SearchByPosition}} öffnet ein Brett, dessen Bereich {{label:Board.Tabs.Database}} die Partien dieser Datenbank zu der Stellung zeigt, die du dort aufbaust oder spielst.

@@ -2,7 +2,7 @@
 id: library-and-files
 title: Pliki i Biblioteka
 summary: Skonfiguruj folder roboczy, twórz i porządkuj pliki PGN, otwieraj i zapisuj partie oraz zarządzaj koszem.
-source: 94a714b80b5d7607
+source: ea0025a9a75510d5
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) łączy pliki PGN z Twojego obszaru roboczego (partie, repertuary, turnieje, zagadki i inne pliki) z Twoimi bazami partii.
@@ -14,9 +14,9 @@ W [[page:library]]:
 - Użyj pola {{label:Common.Search}} oraz listy rozwijanej {{label:Files.FileType}}, aby filtrować według typu pliku lub {{label:Library.GamesDatabase}}.
 - Wybierz plik, aby podejrzeć jego partie (podgląd może ukryć ruchy przyciskiem oka, [[setting:hide-preview-moves]]), otworzyć go na tablicy analizy lub użyć {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} i {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} w podglądzie pliku zapisuje identyczną kopię pliku, na przykład repertuar ze wszystkimi wariantami, w wybranym przez Ciebie miejscu.
-- W przypadku partii pobranych z twoich kont i innych plików PGN z indeksem wyszukiwania {{label:Collections.SearchGames}} pokazuje te same partie w widoku bazy danych, z filtrami oraz statystykami graczy i debiutów. Dwukrotne kliknięcie takiego pliku na liście otwiera ten sam widok. Plik PGN pozostaje oryginałem: zmiany wprowadzone w tym widoku są w nim zapisywane.
+- W systemach Linux i macOS w przypadku partii pobranych z twoich kont i innych plików PGN z indeksem wyszukiwania {{label:Collections.SearchGames}} pokazuje te same partie w widoku bazy danych, z filtrami oraz statystykami graczy i debiutów. Dwukrotne kliknięcie takiego pliku na liście otwiera ten sam widok. Plik PGN pozostaje oryginałem: zmiany wprowadzone w tym widoku są w nim zapisywane.
 - Przeciągnij plik PGN lub pojedynczą partię na bazę danych, aby je do niej skopiować. Upuść pliki PGN z menedżera plików na bazę danych, aby je zaimportować, lub w dowolnym innym miejscu, aby otworzyć je w kartach szachownicy.
-- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} tworzy folder na Twoje bazy danych. Przeciągaj do niego bazy danych i foldery albo użyj {{label:Files.Move}}. Foldery są prawdziwymi folderami w Twoim folderze baz danych. Nowo pobrane własne partie online trafiają do {{label:Library.Folders.OnlineGames}}, a partie przeciwnika do {{label:Library.Folders.Opponents}}; możesz je przenieść w dowolne miejsce.
+- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} tworzy folder na Twoje bazy danych. Przeciągaj do niego bazy danych i foldery albo użyj {{label:Files.Move}}. Foldery są prawdziwymi folderami w Twoim folderze baz danych. Pobrane partie przeciwnika trafiają do {{label:Library.Folders.Opponents}}. Twoje własne partie online trafiają do {{label:Library.Folders.OnlineGames}}: w systemie Windows w Twoim folderze baz danych, w systemach Linux i macOS jako pliki PGN wśród Twoich plików. Partie możesz przenieść w dowolne miejsce.
 
 Podczas edycji pliku na tablicy analizy:
 - Zapisz zmiany przyciskiem zapisu na górnym pasku szachownicy (widocznym, gdy automatyczny zapis jest wyłączony, niedostępny lub nie powiódł się), przez {{label:Common.Save}} w menu aplikacji lub skrótem {{label:Settings.Keybinds.Actions.SAVE_FILE}}.

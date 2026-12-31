@@ -2,7 +2,7 @@
 id: library-and-files
 title: File e Biblioteca
 summary: Configura una cartella di lavoro, crea e organizza file PGN, apri e salva partite e gestisci il cestino.
-source: 94a714b80b5d7607
+source: ea0025a9a75510d5
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) riunisce i file PGN del tuo spazio di lavoro (partite, repertori, tornei, puzzle e altri file) e i tuoi database di partite.
@@ -14,9 +14,9 @@ Su [[page:library]]:
 - Usa il campo {{label:Common.Search}} e il menu {{label:Files.FileType}} per filtrare per tipo di file o {{label:Library.GamesDatabase}}.
 - Seleziona un file per visualizzarne l’anteprima delle partite (l’anteprima può nascondere le mosse con il pulsante a forma di occhio, [[setting:hide-preview-moves]]), aprirlo sulla scacchiera di analisi oppure usare {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} e {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} nell’anteprima di un file salva una copia identica del file, ad esempio un repertorio con tutte le sue varianti, nella posizione che scegli.
-- Per le partite scaricate dai tuoi account e gli altri file PGN con un indice di ricerca, {{label:Collections.SearchGames}} mostra le stesse partite nella vista database, con filtri e statistiche su giocatori e aperture. Un doppio clic su un file di questo tipo nell’elenco apre la stessa vista. Il file PGN resta l’originale: le modifiche che fai lì vengono salvate nel file.
+- Su Linux e macOS, per le partite scaricate dai tuoi account e gli altri file PGN con un indice di ricerca, {{label:Collections.SearchGames}} mostra le stesse partite nella vista database, con filtri e statistiche su giocatori e aperture. Un doppio clic su un file di questo tipo nell’elenco apre la stessa vista. Il file PGN resta l’originale: le modifiche che fai lì vengono salvate nel file.
 - Trascina un file PGN o una singola partita su un database per copiarli al suo interno. Rilascia file PGN dal gestore dei file su un database per importarli, oppure in qualsiasi altro punto per aprirli come schede scacchiera.
-- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} crea una cartella per i tuoi database. Trascina al suo interno database e cartelle oppure usa {{label:Files.Move}}. Le cartelle sono vere cartelle nella tua cartella dei database. I nuovi download delle tue partite online finiscono in {{label:Library.Folders.OnlineGames}}, le partite di un avversario in {{label:Library.Folders.Opponents}}; puoi spostarle dove vuoi.
+- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} crea una cartella per i tuoi database. Trascina al suo interno database e cartelle oppure usa {{label:Files.Move}}. Le cartelle sono vere cartelle nella tua cartella dei database. Le partite scaricate di un avversario finiscono in {{label:Library.Folders.Opponents}}. Le tue partite online finiscono in {{label:Library.Folders.OnlineGames}}: su Windows nella tua cartella dei database, su Linux e macOS come file PGN tra i tuoi file. Puoi spostare le partite dove vuoi.
 
 Mentre modifichi un file sulla scacchiera di analisi:
 - Salva le modifiche con il pulsante di salvataggio nella barra superiore della scacchiera (visibile quando il salvataggio automatico è disattivato, non disponibile o non è riuscito), {{label:Common.Save}} nel menu dell’applicazione, oppure con la scorciatoia {{label:Settings.Keybinds.Actions.SAVE_FILE}}.

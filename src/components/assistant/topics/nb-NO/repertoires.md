@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, se kapitlene som ett tre eller som en liste, sorter linjene i grupper, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Partiene i en repertoarfil kalles kapitler, for eksempel ett per variant. Når du åpner en repertoarfil, vises alle kapitlene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}. Med [[setting:default-repertoire-panel-tab]] velger du et annet panel.
@@ -96,5 +96,5 @@ Navngitte stillinger og én del av treet:
 Grenser for et stort tre:
 - Bibliotekssynkronisering laster opp et repertoar som enhver annen fil. Nettstedet godtar maksimalt 20 000 trekk per parti, 40 nøstede varianter og 5 MB per fil, og viser verken stillingsnavn eller sammenfolding.
 - Coach leser maksimalt rundt 8 KB av repertoaret nedenfor stillingen du spør om. Nær starten av et stort tre er det bare en del, og Coach får beskjed om dette.
-- Et repertoar som er for stort til å slås sammen (mer enn 2 000 kapitler eller 32 MB), eller der kapitlene starter fra forskjellige stillinger, viser grunnen og kapitlene sine i stedet for et tre.
+- Et repertoar som er for stort til å slås sammen (for eksempel mer enn 2 000 kapitler, 32 MB eller 100 000 stillinger), viser grunnen og kapitlene sine i stedet for et tre. Det samme skjer når kapitlene starter fra forskjellige stillinger og ingen av dem fra den vanlige utgangsstillingen.
 - Et åpent tre lagres også i appens øktlagring. Et tre nær 100 000 trekk kan overskride denne lagringen; da varsler appen, mens selve filen forblir lagret.

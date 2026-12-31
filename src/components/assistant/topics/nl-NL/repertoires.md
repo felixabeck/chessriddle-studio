@@ -2,7 +2,7 @@
 id: repertoires
 title: Openingsrepertoires
 summary: Maak een repertoire, bekijk de hoofdstukken als boom of lijst, verdeel varianten over groepen, importeer en voeg varianten toe, benoem stellingen en werk aan één deel, bouw dekking op met een referentiedatabase, oefen met gespreid herhalen, houd meerdere eigen antwoorden in één stelling, en volg open varianten en zetverwisselingen. Lijsten tonen de varianten na een stelling en de stellingen met meerdere antwoorden van jou.
-source: 12fc4407a267c1b3
+source: f243b9130878ff8a
 ---
 
 Repertoires zijn PGN-bestanden van het type Repertoire die de tabs {{label:Board.Tabs.Repertoire}} en {{label:Board.Tabs.Practice}} aan het analysebord toevoegen. De partijen van een repertoirebestand heten hoofdstukken, bijvoorbeeld één per variant. Als je een repertoirebestand opent, worden alle hoofdstukken samengevoegd tot één boom getoond (zie hieronder). Het bord van een repertoire opent met {{label:Board.Tabs.Repertoire}}. Met [[setting:default-repertoire-panel-tab]] kies je een ander paneel.
@@ -96,5 +96,5 @@ Benoemde stellingen en één deel van de boom:
 Grenzen van een grote boom:
 - De synchronisatie van de Bibliotheek uploadt een repertoire net als elk ander bestand. De website accepteert hoogstens 20.000 zetten per partij, 40 geneste varianten en 5 MB per bestand, en toont geen namen van stellingen en geen ingeklapte delen.
 - De Coach leest hoogstens ongeveer 8 KB van het repertoire na de stelling waarnaar je vraagt. Dicht bij het begin van een grote boom is dat maar een deel, en dat wordt de Coach verteld.
-- Een repertoire dat te groot is om samen te voegen (meer dan 2.000 hoofdstukken of 32 MB) of waarvan de hoofdstukken vanuit verschillende stellingen beginnen, toont in plaats van een boom de reden en de hoofdstukken.
+- Een repertoire dat te groot is om samen te voegen (bijvoorbeeld meer dan 2.000 hoofdstukken, 32 MB of 100.000 stellingen) toont in plaats van een boom de reden en de hoofdstukken. Hetzelfde gebeurt als de hoofdstukken vanuit verschillende stellingen beginnen en geen ervan vanuit de normale beginstelling.
 - Een open boom wordt ook in de sessieopslag van de app bewaard. Een boom van bijna 100.000 zetten kan die opslag overschrijden; de app waarschuwt dan, en het bestand zelf blijft opgeslagen.

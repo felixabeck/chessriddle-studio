@@ -2,7 +2,7 @@
 id: library-and-files
 title: Fichiers et Bibliothèque
 summary: Configurez un dossier de travail, créez et organisez des fichiers PGN, ouvrez et enregistrez des parties et gérez la corbeille.
-source: 94a714b80b5d7607
+source: ea0025a9a75510d5
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) rassemble les fichiers PGN de votre espace de travail (parties, répertoires, tournois, problèmes et autres fichiers) ainsi que vos bases de parties.
@@ -14,9 +14,9 @@ Sur [[page:library]] :
 - Utilisez le champ {{label:Common.Search}} et le menu {{label:Files.FileType}} pour filtrer par type de fichier ou par {{label:Library.GamesDatabase}}.
 - Sélectionnez un fichier pour prévisualiser ses parties (l’aperçu peut masquer les coups avec le bouton œil, [[setting:hide-preview-moves]]), l’ouvrir sur l’échiquier d’analyse ou utiliser {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} et {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} dans l’aperçu d’un fichier enregistre une copie identique du fichier, par exemple un répertoire avec toutes ses variantes, à l’emplacement de votre choix.
-- Pour les parties téléchargées depuis vos comptes et les autres fichiers PGN avec un index de recherche, {{label:Collections.SearchGames}} affiche les mêmes parties dans la vue de base de données, avec des filtres et des statistiques sur les joueurs et les ouvertures. Un double-clic sur un tel fichier dans la liste ouvre la même vue. Le fichier PGN reste l’original : les modifications que vous y faites y sont enregistrées.
+- Sous Linux et macOS, pour les parties téléchargées depuis vos comptes et les autres fichiers PGN avec un index de recherche, {{label:Collections.SearchGames}} affiche les mêmes parties dans la vue de base de données, avec des filtres et des statistiques sur les joueurs et les ouvertures. Un double-clic sur un tel fichier dans la liste ouvre la même vue. Le fichier PGN reste l’original : les modifications que vous y faites y sont enregistrées.
 - Faites glisser un fichier PGN ou une seule partie sur une base de données pour les y copier. Déposez des fichiers PGN depuis le gestionnaire de fichiers sur une base de données pour les importer, ou ailleurs pour les ouvrir dans des onglets d’échiquier.
-- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} crée un dossier pour vos bases de données. Faites-y glisser des bases de données et des dossiers, ou utilisez {{label:Files.Move}}. Ces dossiers sont de vrais dossiers dans votre dossier de bases de données. Les nouveaux téléchargements de vos propres parties en ligne vont dans {{label:Library.Folders.OnlineGames}}, les parties d’un adversaire dans {{label:Library.Folders.Opponents}} ; vous pouvez les déplacer où vous voulez.
+- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} crée un dossier pour vos bases de données. Faites-y glisser des bases de données et des dossiers, ou utilisez {{label:Files.Move}}. Ces dossiers sont de vrais dossiers dans votre dossier de bases de données. Les parties téléchargées d’un adversaire vont dans {{label:Library.Folders.Opponents}}. Vos propres parties en ligne vont dans {{label:Library.Folders.OnlineGames}} : sous Windows dans votre dossier de bases de données, sous Linux et macOS sous forme de fichiers PGN parmi vos fichiers. Vous pouvez déplacer les parties où vous voulez.
 
 Lorsque vous modifiez un fichier sur l’échiquier d’analyse :
 - Enregistrez vos modifications via le bouton d’enregistrement de la barre supérieure de l’échiquier (affiché lorsque l’enregistrement automatique est désactivé, indisponible ou a échoué), {{label:Common.Save}} dans le menu de l’application, ou le raccourci {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
