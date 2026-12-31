@@ -44898,6 +44898,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Proof:** the new tests in `keybinds.test.ts`, `keybinds.macos.test.tsx`, `KeybindInput.test.tsx` and `TabCommands.test.tsx` failed with the old behaviour put back and pass with the fix. `e2e/settings-responsive.spec.ts` records F11, Alt+9 and Ctrl+1 in the Playwright container (Chromium). The macOS behaviour is covered by unit tests only, not seen on a Mac.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"ed88df113eea383812f29be8b69434602f54e72eb5ffc5432949e77bc4718f91","header_sha256":"fd1934de9446b51bb36b418173876cdd2fc4e939d36be3dbfbdb89bda0c19c13","header_status":"handled","input_sha256":"d61dd53fae7feccd02938c0068420d08d42775891925576c9a6e3811bf49c028","kind":"mutation-receipt","operation":"a2eef632157347464dee27d11f6407b077a335294f37b8a409f75e395301b747","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-75"],"target":"f-20261230-75","v":1} -->
 
+* **Commit:** after the rebase the fix is the commit "fix(shortcuts): treat the app's fixed keys as taken in Settings"; `2c2b6de20` was its hash before.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"51bf5208bc838aad73c081035d216a711c61157c619187aed9599daf139739cc","input_sha256":"26f7b0d7d087015c4b905aeb78197b1e009832a2b76607e520e44ffc51e57d0d","kind":"mutation-receipt","operation":"bd86d8ef9534d5cd399cbd9a36c2de62b473990f95d200d1fe98d77e1a4fcfe5","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-75"],"target":"f-20261230-75","v":1} -->
+
 ### On a German or other non-US keyboard, a recorded punctuation or umlaut key is shown under the name of another key
 
 * **ID:** f-20261230-76 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
