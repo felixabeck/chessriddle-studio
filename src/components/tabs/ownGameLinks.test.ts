@@ -315,6 +315,15 @@ describe("a Chess.com game", () => {
         expect(mocks.downloadInAccountTurn).not.toHaveBeenCalled();
     });
 
+    test("tagged with the variant name normal is standard chess", async () => {
+        const own = pgn({ Site: "Chess.com", Date: "2026.12.20", Variant: "normal" });
+        stored = [copy()];
+
+        expect(await open(chessCom, own)).toEqual({ status: "handled" });
+
+        expect(openedGame()).toEqual([stored[0]]);
+    });
+
     test("from another start position is another game", async () => {
         const fen = "brkbqrnn/pppppppp/8/8/8/8/PPPPPPPP/BRKBQRNN w";
         const other = fen.replace("brkbqrnn", "rbkbqrnn").replace("BRKBQRNN", "RBKBQRNN");

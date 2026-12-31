@@ -35,6 +35,7 @@ const CHESS_COM_RETRY_WAITS_MS = [0, 4_000, 8_000];
 const STORED_VARIANTS = new Set([
     "",
     "standard",
+    "normal",
     "chess",
     "chess960",
     "chess 960",

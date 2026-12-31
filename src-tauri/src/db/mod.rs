@@ -629,11 +629,14 @@ pub struct TempGame {
 }
 
 /// Whether a `[Variant]` tag names chess Studio replays: standard chess, or Chess960 and set-up
-/// games, whose start position comes with their `[FEN]` tag.
+/// games, whose start position comes with their `[FEN]` tag. `normal` is standard chess as XBoard
+/// and WinBoard write it (the older TCEC games carry it). `STORED_VARIANTS` in
+/// `src/components/tabs/ownGameLinks.ts` is the same list.
 pub(super) fn is_supported_variant(variant: &str) -> bool {
     matches!(
         variant.trim().to_ascii_lowercase().as_str(),
         "" | "standard"
+            | "normal"
             | "chess"
             | "chess960"
             | "chess 960"

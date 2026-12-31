@@ -312,11 +312,12 @@ mod tests {
     }
 
     #[test]
-    fn a_variant_studio_cannot_replay_is_skipped_and_chess960_is_kept() {
+    fn a_variant_studio_cannot_replay_is_skipped_and_chess960_and_normal_are_kept() {
         let db = &mut setup_test_db();
         let mut importer = Importer::new(None);
         let pgn = "[Variant \"Atomic\"]\n[White \"A, B\"]\n[Black \"C, D\"]\n\n1. e4 e5 *\n\n\
-                   [Variant \"Chess960\"]\n[White \"A, B\"]\n[Black \"C, D\"]\n\n1. e4 e5 *\n\n";
+                   [Variant \"Chess960\"]\n[White \"A, B\"]\n[Black \"C, D\"]\n\n1. e4 e5 *\n\n\
+                   [Variant \"normal\"]\n[White \"A, B\"]\n[Black \"C, D\"]\n\n1. d4 d5 *\n\n";
         let kept: Vec<_> = BufferedReader::new(pgn.as_bytes())
             .into_iter(&mut importer)
             .map(|game| game.unwrap())
@@ -325,6 +326,6 @@ mod tests {
         kept.into_iter().flatten().for_each(|game| {
             game.insert_to_db(db).unwrap();
         });
-        assert_eq!(games::table.count().get_result::<i64>(db).unwrap(), 1);
+        assert_eq!(games::table.count().get_result::<i64>(db).unwrap(), 2);
     }
 }
