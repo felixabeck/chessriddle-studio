@@ -2,13 +2,13 @@
 id: import-game
 title: 匯入對局
 summary: 從 PGN 檔案、貼上的 PGN 文字、Lichess 或 Chess.com 網址、FEN 局面，或手寫紀錄紙的照片或 PDF 掃描檔匯入對局。
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 若要匯入對局或局面，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.ImportGame.Button}} 以開啟 {{label:Home.Card.ImportGame.Title}} 對話方塊。您也可以透過 {{label:Menu.File}} -> {{label:Menu.File.OpenFile}}（或 {{label:Settings.Keybinds.Actions.OPEN_FILE}} 快捷鍵）直接開啟 PGN 檔案。如果 AI 功能可用，你也可以直接讀取記錄紙：在 [[page:library]] 的資料庫詳細資訊中點選 {{label:Databases.NewGame}} 旁邊的 {{label:Import.PhotoGame}}，或選擇 {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}}（或使用 {{label:Settings.Keybinds.Actions.PHOTO_GAME}} 快捷鍵）。
 
 在 {{label:Home.Card.ImportGame.Title}} 對話方塊中，選擇以下選項之一：
-- **PGN**：從電腦選取一個 {{label:Common.PGNFile}}，或將文字貼入 {{label:Common.PGNGame}}。勾選 {{label:Import.SaveToCollection}} 可將複本儲存至 [[page:library]] 的工作區資料夾，接著輸入 {{label:Common.Name}} 並選擇 {{label:Files.FileType}}。
+- **PGN**：從電腦選取一個 {{label:Common.PGNFile}}，或將文字貼入 {{label:Common.PGNGame}}。勾選 {{label:Import.SaveToCollection}} 可將複本儲存至 [[page:library]] 的工作區資料夾，接著輸入 {{label:Common.Name}} 並選擇 {{label:Files.FileType}}。貼上的文字若包含多盤對局，一律會以檔案形式儲存至 [[page:library]]。
 - **{{label:Import.Online}}**：貼上 Lichess 或 Chess.com 的 {{label:Import.GameURL}} 以擷取對局並在分析棋盤上開啟。
 - **FEN**：貼上 FEN 字串，以從該局面開啟分析棋盤。
 - **{{label:Import.FromPhoto}}**（當 AI 功能可用時）：將 1 至 4 張手寫紀錄紙照片或 PDF 頁面辨識為新對局。這需要在 [[settings-category:coach]]（{{label:Settings.AI}}）中至少有一個 AI 連線。

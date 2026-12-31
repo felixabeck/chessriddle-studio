@@ -2,13 +2,13 @@
 id: import-game
 title: 対局をインポートする
 summary: PGN ファイル、貼り付けた PGN テキスト、Lichess または Chess.com の URL、FEN の局面、手書きの棋譜用紙の写真や PDF から対局をインポートします。
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 対局や局面をインポートするには、[[page:new-tab]] を開き、「{{label:Home.Card.ImportGame.Button}}」をクリックして「{{label:Home.Card.ImportGame.Title}}」ダイアログを開きます。{{label:Menu.File}} -> {{label:Menu.File.OpenFile}}（または「{{label:Settings.Keybinds.Actions.OPEN_FILE}}」のショートカット）で、PGN ファイルを直接開くこともできます。AI 機能が使えるときは、棋譜用紙の読み取りに直接進むこともできます。[[page:library]] のデータベースの詳細で「{{label:Databases.NewGame}}」の横の「{{label:Import.PhotoGame}}」をクリックするか、{{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}}（または「{{label:Settings.Keybinds.Actions.PHOTO_GAME}}」のショートカット）を選びます。
 
 「{{label:Home.Card.ImportGame.Title}}」ダイアログで、次のいずれかを選びます。
-- **PGN**: コンピューターから「{{label:Common.PGNFile}}」を選ぶか、「{{label:Common.PGNGame}}」にテキストを貼り付けます。「{{label:Import.SaveToCollection}}」にチェックを入れると、[[page:library]] の作業フォルダーにコピーを保存します。その場合は「{{label:Common.Name}}」を入力し、「{{label:Files.FileType}}」を選びます。
+- **PGN**: コンピューターから「{{label:Common.PGNFile}}」を選ぶか、「{{label:Common.PGNGame}}」にテキストを貼り付けます。「{{label:Import.SaveToCollection}}」にチェックを入れると、[[page:library]] の作業フォルダーにコピーを保存します。その場合は「{{label:Common.Name}}」を入力し、「{{label:Files.FileType}}」を選びます。複数の対局を含むテキストを貼り付けた場合は、常に [[page:library]] にファイルとして保存されます。
 - **{{label:Import.Online}}**: Lichess または Chess.com の「{{label:Import.GameURL}}」を貼り付けると、対局を取得して分析盤で開きます。
 - **FEN**: FEN 文字列を貼り付けると、その局面から始まる分析盤を開きます。
 - **{{label:Import.FromPhoto}}**（AI 機能が使えるとき）: 手書きの棋譜用紙の写真または PDF ページを 1～4 枚読み取り、新しい対局にします。[[settings-category:coach]]（{{label:Settings.AI}}）に AI 接続が 1 つ以上必要です。

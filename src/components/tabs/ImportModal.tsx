@@ -1,4 +1,5 @@
 import { Button, Checkbox, Group, SimpleGrid, Stack, Text, TextInput } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
 import { type FenError, makeFen, parseFen } from "chessops/fen";
 import { useAtomValue, useStore } from "jotai";
 import { useEffect, useState } from "react";
@@ -12,14 +13,16 @@ import {
 import { match } from "ts-pattern";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { remoteFailureMessage } from "@/components/files/remoteHttpGuidance";
+import { pastedGameName } from "@/components/boards/pasteGame";
 import { normalizeError } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { addRecentFileAtom, effectiveOwnNamesAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { beginFileOpen } from "@/state/fileStructureChange";
 import { seedOwnOrientation } from "@/state/ownGamesIdentity";
-import { parsePGN } from "@/utils/chess";
+import { parseMainLineLegalGame, parsePGN } from "@/utils/chess";
 import { getChesscomGame } from "@/utils/chess.com/api";
 import { translateChessopsError } from "@/utils/chessops";
 import { createFile, ensureFileWorkspace, getFileGameName, loadFileGame } from "@/utils/files";
@@ -177,6 +180,77 @@ export default function ImportModal({
     }
   }
 
+  /**
+   * Stores the pasted text in the PGN collection and opens it in place of the New tab.
+   * `announcedGames` is given when the player did not ask for a file: a notice then names the file
+   * and this number of games.
+   */
+  async function storePastedText(
+    submittingOwnerId: string,
+    { announcedGames }: { announcedGames?: number } = {},
+  ) {
+    const workspace = await acquireImportWorkspace();
+    if (!workspace) return;
+    const created = await createFile({
+      filename: save ? filename : `import-${Date.now()}`,
+      filetype: save ? filetype : "game",
+      content: { kind: "text", pgn },
+      workspace,
+      parent: workspace,
+      listingCache,
+    });
+    if (created.isErr) {
+      reportImportError(created.error, { field: save, stage: "create" });
+      return;
+    }
+    if (announcedGames !== undefined) {
+      notifications.show({
+        message: t("Import.StoredSeveralGames", {
+          count: announcedGames,
+          name: created.value.name,
+        }),
+      });
+    }
+    await openFile(created.value, setTabs, { ownerId: submittingOwnerId, store });
+  }
+
+  /**
+   * One pasted game opens unsaved, like a link. An unsaved tab holds one game only, so text with
+   * several is stored even without "Save to collection".
+   */
+  async function importPastedText(submittingOwnerId: string) {
+    if (save) {
+      await storePastedText(submittingOwnerId);
+      return;
+    }
+    const outcome = await tauri.lexPgnGames(pgn, 1);
+    if (outcome.status === "tooManyGames") {
+      await storePastedText(submittingOwnerId, { announcedGames: outcome.count });
+      return;
+    }
+    const game = outcome.games[0];
+    if (game?.status !== "ok") {
+      // Also games without tag lines between them, which nothing in Studio can tell apart.
+      reportImportError(new Error(t("Import.NoReadableGame")));
+      return;
+    }
+    const parsed = parseMainLineLegalGame(game.tokens);
+    if (!parsed) {
+      reportImportError(new Error(t("Board.Paste.IllegalMove")));
+      return;
+    }
+    const { tree, shortened } = parsed;
+    seedOwnOrientation(tree.headers, store.get(effectiveOwnNamesAtom));
+    const result = replaceImportedTab(
+      submittingOwnerId,
+      { name: pastedGameName(tree.headers, t), gameOrigin: { kind: "none" }, type: "analysis" },
+      tree,
+    );
+    if (shortened && result?.kind === "committed") {
+      notifications.show({ message: t("Board.Paste.VariationShortened") });
+    }
+  }
+
   async function handleSubmit() {
     const submittingOwnerId = ownerId;
     const isRepertoireImport = importType === "PGN" && save && filetype === "repertoire";
@@ -295,21 +369,7 @@ export default function ImportModal({
               endSourceOpen();
             }
           } else {
-            const workspace = await acquireImportWorkspace();
-            if (!workspace) return;
-            const created = await createFile({
-              filename: save ? filename : `import-${Date.now()}`,
-              filetype: save ? filetype : "game",
-              content: { kind: "text", pgn },
-              workspace,
-              parent: workspace,
-              listingCache,
-            });
-            if (created.isErr) {
-              reportImportError(created.error, { field: save, stage: "create" });
-              return;
-            }
-            await openFile(created.value, setTabs);
+            await importPastedText(submittingOwnerId);
           }
         }
       } else if (importType === "Link") {

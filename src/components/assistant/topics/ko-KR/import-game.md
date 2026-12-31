@@ -2,13 +2,13 @@
 id: import-game
 title: 대국 불러오기
 summary: PGN 파일, 붙여넣은 PGN 텍스트, Lichess 또는 Chess.com URL, FEN 포지션, 또는 손글씨 기보 사진이나 PDF 스캔에서 대국 불러오기.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 대국이나 포지션을 불러오려면 [[page:new-tab]]을 열고 {{label:Home.Card.ImportGame.Button}}을(를) 클릭하여 {{label:Home.Card.ImportGame.Title}} 대화상자를 여세요. {{label:Menu.File}} -> {{label:Menu.File.OpenFile}}(또는 {{label:Settings.Keybinds.Actions.OPEN_FILE}} 단축키)로 PGN 파일을 직접 열 수도 있습니다. AI 기능을 사용할 수 있으면 기보지 읽기로 바로 갈 수도 있습니다. [[page:library]]에서 데이터베이스 세부 정보의 {{label:Databases.NewGame}} 옆에 있는 {{label:Import.PhotoGame}}을 클릭하거나 {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}}(또는 {{label:Settings.Keybinds.Actions.PHOTO_GAME}} 단축키)을 선택하세요.
 
 {{label:Home.Card.ImportGame.Title}} 대화상자에서 옵션 중 하나를 선택하세요:
-- **PGN**: 컴퓨터에서 {{label:Common.PGNFile}}을(를) 선택하거나 {{label:Common.PGNGame}}에 텍스트를 붙여넣습니다. [[page:library]]의 작업 폴더에 사본을 저장하려면 {{label:Import.SaveToCollection}}을(를) 선택하고 {{label:Common.Name}}을 입력한 뒤 {{label:Files.FileType}}을(를) 고르세요.
+- **PGN**: 컴퓨터에서 {{label:Common.PGNFile}}을(를) 선택하거나 {{label:Common.PGNGame}}에 텍스트를 붙여넣습니다. [[page:library]]의 작업 폴더에 사본을 저장하려면 {{label:Import.SaveToCollection}}을(를) 선택하고 {{label:Common.Name}}을 입력한 뒤 {{label:Files.FileType}}을(를) 고르세요. 여러 대국이 들어 있는 텍스트를 붙여넣으면 항상 [[page:library]]에 파일로 저장됩니다.
 - **{{label:Import.Online}}**: Lichess 또는 Chess.com {{label:Import.GameURL}}을(를) 붙여넣어 대국을 가져오고 분석 보드에서 엽니다.
 - **FEN**: FEN 문자열을 붙여넣어 해당 포지션에서 시작하는 분석 보드를 엽니다.
 - **{{label:Import.FromPhoto}}**(AI 기능을 사용할 수 있을 때): 손글씨 기보 사진 또는 PDF 페이지 1~4장을 새 대국으로 옮겨 적습니다. [[settings-category:coach]] ({{label:Settings.AI}})에 AI 연결이 하나 이상 필요합니다.

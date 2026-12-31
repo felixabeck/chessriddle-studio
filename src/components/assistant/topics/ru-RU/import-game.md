@@ -2,13 +2,13 @@
 id: import-game
 title: Импорт партии
 summary: Импорт партии из PGN-файла, вставленного текста PGN, ссылки Lichess или Chess.com, позиции FEN либо фотографий или PDF-сканов рукописного бланка партии.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Чтобы импортировать партию или позицию, откройте [[page:new-tab]] и нажмите {{label:Home.Card.ImportGame.Button}}, чтобы открыть окно {{label:Home.Card.ImportGame.Title}}. Вы также можете открыть PGN-файл напрямую через {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (или по горячей клавише {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Когда функции ИИ доступны, можно сразу перейти к распознаванию бланка: нажмите {{label:Import.PhotoGame}} рядом с {{label:Databases.NewGame}} в сведениях о базе данных в [[page:library]] или выберите {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (или сочетание клавиш {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 В окне {{label:Home.Card.ImportGame.Title}} выберите один из вариантов:
-- **PGN**: выберите {{label:Common.PGNFile}} на компьютере или вставьте текст в поле {{label:Common.PGNGame}}. Отметьте {{label:Import.SaveToCollection}}, чтобы сохранить копию в рабочую папку в [[page:library]], затем введите {{label:Common.Name}} и выберите {{label:Files.FileType}}.
+- **PGN**: выберите {{label:Common.PGNFile}} на компьютере или вставьте текст в поле {{label:Common.PGNGame}}. Отметьте {{label:Import.SaveToCollection}}, чтобы сохранить копию в рабочую папку в [[page:library]], затем введите {{label:Common.Name}} и выберите {{label:Files.FileType}}. Вставленный текст с несколькими партиями всегда сохраняется как файл в [[page:library]].
 - **{{label:Import.Online}}**: вставьте {{label:Import.GameURL}} с Lichess или Chess.com, чтобы загрузить партию и открыть её на доске анализа.
 - **FEN**: вставьте строку FEN, чтобы открыть доску анализа с этой позицией.
 - **{{label:Import.FromPhoto}}** (когда функции ИИ доступны): распознайте от 1 до 4 фотографий или страниц PDF рукописного бланка партии в новую партию. Для этого нужно хотя бы одно подключение ИИ в разделе [[settings-category:coach]] ({{label:Settings.AI}}).

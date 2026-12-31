@@ -2,13 +2,13 @@
 id: import-game
 title: Importere et parti
 summary: Importer et parti fra en PGN-fil, innlimt PGN-tekst, en Lichess- eller Chess.com-URL, en FEN-stilling eller bilder eller PDF-skanninger av et håndskrevet noteringsskjema.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 For å importere et parti eller en stilling åpner du [[page:new-tab]] og klikker {{label:Home.Card.ImportGame.Button}} for å åpne dialogen {{label:Home.Card.ImportGame.Title}}. Du kan også åpne en PGN-fil direkte fra {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (eller hurtigtasten {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Når AI-funksjoner er tilgjengelige, kan du også gå rett til å lese et noteringsskjema: klikk {{label:Import.PhotoGame}} ved siden av {{label:Databases.NewGame}} i detaljene til en database i [[page:library]], eller velg {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (eller snarveien {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 Velg ett av alternativene i dialogen {{label:Home.Card.ImportGame.Title}}:
-- **PGN**: Velg en {{label:Common.PGNFile}} fra datamaskinen eller lim inn tekst i {{label:Common.PGNGame}}. Kryss av for {{label:Import.SaveToCollection}} for å lagre en kopi i arbeidsmappen i [[page:library]], skriv inn et {{label:Common.Name}} og velg en {{label:Files.FileType}}.
+- **PGN**: Velg en {{label:Common.PGNFile}} fra datamaskinen eller lim inn tekst i {{label:Common.PGNGame}}. Kryss av for {{label:Import.SaveToCollection}} for å lagre en kopi i arbeidsmappen i [[page:library]], skriv inn et {{label:Common.Name}} og velg en {{label:Files.FileType}}. Innlimt tekst med flere partier lagres alltid som en fil i [[page:library]].
 - **{{label:Import.Online}}**: Lim inn en {{label:Import.GameURL}} fra Lichess eller Chess.com for å hente partiet og åpne det på et analysebrett.
 - **FEN**: Lim inn en FEN-streng for å åpne et analysebrett fra den stillingen.
 - **{{label:Import.FromPhoto}}** (når KI-funksjoner er tilgjengelige): Tolk 1 til 4 bilder eller PDF-sider av et håndskrevet noteringsskjema til et nytt parti. Dette krever minst én KI-tilkobling i [[settings-category:coach]] ({{label:Settings.AI}}).

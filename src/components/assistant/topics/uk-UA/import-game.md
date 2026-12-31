@@ -2,13 +2,13 @@
 id: import-game
 title: Імпорт партії
 summary: Імпортуйте партію з файлу PGN, вставленого тексту PGN, посилання Lichess чи Chess.com, позиції FEN або фотографій чи PDF-сканів рукописного бланку партії.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Щоб імпортувати партію або позицію, відкрийте [[page:new-tab]] та натисніть {{label:Home.Card.ImportGame.Button}}, щоб відкрити діалог {{label:Home.Card.ImportGame.Title}}. Ви також можете відкрити файл PGN безпосередньо через {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (або комбінацію клавіш {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Коли функції ШІ доступні, можна одразу перейти до розпізнавання бланка: натисніть {{label:Import.PhotoGame}} поруч із {{label:Databases.NewGame}} у відомостях бази даних у [[page:library]] або виберіть {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (чи комбінацію клавіш {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 У діалозі {{label:Home.Card.ImportGame.Title}} виберіть один із варіантів:
-- **PGN**: виберіть {{label:Common.PGNFile}} на комп’ютері або вставте текст у поле {{label:Common.PGNGame}}. Позначте {{label:Import.SaveToCollection}}, щоб зберегти копію до робочої теки в [[page:library]], а потім введіть {{label:Common.Name}} і виберіть {{label:Files.FileType}}.
+- **PGN**: виберіть {{label:Common.PGNFile}} на комп’ютері або вставте текст у поле {{label:Common.PGNGame}}. Позначте {{label:Import.SaveToCollection}}, щоб зберегти копію до робочої теки в [[page:library]], а потім введіть {{label:Common.Name}} і виберіть {{label:Files.FileType}}. Вставлений текст із кількома партіями завжди зберігається як файл у [[page:library]].
 - **{{label:Import.Online}}**: вставте {{label:Import.GameURL}} із Lichess або Chess.com, щоб завантажити партію та відкрити її на дошці аналізу.
 - **FEN**: вставте рядок FEN, щоб відкрити дошку аналізу з цієї позиції.
 - **{{label:Import.FromPhoto}}** (коли функції ШІ доступні): розпізнайте від 1 до 4 фотографій або сторінок PDF рукописного бланку партії у нову партію. Для цього потрібне щонайменше одне підключення ШІ в розділі [[settings-category:coach]] ({{label:Settings.AI}}).

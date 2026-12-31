@@ -2,13 +2,13 @@
 id: import-game
 title: Importer une partie
 summary: Importez une partie depuis un fichier PGN, un texte PGN collé, une URL Lichess ou Chess.com, une position FEN ou des photos ou scans PDF d’une feuille de partie manuscrite.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Pour importer une partie ou une position, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.ImportGame.Button}} afin d’ouvrir la boîte de dialogue {{label:Home.Card.ImportGame.Title}}. Vous pouvez aussi ouvrir un fichier PGN directement depuis {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (ou avec le raccourci {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Lorsque les fonctions d’IA sont disponibles, vous pouvez aussi passer directement à la lecture d’une feuille de notation : cliquez sur {{label:Import.PhotoGame}} à côté de {{label:Databases.NewGame}} dans les détails d’une base de données de [[page:library]], ou choisissez {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (ou le raccourci {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 Dans la boîte de dialogue {{label:Home.Card.ImportGame.Title}}, choisissez l’une des options :
-- **PGN** : sélectionnez un {{label:Common.PGNFile}} sur votre ordinateur ou collez du texte dans {{label:Common.PGNGame}}. Cochez {{label:Import.SaveToCollection}} pour enregistrer une copie dans votre dossier de travail dans [[page:library]], puis saisissez un {{label:Common.Name}} et choisissez un {{label:Files.FileType}}.
+- **PGN** : sélectionnez un {{label:Common.PGNFile}} sur votre ordinateur ou collez du texte dans {{label:Common.PGNGame}}. Cochez {{label:Import.SaveToCollection}} pour enregistrer une copie dans votre dossier de travail dans [[page:library]], puis saisissez un {{label:Common.Name}} et choisissez un {{label:Files.FileType}}. Un texte collé contenant plusieurs parties est toujours enregistré comme fichier dans [[page:library]].
 - **{{label:Import.Online}}** : collez une {{label:Import.GameURL}} Lichess ou Chess.com pour récupérer la partie et l’ouvrir sur un échiquier d’analyse.
 - **FEN** : collez une chaîne FEN pour ouvrir un échiquier d’analyse à partir de cette position.
 - **{{label:Import.FromPhoto}}** (lorsque les fonctions d’IA sont disponibles) : transcrivez 1 à 4 photos ou pages PDF d’une feuille de partie manuscrite en une nouvelle partie. Cela nécessite au moins une connexion IA dans [[settings-category:coach]] ({{label:Settings.AI}}).

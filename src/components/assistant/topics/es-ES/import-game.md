@@ -2,13 +2,13 @@
 id: import-game
 title: Importar una partida
 summary: Importa una partida desde un archivo PGN, texto PGN pegado, una URL de Lichess o Chess.com, una posición FEN o fotos o escaneos PDF de una planilla manuscrita.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Para importar una partida o posición, abre [[page:new-tab]] y haz clic en {{label:Home.Card.ImportGame.Button}} para abrir el diálogo {{label:Home.Card.ImportGame.Title}}. También puedes abrir un archivo PGN directamente desde {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (o con el atajo {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Cuando las funciones de IA están disponibles, también puedes ir directamente a leer una planilla: haz clic en {{label:Import.PhotoGame}} junto a {{label:Databases.NewGame}} en los detalles de una base de datos en [[page:library]], o elige {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (o el atajo {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 En el diálogo {{label:Home.Card.ImportGame.Title}}, elige una de las opciones:
-- **PGN**: selecciona un {{label:Common.PGNFile}} de tu ordenador o pega el texto en {{label:Common.PGNGame}}. Marca {{label:Import.SaveToCollection}} para guardar una copia en tu carpeta de trabajo en [[page:library]], introduce un {{label:Common.Name}} y elige un {{label:Files.FileType}}.
+- **PGN**: selecciona un {{label:Common.PGNFile}} de tu ordenador o pega el texto en {{label:Common.PGNGame}}. Marca {{label:Import.SaveToCollection}} para guardar una copia en tu carpeta de trabajo en [[page:library]], introduce un {{label:Common.Name}} y elige un {{label:Files.FileType}}. El texto pegado con varias partidas siempre se guarda como archivo en [[page:library]].
 - **{{label:Import.Online}}**: pega una {{label:Import.GameURL}} de Lichess o Chess.com para obtener la partida y abrirla en un tablero de análisis.
 - **FEN**: pega una cadena FEN para abrir un tablero de análisis desde esa posición.
 - **{{label:Import.FromPhoto}}** (cuando las funciones de IA están disponibles): transcribe de 1 a 4 fotos o páginas PDF de una planilla manuscrita en una partida nueva. Requiere al menos una conexión de IA en [[settings-category:coach]] ({{label:Settings.AI}}).

@@ -2,13 +2,13 @@
 id: import-game
 title: Importare una partita
 summary: Importa una partita da un file PGN, da testo PGN incollato, da un URL di Lichess o Chess.com, da una posizione FEN oppure da foto o scansioni PDF di un formulario manoscritto.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Per importare una partita o una posizione, apri [[page:new-tab]] e fai clic su {{label:Home.Card.ImportGame.Button}} per aprire la finestra {{label:Home.Card.ImportGame.Title}}. Puoi anche aprire un file PGN direttamente da {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (o con la scorciatoia {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Quando le funzioni di IA sono disponibili, puoi anche passare direttamente alla lettura di un formulario: fai clic su {{label:Import.PhotoGame}} accanto a {{label:Databases.NewGame}} nei dettagli di un database in [[page:library]], oppure scegli {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (o la scorciatoia {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 Nella finestra {{label:Home.Card.ImportGame.Title}}, scegli una delle opzioni:
-- **PGN**: scegli un {{label:Common.PGNFile}} dal tuo computer o incolla il testo in {{label:Common.PGNGame}}. Seleziona {{label:Import.SaveToCollection}} per salvare una copia nella tua cartella di lavoro in [[page:library]], poi inserisci un {{label:Common.Name}} e scegli un {{label:Files.FileType}}.
+- **PGN**: scegli un {{label:Common.PGNFile}} dal tuo computer o incolla il testo in {{label:Common.PGNGame}}. Seleziona {{label:Import.SaveToCollection}} per salvare una copia nella tua cartella di lavoro in [[page:library]], poi inserisci un {{label:Common.Name}} e scegli un {{label:Files.FileType}}. Il testo incollato con più partite viene sempre salvato come file in [[page:library]].
 - **{{label:Import.Online}}**: incolla un {{label:Import.GameURL}} di Lichess o Chess.com per scaricare la partita e aprirla su una scacchiera di analisi.
 - **FEN**: incolla una stringa FEN per aprire una scacchiera di analisi da quella posizione.
 - **{{label:Import.FromPhoto}}** (quando le funzioni IA sono disponibili): trascrivi da 1 a 4 foto o pagine PDF di un formulario manoscritto in una nuova partita. Richiede almeno una connessione IA in [[settings-category:coach]] ({{label:Settings.AI}}).

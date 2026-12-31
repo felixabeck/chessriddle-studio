@@ -2,13 +2,13 @@
 id: import-game
 title: Oyun içe aktarma
 summary: PGN dosyasından, yapıştırılan PGN metninden, Lichess veya Chess.com bağlantısından, FEN konumundan ya da el yazısı notasyon kağıdının fotoğraflarından veya PDF taramalarından oyun içe aktarın.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Bir oyunu veya konumu içe aktarmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.ImportGame.Title}} iletişim kutusunu açmak üzere {{label:Home.Card.ImportGame.Button}} düğmesine tıklayın. Ayrıca {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} yolunu (veya {{label:Settings.Keybinds.Actions.OPEN_FILE}} kısayolunu) kullanarak doğrudan bir PGN dosyası açabilirsiniz. Yapay zekâ özellikleri kullanılabilir olduğunda doğrudan hamle kâğıdı okumaya da geçebilirsiniz: [[page:library]] içinde bir veritabanının ayrıntılarında {{label:Databases.NewGame}} yanındaki {{label:Import.PhotoGame}} düğmesine tıklayın veya {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} seçin (ya da {{label:Settings.Keybinds.Actions.PHOTO_GAME}} kısayolunu kullanın).
 
 {{label:Home.Card.ImportGame.Title}} iletişim kutusunda seçeneklerden birini seçin:
-- **PGN**: bilgisayarınızdan bir {{label:Common.PGNFile}} seçin veya metni {{label:Common.PGNGame}} alanına yapıştırın. [[page:library]] içindeki çalışma alanı klasörünüze bir kopya kaydetmek için {{label:Import.SaveToCollection}} kutusunu işaretleyin, ardından bir {{label:Common.Name}} girin ve bir {{label:Files.FileType}} seçin.
+- **PGN**: bilgisayarınızdan bir {{label:Common.PGNFile}} seçin veya metni {{label:Common.PGNGame}} alanına yapıştırın. [[page:library]] içindeki çalışma alanı klasörünüze bir kopya kaydetmek için {{label:Import.SaveToCollection}} kutusunu işaretleyin, ardından bir {{label:Common.Name}} girin ve bir {{label:Files.FileType}} seçin. Birden çok oyun içeren yapıştırılmış metin her zaman [[page:library]] içinde bir dosya olarak saklanır.
 - **{{label:Import.Online}}**: oyunu indirip analiz tahtasında açmak için bir Lichess veya Chess.com {{label:Import.GameURL}} bağlantısı yapıştırın.
 - **FEN**: o konumdan başlayan bir analiz tahtası açmak için bir FEN dizgesi yapıştırın.
 - **{{label:Import.FromPhoto}}** (yapay zeka özellikleri kullanılabilir olduğunda): el yazısı bir notasyon kağıdının 1 ila 4 fotoğrafını veya PDF sayfasını yeni bir oyuna aktarın. Bunun için [[settings-category:coach]] ({{label:Settings.AI}}) altında en az bir yapay zeka bağlantısı gerekir.

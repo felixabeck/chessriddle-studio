@@ -2,7 +2,7 @@ import { Result } from "@badrap/result";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { LexPgnGamesOutcome } from "@/bindings";
+import type { LexPgnGamesOutcome, Token } from "@/bindings";
 import { tabStorage } from "@/state/store/tabStorage";
 import { defaultTree } from "@/utils/treeReducer";
 import { hasFileOpenInFlight } from "@/state/fileStructureChange";
@@ -149,10 +149,12 @@ vi.mock("react-i18next", async () => {
   const { default: catalogue } = await import("@/translation/en-US.json");
   return {
     useTranslation: () => ({
-      t: (key: string, options?: { defaultValue?: string }) =>
+      t: (key: string, options?: { defaultValue?: string; count?: number; name?: string }) =>
         key === "Common.NameAlreadyUsed"
           ? catalogue.translation["Common.NameAlreadyUsed"]
-          : (options?.defaultValue ?? key),
+          : key === "Import.StoredSeveralGames"
+            ? `${key} ${options?.count} ${options?.name}`
+            : (options?.defaultValue ?? key),
     }),
   };
 });
@@ -335,6 +337,21 @@ async function pastePgn(pgn: string) {
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   });
   return textarea;
+}
+
+/** The backend counts two games in the next pasted text, whatever it says, so it is stored. */
+function pastedTextHoldsSeveralGames() {
+  fixtures.lexPgnGames.mockResolvedValueOnce({
+    status: "tooManyGames",
+    count: 2,
+  } satisfies LexPgnGamesOutcome);
+}
+
+function pastedTextHoldsOneGame(tokens: Token[]) {
+  fixtures.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens }],
+  } satisfies LexPgnGamesOutcome);
 }
 
 async function pressEnter(target: HTMLInputElement) {
@@ -687,6 +704,7 @@ test.each([
       (await vi.importActual<typeof import("@/utils/files")>("@/utils/files")).createFile,
     );
     const setOpen = await renderModal();
+    if (saveState === "unsaved") pastedTextHoldsSeveralGames();
     const textarea = await pastePgn(linkPgn);
     if (saveState === "saved") {
       await act(async () =>
@@ -741,6 +759,7 @@ test.each(["saved file", "pasted PGN"])(
         host.querySelector<HTMLInputElement>('[data-testid="save-to-collection"]')!.click(),
       );
     } else {
+      pastedTextHoldsSeveralGames();
       await pastePgn(linkPgn);
     }
     await clickSubmit();
@@ -845,6 +864,7 @@ test.each(["saved file", "pasted PGN"])(
         host.querySelector<HTMLInputElement>('[data-testid="save-to-collection"]')!.click(),
       );
     } else {
+      pastedTextHoldsSeveralGames();
       await pastePgn(linkPgn);
     }
     await clickSubmit();
@@ -1263,53 +1283,211 @@ test("shows an import failure inline while the modal is mounted", async () => {
   expect(fixtures.replaceNewTab).not.toHaveBeenCalled();
 });
 
-test.each([
-  { saveState: "unsaved", filename: expect.stringMatching(/^import-/), filetype: "game" },
-  { saveState: "saved", filename: "Najdorf repertoire", filetype: "game" },
-  {
-    saveState: "unsaved after toggling Save",
-    filename: expect.stringMatching(/^import-/),
-    filetype: "game",
-  },
-])(
-  "$saveState pasted PGN uses the text content variant and opens the created file",
-  async ({ saveState, filename, filetype }) => {
-    const workspace = { id: { id: "workspace" }, kind: "fileWorkspace" } as const;
-    fixtures.ensureFileWorkspace.mockResolvedValue(workspace);
-    fixtures.createFile.mockResolvedValue({ isErr: false, value: fixtures.file });
-    await renderModal();
+const pastedGame: Token[] = [
+  { type: "Header", value: { tag: "White", value: "Ada" } },
+  { type: "Header", value: { tag: "Black", value: "Bea" } },
+  { type: "San", value: "e4" },
+  { type: "Outcome", value: "*" },
+];
 
-    const pgn = '[Event "Pasted"]\n\n1. e4 *';
-    await pastePgn(pgn);
-    if (saveState !== "unsaved") {
-      await act(async () =>
-        host.querySelector<HTMLInputElement>('[data-testid="save-to-collection"]')!.click(),
-      );
+function expectNothingStored() {
+  expect(fixtures.ensureFileWorkspace).not.toHaveBeenCalled();
+  expect(fixtures.createFile).not.toHaveBeenCalled();
+  expect(fixtures.openFile).not.toHaveBeenCalled();
+  expect(fixtures.storeSet).not.toHaveBeenCalled();
+}
+
+test.each(["never ticked", "ticked and unticked again"])(
+  "one pasted game with Save %s replaces the New tab unsaved and stores nothing",
+  async (save) => {
+    fixtures.ownNames = new Set(["bea"]);
+    pastedTextHoldsOneGame(pastedGame);
+    await renderModal("owner-pasted");
+    await pastePgn("1. e4 *");
+    if (save !== "never ticked") {
+      const box = () =>
+        host.querySelector<HTMLInputElement>('[data-testid="save-to-collection"]')!.click();
+      await act(async () => box());
       await setInputValue(input("Common.Name"), "Najdorf repertoire");
-      if (saveState === "unsaved after toggling Save") {
-        await act(async () =>
-          host.querySelector<HTMLButtonElement>('[data-testid="mode-repertoire"]')!.click(),
-        );
-        await act(async () =>
-          host.querySelector<HTMLInputElement>('[data-testid="save-to-collection"]')!.click(),
-        );
-      }
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>('[data-testid="mode-repertoire"]')!.click(),
+      );
+      await act(async () => box());
     }
     await clickSubmit();
 
-    expect(fixtures.createFile).toHaveBeenCalledWith({
+    expect(fixtures.lexPgnGames).toHaveBeenCalledExactlyOnceWith("1. e4 *", 1);
+    expect(fixtures.replaceNewTab).toHaveBeenCalledExactlyOnceWith({
+      store: fixtures.store,
+      ownerId: "owner-pasted",
+      tab: { name: "Ada - Bea", gameOrigin: { kind: "none" }, type: "analysis" },
+      tree: expect.objectContaining({
+        headers: expect.objectContaining({ white: "Ada", orientation: "black" }),
+        root: expect.objectContaining({ children: [expect.objectContaining({ san: "e4" })] }),
+      }),
+    });
+    expectNothingStored();
+    expect(fixtures.notificationsShow).not.toHaveBeenCalled();
+  },
+);
+
+test("a pasted game without names is called Analysis Board", async () => {
+  pastedTextHoldsOneGame([{ type: "San", value: "e4" }]);
+  await renderModal();
+  await pastePgn("1. e4");
+  await clickSubmit();
+
+  expect(fixtures.replaceNewTab.mock.calls[0][0].tab.name).toBe("Home.Card.AnalysisBoard.Title");
+});
+
+test.each([
+  { result: { kind: "committed", id: "imported-tab" }, notices: 1 },
+  { result: { kind: "superseded" }, notices: 0 },
+])("a shortened variation is named when the game opened ($result.kind)", async (outcome) => {
+  fixtures.replaceNewTab.mockReturnValue(outcome.result);
+  pastedTextHoldsOneGame([
+    { type: "San", value: "e4" },
+    { type: "ParenOpen" },
+    { type: "San", value: "Ke5" },
+    { type: "ParenClose" },
+  ]);
+  await renderModal();
+  await pastePgn("1. e4 (1. Ke5)");
+  await clickSubmit();
+
+  expect(fixtures.replaceNewTab).toHaveBeenCalledOnce();
+  expect(fixtures.notificationsShow.mock.calls).toEqual(
+    Array.from({ length: outcome.notices }, () => [{ message: "Board.Paste.VariationShortened" }]),
+  );
+});
+
+test.each([
+  { text: "no game", games: [], message: "Import.NoReadableGame" },
+  {
+    text: "a game that cannot be lexed",
+    games: [{ status: "failed", message: "private diagnostic" }],
+    message: "Import.NoReadableGame",
+  },
+  {
+    text: "an illegal move",
+    games: [{ status: "ok", tokens: [{ type: "San", value: "Ke5" }] }],
+    message: "Board.Paste.IllegalMove",
+  },
+] satisfies {
+  text: string;
+  games: Extract<LexPgnGamesOutcome, { status: "games" }>["games"];
+  message: string;
+}[])("pasted text with $text shows why and stores nothing", async ({ games, message }) => {
+  fixtures.lexPgnGames.mockResolvedValueOnce({ status: "games", games });
+  const setOpen = await renderModal();
+  const textarea = await pastePgn("hello world");
+  await clickSubmit();
+
+  expect(host.textContent).toContain(message);
+  expect(host.textContent).not.toContain("private diagnostic");
+  expect(textarea.value).toBe("hello world");
+  expectNothingStored();
+  expect(fixtures.replaceNewTab).not.toHaveBeenCalled();
+  expect(setOpen).not.toHaveBeenCalled();
+});
+
+test("a refusal of the whole pasted text names its own reason and stores nothing", async () => {
+  const { TauriCommandError } = await import("@/platform/tauri");
+  fixtures.lexPgnGames.mockRejectedValueOnce(
+    new TauriCommandError({
+      tag: "backend-error",
+      category: "invalid-input",
+      message: "PGN string too large",
+    }),
+  );
+  const setOpen = await renderModal();
+  const textarea = await pastePgn("1. e4 *");
+  await clickSubmit();
+
+  expect(host.textContent).toContain("PGN string too large");
+  expect(host.textContent).not.toContain("Import.NoReadableGame");
+  expect(textarea.value).toBe("1. e4 *");
+  expectNothingStored();
+  expect(fixtures.replaceNewTab).not.toHaveBeenCalled();
+  expect(setOpen).not.toHaveBeenCalled();
+});
+
+test.each([
+  {
+    games: "one game",
+    outcome: { status: "games", games: [{ status: "ok", tokens: pastedGame }] },
+    openedFrom: () => fixtures.replaceNewTab.mock.calls[0][0].ownerId,
+  },
+  {
+    games: "several games",
+    outcome: { status: "tooManyGames", count: 2 },
+    openedFrom: () => fixtures.openFile.mock.calls[0][2].ownerId,
+  },
+] satisfies { games: string; outcome: LexPgnGamesOutcome; openedFrom: () => string }[])(
+  "pasted text with $games goes to the tab it was submitted from",
+  async ({ outcome, openedFrom }) => {
+    const read = deferred<LexPgnGamesOutcome>();
+    fixtures.lexPgnGames.mockReturnValueOnce(read.promise);
+    fixtures.ensureFileWorkspace.mockResolvedValue({ id: { id: "ws" }, kind: "fileWorkspace" });
+    fixtures.createFile.mockResolvedValue({ isErr: false, value: fixtures.file });
+    await renderModal("submitted-from");
+    await pastePgn("1. e4 *");
+    await clickSubmit();
+    await renderModal("another-tab");
+    await act(async () => read.resolve(outcome));
+
+    expect(openedFrom()).toBe("submitted-from");
+  },
+);
+
+test.each([
+  { save: false, filename: expect.stringMatching(/^import-\d+$/) },
+  { save: true, filename: "My games" },
+])(
+  "pasted text to store (Save ticked: $save) opens its file in place of the New tab",
+  async ({ save, filename }) => {
+    const workspace = { id: { id: "workspace" }, kind: "fileWorkspace" } as const;
+    fixtures.ensureFileWorkspace.mockResolvedValue(workspace);
+    fixtures.createFile.mockResolvedValue({ isErr: false, value: fixtures.file });
+    if (!save) pastedTextHoldsSeveralGames();
+    await renderModal("owner-pasted");
+    const pgn = '[Event "One"]\n\n1. e4 *\n\n[Event "Two"]\n\n1. d4 *';
+    await pastePgn(pgn);
+    const toggleSave = () =>
+      act(async () =>
+        host.querySelector<HTMLInputElement>('[data-testid="save-to-collection"]')!.click(),
+      );
+    await toggleSave();
+    await setInputValue(input("Common.Name"), "My games");
+    if (!save) {
+      // The name and type chosen before the tick was taken back count no longer.
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>('[data-testid="mode-repertoire"]')!.click(),
+      );
+      await toggleSave();
+    }
+    await clickSubmit();
+
+    expect(fixtures.createFile).toHaveBeenCalledExactlyOnceWith({
       filename,
       listingCache: expect.objectContaining({
         cache: expect.anything(),
         mutate: expect.any(Function),
       }),
-      filetype,
+      filetype: "game",
       content: { kind: "text", pgn },
       workspace,
       parent: workspace,
     });
+    expect(fixtures.openFile).toHaveBeenCalledExactlyOnceWith(fixtures.file, fixtures.setTabs, {
+      ownerId: "owner-pasted",
+      store: fixtures.store,
+    });
     expect(fixtures.replaceNewTab).not.toHaveBeenCalled();
-    expect(fixtures.openFile).toHaveBeenCalledExactlyOnceWith(fixtures.file, fixtures.setTabs);
+    // Only a file nobody asked for is announced.
+    expect(fixtures.notificationsShow.mock.calls).toEqual(
+      save ? [] : [[{ message: "Import.StoredSeveralGames 2 selected.pgn" }]],
+    );
   },
 );
 
@@ -1638,6 +1816,7 @@ test.each(["pasted", "pasted and saved", "chosen file saved"] as const)(
       new TauriCommandError({ tag: "backend-error", category: "io", message: "I/O failure" }),
     );
     const setOpen = await renderModal();
+    if (source === "pasted") pastedTextHoldsSeveralGames();
     if (source === "chosen file saved") await chooseFile();
     else await pastePgn("1. e4 *");
     if (source !== "pasted") {
@@ -1667,6 +1846,7 @@ test("a pasted PGN whose file cannot be created shows Files guidance instead of 
       new TauriCommandError({ tag: "backend-error", category: "io", message: "I/O failure" }),
     ),
   );
+  pastedTextHoldsSeveralGames();
   await renderModal();
   await pastePgn("1. e4 *");
   await clickSubmit();

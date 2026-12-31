@@ -2,13 +2,13 @@
 id: import-game
 title: 导入对局
 summary: 从 PGN 文件、粘贴的 PGN 文本、Lichess 或 Chess.com 链接、FEN 局面，或手写记录纸的照片或 PDF 扫描件导入对局。
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 要导入对局或局面，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.ImportGame.Button}} 以打开 {{label:Home.Card.ImportGame.Title}} 对话框。您也可以直接通过 {{label:Menu.File}} -> {{label:Menu.File.OpenFile}}（或 {{label:Settings.Keybinds.Actions.OPEN_FILE}} 快捷键）打开 PGN 文件。如果 AI 功能可用，你也可以直接读取记录纸：在 [[page:library]] 的数据库详情中点击 {{label:Databases.NewGame}} 旁边的 {{label:Import.PhotoGame}}，或选择 {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}}（或使用 {{label:Settings.Keybinds.Actions.PHOTO_GAME}} 快捷键）。
 
 在 {{label:Home.Card.ImportGame.Title}} 对话框中，选择以下选项之一：
-- **PGN**：从电脑中选择一个 {{label:Common.PGNFile}} 或将文本粘贴到 {{label:Common.PGNGame}} 中。勾选 {{label:Import.SaveToCollection}} 可将副本保存到 [[page:library]] 的工作区文件夹中，然后输入 {{label:Common.Name}} 并选择 {{label:Files.FileType}}。
+- **PGN**：从电脑中选择一个 {{label:Common.PGNFile}} 或将文本粘贴到 {{label:Common.PGNGame}} 中。勾选 {{label:Import.SaveToCollection}} 可将副本保存到 [[page:library]] 的工作区文件夹中，然后输入 {{label:Common.Name}} 并选择 {{label:Files.FileType}}。粘贴的文本若包含多盘对局，始终会作为文件保存到 [[page:library]] 中。
 - **{{label:Import.Online}}**：粘贴 Lichess 或 Chess.com 的 {{label:Import.GameURL}} 以获取对局并在分析棋盘中打开。
 - **FEN**：粘贴 FEN 字符串以从该局面打开分析棋盘。
 - **{{label:Import.FromPhoto}}**（当 AI 功能可用时）：将 1 至 4 张手写记录纸照片或 PDF 页面识别为新对局。这需要在 [[settings-category:coach]]（{{label:Settings.AI}}）中至少有一个 AI 连接。

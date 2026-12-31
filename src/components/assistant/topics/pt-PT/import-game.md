@@ -2,13 +2,13 @@
 id: import-game
 title: Importar uma partida
 summary: Importe uma partida a partir de um ficheiro PGN, texto PGN colado, um URL do Lichess ou Chess.com, uma posição FEN ou fotografias ou digitalizações PDF de uma folha de partida manuscrita.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Para importar uma partida ou posição, abra [[page:new-tab]] e clique em {{label:Home.Card.ImportGame.Button}} para abrir a janela {{label:Home.Card.ImportGame.Title}}. Também pode abrir um ficheiro PGN diretamente através de {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (ou do atalho {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Quando as funcionalidades de IA estão disponíveis, também pode ir diretamente para a leitura de uma folha de anotação: clique em {{label:Import.PhotoGame}} ao lado de {{label:Databases.NewGame}} nos detalhes de uma base de dados em [[page:library]], ou escolha {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (ou o atalho {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 Na janela {{label:Home.Card.ImportGame.Title}}, escolha uma das opções:
-- **PGN**: selecione um {{label:Common.PGNFile}} do seu computador ou cole texto em {{label:Common.PGNGame}}. Marque {{label:Import.SaveToCollection}} para guardar uma cópia na sua pasta de trabalho em [[page:library]], depois introduza um {{label:Common.Name}} e escolha um {{label:Files.FileType}}.
+- **PGN**: selecione um {{label:Common.PGNFile}} do seu computador ou cole texto em {{label:Common.PGNGame}}. Marque {{label:Import.SaveToCollection}} para guardar uma cópia na sua pasta de trabalho em [[page:library]], depois introduza um {{label:Common.Name}} e escolha um {{label:Files.FileType}}. O texto colado com várias partidas é sempre guardado como ficheiro em [[page:library]].
 - **{{label:Import.Online}}**: cole um {{label:Import.GameURL}} do Lichess ou do Chess.com para obter a partida e abri-la num tabuleiro de análise.
 - **FEN**: cole uma sequência FEN para abrir um tabuleiro de análise a partir dessa posição.
 - **{{label:Import.FromPhoto}}** (quando as funcionalidades de IA estão disponíveis): transcreva de 1 a 4 fotografias ou páginas PDF de uma folha de partida manuscrita para uma nova partida. Requer pelo menos uma ligação de IA em [[settings-category:coach]] ({{label:Settings.AI}}).

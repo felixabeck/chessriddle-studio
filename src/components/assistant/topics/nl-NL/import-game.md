@@ -2,13 +2,13 @@
 id: import-game
 title: Een partij importeren
 summary: Importeer een partij uit een PGN-bestand, geplakte PGN-tekst, een URL van Lichess of Chess.com, een FEN-stelling, of foto's of pdf-scans van een handgeschreven notatieformulier.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Open [[page:new-tab]] en klik op {{label:Home.Card.ImportGame.Button}} om het venster {{label:Home.Card.ImportGame.Title}} te openen en een partij of stelling te importeren. Je kunt een PGN-bestand ook rechtstreeks openen via {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (of met de sneltoets {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Als AI-functies beschikbaar zijn, kun je ook meteen een notatieformulier laten lezen: klik op {{label:Import.PhotoGame}} naast {{label:Databases.NewGame}} in de details van een database in [[page:library]], of kies {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (of de sneltoets {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 Kies in het venster {{label:Home.Card.ImportGame.Title}} een van de mogelijkheden:
-- **PGN**: kies een {{label:Common.PGNFile}} van je computer of plak tekst in {{label:Common.PGNGame}}. Vink {{label:Import.SaveToCollection}} aan om een kopie in je werkmap in [[page:library]] op te slaan, voer dan een {{label:Common.Name}} in en kies een {{label:Files.FileType}}.
+- **PGN**: kies een {{label:Common.PGNFile}} van je computer of plak tekst in {{label:Common.PGNGame}}. Vink {{label:Import.SaveToCollection}} aan om een kopie in je werkmap in [[page:library]] op te slaan, voer dan een {{label:Common.Name}} in en kies een {{label:Files.FileType}}. Geplakte tekst met meerdere partijen wordt altijd als bestand in [[page:library]] opgeslagen.
 - **{{label:Import.Online}}**: plak een {{label:Import.GameURL}} van Lichess of Chess.com om de partij op te halen en op een analysebord te openen.
 - **FEN**: plak een FEN om een analysebord vanuit die stelling te openen.
 - **{{label:Import.FromPhoto}}** (als AI-functies beschikbaar zijn): laat 1 tot 4 foto's of pdf-pagina's van een handgeschreven notatieformulier omzetten in een nieuwe partij. Daarvoor is minstens één AI-verbinding nodig in [[settings-category:coach]] ({{label:Settings.AI}}).

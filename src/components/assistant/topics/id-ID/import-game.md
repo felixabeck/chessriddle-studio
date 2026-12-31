@@ -2,13 +2,13 @@
 id: import-game
 title: Mengimpor partai
 summary: Impor partai dari berkas PGN, teks PGN yang ditempel, URL Lichess atau Chess.com, posisi FEN, atau foto atau pindaian PDF dari lembar notasi tulisan tangan.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Untuk mengimpor partai atau posisi, buka [[page:new-tab]] dan klik {{label:Home.Card.ImportGame.Button}} untuk membuka dialog {{label:Home.Card.ImportGame.Title}}. Anda juga dapat membuka berkas PGN langsung lewat {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (atau pintasan {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Jika fitur AI tersedia, Anda juga dapat langsung membaca lembar notasi: klik {{label:Import.PhotoGame}} di samping {{label:Databases.NewGame}} pada detail basis data di [[page:library]], atau pilih {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (atau pintasan {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 Di dialog {{label:Home.Card.ImportGame.Title}}, pilih salah satu opsi:
-- **PGN**: pilih {{label:Common.PGNFile}} dari komputer Anda atau tempelkan teks ke {{label:Common.PGNGame}}. Centang {{label:Import.SaveToCollection}} untuk menyimpan salinan ke folder ruang kerja Anda di [[page:library]], lalu masukkan {{label:Common.Name}} dan pilih {{label:Files.FileType}}.
+- **PGN**: pilih {{label:Common.PGNFile}} dari komputer Anda atau tempelkan teks ke {{label:Common.PGNGame}}. Centang {{label:Import.SaveToCollection}} untuk menyimpan salinan ke folder ruang kerja Anda di [[page:library]], lalu masukkan {{label:Common.Name}} dan pilih {{label:Files.FileType}}. Teks tempelan yang berisi beberapa partai selalu disimpan sebagai file di [[page:library]].
 - **{{label:Import.Online}}**: tempelkan {{label:Import.GameURL}} dari Lichess atau Chess.com untuk mengambil partai dan membukanya di papan analisis.
 - **FEN**: tempelkan teks FEN untuk membuka papan analisis dari posisi itu.
 - **{{label:Import.FromPhoto}}** (jika fitur AI tersedia): salin 1 sampai 4 foto atau halaman PDF dari lembar notasi tulisan tangan menjadi partai baru. Ini memerlukan setidaknya satu koneksi AI di [[settings-category:coach]] ({{label:Settings.AI}}).

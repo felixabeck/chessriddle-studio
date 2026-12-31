@@ -393,3 +393,99 @@ test("import PGN into open repertoire without reference DB adds each game as its
     ).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /review|Keep/ })).toHaveCount(0);
 });
+
+// Pasted text without "Save to collection" once always left an "import-<number>" file in the Library
+// and a second tab beside the New tab (f-20261230-58).
+for (const { text, outcome } of [
+    {
+        text: "one game",
+        outcome: {
+            status: "games",
+            games: [
+                {
+                    status: "ok",
+                    tokens: [
+                        { type: "Header", value: { tag: "White", value: "Ada" } },
+                        { type: "Header", value: { tag: "Black", value: "Bea" } },
+                        { type: "San", value: "e4" },
+                        { type: "Outcome", value: "*" },
+                    ],
+                },
+            ],
+        },
+    },
+    { text: "several games", outcome: { status: "tooManyGames", count: 2 } },
+    { text: "no game", outcome: { status: "games", games: [] } },
+] satisfies { text: string; outcome: LexPgnGamesOutcome }[]) {
+    test(`Import dialog: pasted text with ${text} and Save to collection unticked`, async ({
+        page,
+        mockScenario,
+        assertNoHorizontalOverflow,
+        capture,
+    }) => {
+        const storedPgn = "1. e4 *";
+        const storedGames = ["a", "b"].map((stamp) => ({
+            pgn: storedPgn,
+            stamp: stamp.repeat(64),
+            revision: REVISION,
+            present: true,
+        }));
+        await mockScenario({
+            commands: {
+                lex_pgn_games: { result: outcome },
+                create_workspace_file: {
+                    result: {
+                        handle: { id: { id: "stored-paste" }, kind: "fileWorkspace" as const },
+                        kind: "file" as const,
+                        name: "import-1798664904896",
+                        children: [],
+                        metadata: { type: "game" as const, tags: [] },
+                        gameCount: 2,
+                        lastModified: 1,
+                    },
+                },
+                count_pgn_games: { result: 2 },
+                file_revision: { result: REVISION },
+                read_games: { pgnGames: storedGames },
+                read_game: { pgnGames: storedGames },
+                lex_pgn: { pgnTokens: { [storedPgn]: [{ type: "San", value: "e4" }] } },
+            },
+        });
+        await page.goto("/");
+        await page.getByRole("button", { name: "Import", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Import Game" });
+        const pgn = dialog.getByRole("textbox", { name: "PGN Game", exact: true });
+        await pgn.fill("pasted text");
+        await dialog.getByRole("button", { name: "Import", exact: true }).click();
+
+        const stored = () =>
+            page.evaluate(
+                () =>
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .filter(({ command }) => command === "create_workspace_file").length,
+            );
+        if (text === "no game") {
+            await expect(dialog).toContainText("No game could be read from the text.");
+            await expect(pgn).toHaveValue("pasted text");
+        } else {
+            await expect(dialog).toHaveCount(0);
+            const tab = await activeWorkspaceTab(page);
+            expect(tab).toMatchObject(
+                text === "one game"
+                    ? { name: "Ada - Bea", gameOrigin: { kind: "none" } }
+                    : { gameOrigin: { kind: "file" } },
+            );
+            // The game took the place of the New tab.
+            await expect(page.locator("[data-tab-strip] [data-tab-id]")).toHaveCount(1);
+        }
+        if (text === "several games") {
+            await expect(page.locator(".mantine-Notification-root")).toContainText(
+                "2 games were pasted. They are stored as “import-1798664904896” in your Library.",
+            );
+        } else await expect(page.locator(".mantine-Notification-root")).toHaveCount(0);
+        expect(await stored()).toBe(text === "several games" ? 1 : 0);
+        await assertNoHorizontalOverflow();
+        await capture(`import-pasted-${text.replaceAll(" ", "-")}`);
+    });
+}

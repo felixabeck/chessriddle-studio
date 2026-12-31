@@ -2,13 +2,13 @@
 id: import-game
 title: Importowanie partii
 summary: Importuj partię z pliku PGN, wklejonego tekstu PGN, adresu URL z Lichess lub Chess.com, pozycji FEN albo zdjęć lub skanów PDF ręcznie zapisanego blankietu partii.
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 Aby zaimportować partię lub pozycję, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.ImportGame.Button}}, aby otworzyć okno {{label:Home.Card.ImportGame.Title}}. Możesz też otworzyć plik PGN bezpośrednio przez {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (lub skrót {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Gdy funkcje AI są dostępne, możesz też od razu przejść do odczytu blankietu: kliknij {{label:Import.PhotoGame}} obok {{label:Databases.NewGame}} w szczegółach bazy danych w [[page:library]] albo wybierz {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (lub skrót {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 W oknie {{label:Home.Card.ImportGame.Title}} wybierz jedną z opcji:
-- **PGN**: wybierz {{label:Common.PGNFile}} z komputera lub wklej tekst do pola {{label:Common.PGNGame}}. Zaznacz {{label:Import.SaveToCollection}}, aby zapisać kopię w folderze roboczym w [[page:library]], wpisz {{label:Common.Name}} i wybierz {{label:Files.FileType}}.
+- **PGN**: wybierz {{label:Common.PGNFile}} z komputera lub wklej tekst do pola {{label:Common.PGNGame}}. Zaznacz {{label:Import.SaveToCollection}}, aby zapisać kopię w folderze roboczym w [[page:library]], wpisz {{label:Common.Name}} i wybierz {{label:Files.FileType}}. Wklejony tekst z kilkoma partiami jest zawsze zapisywany jako plik w [[page:library]].
 - **{{label:Import.Online}}**: wklej {{label:Import.GameURL}} z Lichess lub Chess.com, aby pobrać partię i otworzyć ją na tablicy analizy.
 - **FEN**: wklej zapis FEN, aby otworzyć tablicę analizy od tej pozycji.
 - **{{label:Import.FromPhoto}}** (gdy funkcje AI są dostępne): odczytaj od 1 do 4 zdjęć lub stron PDF ręcznie zapisanego blankietu partii do nowej partii. Wymaga to co najmniej jednego połączenia AI w [[settings-category:coach]] ({{label:Settings.AI}}).

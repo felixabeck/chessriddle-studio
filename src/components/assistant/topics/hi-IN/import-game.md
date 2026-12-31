@@ -2,13 +2,13 @@
 id: import-game
 title: बाजी इंपोर्ट करना
 summary: PGN फ़ाइल, पेस्ट किए हुए PGN पाठ, Lichess या Chess.com के URL, FEN स्थिति, या हाथ से लिखी स्कोरशीट की फ़ोटो या PDF स्कैन से बाजी इंपोर्ट करें।
-source: 9c5afa83faf7e7df
+source: 243ff82655f11449
 ---
 
 बाजी या स्थिति इंपोर्ट करने के लिए [[page:new-tab]] खोलें और {{label:Home.Card.ImportGame.Button}} पर क्लिक करके {{label:Home.Card.ImportGame.Title}} डायलॉग खोलें। आप {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (या {{label:Settings.Keybinds.Actions.OPEN_FILE}} शॉर्टकट) से PGN फ़ाइल सीधे भी खोल सकते हैं। AI सुविधाएँ उपलब्ध होने पर आप सीधे स्कोरशीट पढ़ने पर भी जा सकते हैं: [[page:library]] में डेटाबेस के विवरण में {{label:Databases.NewGame}} के बगल में {{label:Import.PhotoGame}} पर क्लिक करें, या {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (या {{label:Settings.Keybinds.Actions.PHOTO_GAME}} शॉर्टकट) चुनें।
 
 {{label:Home.Card.ImportGame.Title}} डायलॉग में इनमें से एक विकल्प चुनें:
-- **PGN**: अपने कंप्यूटर से {{label:Common.PGNFile}} चुनें या {{label:Common.PGNGame}} में पाठ पेस्ट करें। [[page:library]] के अपने कार्य फ़ोल्डर में एक प्रति सहेजने के लिए {{label:Import.SaveToCollection}} पर सही का निशान लगाएँ, फिर {{label:Common.Name}} डालें और {{label:Files.FileType}} चुनें।
+- **PGN**: अपने कंप्यूटर से {{label:Common.PGNFile}} चुनें या {{label:Common.PGNGame}} में पाठ पेस्ट करें। [[page:library]] के अपने कार्य फ़ोल्डर में एक प्रति सहेजने के लिए {{label:Import.SaveToCollection}} पर सही का निशान लगाएँ, फिर {{label:Common.Name}} डालें और {{label:Files.FileType}} चुनें। कई बाजियों वाला पेस्ट किया गया पाठ हमेशा [[page:library]] में फ़ाइल के रूप में सहेजा जाता है।
 - **{{label:Import.Online}}**: बाजी लाकर विश्लेषण बोर्ड पर खोलने के लिए Lichess या Chess.com का {{label:Import.GameURL}} पेस्ट करें।
 - **FEN**: उस स्थिति से शुरू होने वाला विश्लेषण बोर्ड खोलने के लिए FEN पेस्ट करें।
 - **{{label:Import.FromPhoto}}** (AI सुविधाएँ उपलब्ध होने पर): हाथ से लिखी स्कोरशीट की 1 से 4 फ़ोटो या PDF पेज पढ़कर नई बाजी बनाएँ। इसके लिए [[settings-category:coach]] ({{label:Settings.AI}}) में कम से कम एक AI कनेक्शन चाहिए।

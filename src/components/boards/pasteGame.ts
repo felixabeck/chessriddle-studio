@@ -15,7 +15,7 @@ type JotaiStore = ReturnType<typeof getDefaultStore>;
 /** A game read from the clipboard, validated and ready to be stored as a tab's tree. */
 export type PastedGame = {
     tree: TreeState;
-    /** The tab name: the players or the event, else "Analysis Board". */
+    /** The tab name, from `pastedGameName`. */
     name: string;
     /** How many games the clipboard held; only the first is pasted. */
     gameCount: number;
@@ -24,6 +24,12 @@ export type PastedGame = {
 };
 
 export type PasteRead = { kind: "game"; game: PastedGame } | { kind: "refused"; message: string };
+
+/** The tab name of a pasted game: the players or the event, else "Analysis Board". */
+export function pastedGameName(headers: TreeState["headers"], t: TFunction): string {
+    const name = getGameName(headers);
+    return name === "Unknown" ? t("Home.Card.AnalysisBoard.Title") : name;
+}
 
 /**
  * Reads the clipboard natively and turns it into a storable tree, or a translated reason why
@@ -63,12 +69,11 @@ export async function readPastedGame(t: TFunction): Promise<PasteRead> {
     } catch (error) {
         return { kind: "refused", message: normalizeError(error).message };
     }
-    const gameName = getGameName(tree.headers);
     return {
         kind: "game",
         game: {
             tree,
-            name: gameName === "Unknown" ? t("Home.Card.AnalysisBoard.Title") : gameName,
+            name: pastedGameName(tree.headers, t),
             gameCount,
             shortened,
         },
