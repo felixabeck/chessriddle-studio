@@ -45668,7 +45668,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The feedback screenshot test reads an empty canvas in WebKit although the picture is complete
 
-* **ID:** f-20261231-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-10 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 52974067415
 * **Repair owner:** 6247f278-629e-43cf-9fbc-db1d40f5f176 on tuxedo-atlas, 2026-12-31T14:13:50Z
@@ -45679,3 +45679,5 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Decode the attached PNG's own bytes, as the other pixel tests do, and refuse transparent pixels.
 * **Proof:** The spec passes repeatedly in Chromium and WebKit in the CI container.
 * **Prior art:** f-20261231-01 is another fault of the same spec (a click during a fade), with a different cause.
+* **Done:** 2026-12-31, 0c843ef1a. The helper decodes the attached PNG itself and refuses transparent pixels. The spec passed 8 times each in Chromium and WebKit in the CI container, and three review lenses approved it. The cause inside WebKit is not proven: 3,856 reads of the old way in WebKit under load gave no empty canvas.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1986007bc0bc081a9242291cefd71cabb0e66470274d39e252e4bec0bb7688e4","header_sha256":"eb6ea3accdd45219eecc2ac6b06bb06477fda81330305d00a4508a8fe5ef7d20","header_status":"handled","input_sha256":"db282d7e53dc434a97892afad0db79faf87ed19d8a88f59b0aaf49653bcd6b10","kind":"mutation-receipt","operation":"b3bd4d443241da471cccf97fd448938f48c031028440e0dfb9974c78228960d6","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-10"],"target":"f-20261231-10","v":1} -->
