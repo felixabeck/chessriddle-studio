@@ -45497,7 +45497,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A PGN import leaves out standard games tagged `[Variant "normal"]`, for example 1,654 games of the TCEC archive
 
-* **ID:** f-20261231-02 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-02 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-31, while working f-20261230-09: the cleanup check over the TCEC archive imported 6,585 of the 6,681 top-tier games the hosted file holds.
 * **Where:** `src-tauri/src/db/mod.rs`, `is_supported_variant`
@@ -45505,3 +45505,5 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** A user imports a PGN written by WinBoard or XBoard, or the TCEC archive (`TCEC-everything-compet-traditional.pgn`): 1,654 ordinary games are missing, 96 of them from the Superfinals of seasons 4 and 5. A refresh of the hosted TCEC file would stop at its count check. Measured with the catalog conversion on 2026-12-31: `skipped` 1,654, equal to the number of `[Variant "normal"]` tags; none of these games has a `FEN` tag.
 * **Fix direction:** Add `normal` to the list.
 * **Proof:** An import test keeps a `[Variant "normal"]` game and still skips Atomic and Crazyhouse. The TCEC conversion reports `skipped` 0 and 6,681 games.
+* **Done:** 2026-12-31, 1571baa98. `normal` is accepted in `is_supported_variant` and its frontend mirror `STORED_VARIANTS`, each with a test. The TCEC conversion now reports `skipped` 0 and 6,681 games.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"5dcd9fdd3233f271702c79f120809977d93a319bc8eae2df85bda7739f657d44","header_sha256":"80dbef3da1d488e96e9d4c25b1022426f66aec76d7a8cf5d4d5711d8793d19a5","header_status":"handled","input_sha256":"d3797a3ed48e799189ee1bd5d11523786d6466ef6b8b5deb36ea041c17fc06b8","kind":"mutation-receipt","operation":"7104b34266531517eb76cdcd343df3f0947e3afc1182a4eebaf677aea047767e","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-02"],"target":"f-20261231-02","v":1} -->
