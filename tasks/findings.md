@@ -45618,3 +45618,20 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Proof:** The tests of the wipe stay green, among them the one that a waiting tree does not come back on `beforeunload`.
 * **Done:** 2026-12-31, 7b723e35e. The block is gone; the 1,485 tests of the stores and the settings pass, and a review of every path found no write that was not there before.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"a03c1a1e262ab78a0c19b98f857868329b368d759bf4f8e82e3a06147a1edae9","header_sha256":"f5074e9a22de54e7d62806e4835fa3bb8d7c4f4e6bae8c22534f276eb3f52b10","header_status":"handled","input_sha256":"34a69c31d77c7feb81a024216ff93f57badf6bbc54502adca7e3d359bdd29964","kind":"mutation-receipt","operation":"3ac4231560b928bd3e1b2e643123d745a457458fb6f05d08ff12566e2ed5cbdf","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-07"],"target":"f-20261231-07","v":1} -->
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### A stale type-check cache makes the frontend build check fail with an error the code does not have
+
+* **ID:** f-20261231-05 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** d0a9d73e-b069-427b-986c-78fc6d7c2670
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-31, drain session on f-20261230-74.
+* **Where:** tsconfig.json (`"incremental": true` together with `noEmit`); package.json `build-vite` (`tsgo --noEmit && vite build`), used by `scripts/run-push-gates.mjs` in the pre-review and push gates; the ignored file `tsconfig.tsbuildinfo` in the checkout root.
+* **Defect:** tsgo reuses `tsconfig.tsbuildinfo` between runs and can report an error from that cached state that a full check does not find. The gate then stays red until the file is removed, and the error names a file the change never touched.
+* **Failure scenario:** Observed 2026-12-31 in the drain worktree: after edits to eight files around the keyboard shortcuts, `pnpm checks:pre-review` failed in `frontend-build` with `src/components/ErrorComponent.test.tsx(43,52): error TS2345: Argument of type 'unknown[]' is not assignable to parameter of type 'readonly { routeId: string; }[]'`. It repeated in seven default runs, with `--singleThreaded` and with every `--checkers` value tried. `pnpm exec tsgo --noEmit --incremental false` exited 0 in the same tree, a clean copy of the same tree exited 0, and after moving the cache file away the same gate passed. An agent that trusts the gate repairs correct code. CI starts without the file and is not affected.
+* **Fix direction:** Let the gates check without the saved state (`--incremental false` in `build-vite` and the pre-review type check) after measuring what that costs, and keep the cache for editors at most. If the cost is not worth it, remove `incremental` from tsconfig.json or report the tsgo defect upstream with a reduced case.
+* **Proof:** With a `tsconfig.tsbuildinfo` present that yields a false error, the gate's type check passes; a real type error still fails it.
+* **Prior art:** f-20261111-76 (handled) measured the strictness flags with `incremental: false`; no entry was found for a false error from the cache.
