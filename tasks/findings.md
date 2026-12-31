@@ -44548,7 +44548,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The Guide's puzzles page prints its nested list as one run-on paragraph with bare hyphens, in every language
 
-* **ID:** f-20261230-55 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-55 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/components/assistant/guide/guideBody.ts:4-7,16-17,21-24,37-69`; `src/components/assistant/guide/GuideTopicBody.tsx:19-38`; `src/components/assistant/topics/puzzles.md:15-19` and the same five lines in the 18 translated `src/components/assistant/topics/<language>/puzzles.md`
@@ -44557,6 +44557,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Let a list item carry one level of child items in `parseGuideBlocks`: an item indented under an open list item goes to that item, keeping its own kind (bulleted or numbered). `StructuredTextBlocks` draws the children as a list inside the `li`. An indented item without an open list starts a normal list. Correct the comment. Do not flatten the 19 topic files instead: that leaves notes and lesson texts broken.
 * **Proof:** A case in `src/components/assistant/guide/guideBody.test.tsx` with a parent item, two indented items and a following parent item, and a check over every shipped topic that no paragraph starts with `- `. Both fail on the present code.
 * **Prior art:** None found for nested lists, the parser or the Guide page in tasks/findings.md, tasks/decisions.md or docs/context/PRODUCT-DECISIONS.md. Seen in a WebKit probe of the built interface by the reviewer; code path confirmed from source.
+* **Handled 2026-12-31:** `parseGuideBlocks` gives a list item one level of child lists, each with its own kind; an indented item without an open list starts a normal list. In the same parser, an ordered item now keeps its written number (`<li value>`), because a note's "12. Nf3" was drawn as "1. Nf3". The tests cover every shipped topic in all languages and fail on the old source. Seen in the browser at 1440 and 320 px.
+* **Commit:** f7eca2053
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"b6f8134965a79dfbf3aa0d356fab45768bc0ab6642a790057315a956ca0a8848","header_sha256":"a6f00d6a939ac88a326da9ea24d2a29fea3b71c280a39b18e5f6d6ac1a00718d","header_status":"handled","input_sha256":"2aa9c4c36abf416fbc94b1a4103306856da9ac37207f604673ddd9c3eb9543d0","kind":"mutation-receipt","operation":"dde2ff36afbee9a61b9bc46d1a13bef582fbbeb9a66d41a28aa7cf856a6bab45","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-55"],"target":"f-20261230-55","v":1} -->
 
 ### Coming back to the open Guide tab always lands on the first topic at the top
 
