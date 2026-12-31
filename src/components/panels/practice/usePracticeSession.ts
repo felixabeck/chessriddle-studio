@@ -37,7 +37,7 @@ import {
     MAX_RECORDED_MOVES,
     practiceSessionRecorder,
 } from "@/utils/coach/practiceSessionRecorder";
-import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
+import { backgroundHotkeyOptions, pressesFocusedControl } from "@/utils/keyboardOwnership";
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 import { otherGameSources } from "./fileDeckSources";
 import {
@@ -978,7 +978,12 @@ export function usePracticeSession({
             } else if (!manualPrompt && answerCommented) advancePresentation();
         },
         {
-            ...backgroundHotkeyOptions,
+            // A focused row that has already acted on the key prevented its default.
+            ignoreEventWhen: (event) =>
+                event.defaultPrevented ||
+                pressesFocusedControl(event) ||
+                backgroundHotkeyOptions.ignoreEventWhen(event),
+            preventDefault: true,
             enabled:
                 practiceState.phase === "retry" ||
                 practiceState.phase === "learning" ||

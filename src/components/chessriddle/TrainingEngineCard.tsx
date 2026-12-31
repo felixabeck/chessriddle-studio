@@ -11,7 +11,7 @@ import { useEngineHotkeys } from "@/components/panels/analysis/useEngineHotkeys"
 import { enableAllFamily, enginesAtom, threatFamily } from "@/state/atoms";
 import type { TreeStore } from "@/state/store/tree";
 import TrainingCardHeader from "./TrainingCardHeader";
-import { belongsToControlOrDialog } from "./trainingHotkeys";
+import { isDialogOpen } from "./trainingHotkeys";
 import classes from "./TrainingEngineCard.module.css";
 
 /**
@@ -56,7 +56,7 @@ export default function TrainingEngineCard({
     tabId: id,
     treeStore,
     playMove: (move) => treeStore.getState().makeMove({ payload: move, changeHeaders: false }),
-    ignoreEventWhen: (event) => !analysing || belongsToControlOrDialog(event),
+    ignoreEventWhen: () => !analysing || isDialogOpen(),
   });
   return (
     <Paper withBorder className={classes.card} data-training-engine>

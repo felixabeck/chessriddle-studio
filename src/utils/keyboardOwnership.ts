@@ -89,6 +89,22 @@ export function isKeyHandledByFocusedWidget(event: KeyboardEvent): boolean {
     );
 }
 
+/**
+ * Enter on a button or link, or Space on a button, reached with the keyboard is that control's own
+ * press. A control that was only clicked can keep the focus too, and there the key still belongs to
+ * the board. With Ctrl, Alt or Meta held the press is a shortcut.
+ */
+export function pressesFocusedControl(event: KeyboardEvent): boolean {
+    const { key, target } = event;
+    if (event.ctrlKey || event.altKey || event.metaKey) return false;
+    const selector = key === "Enter" ? "a, button" : key === " " ? "button" : null;
+    return (
+        selector !== null &&
+        target instanceof Element &&
+        (target.closest(selector)?.matches(":focus-visible") ?? false)
+    );
+}
+
 /** Hotkey filter: true when an open dialog owns the key (relative to `surface`) or when the event target is inside a widget that handles this key itself (independent of `surface`). */
 export function isHotkeySuppressed(event: KeyboardEvent, surface: Element | null): boolean {
     return isKeyboardOwnedElsewhere(event, surface) || isKeyHandledByFocusedWidget(event);

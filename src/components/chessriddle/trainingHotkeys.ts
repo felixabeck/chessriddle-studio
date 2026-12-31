@@ -1,25 +1,11 @@
-import { isEngineLinePreviewOpen, isHotkeySuppressed } from "@/utils/keyboardOwnership";
+import {
+    isEngineLinePreviewOpen,
+    isHotkeySuppressed,
+    pressesFocusedControl,
+} from "@/utils/keyboardOwnership";
 
-/**
- * Enter on a button or link, or Space on a button, reached with the keyboard is that control's own
- * press. A control that was only clicked keeps the focus too, and there the key still belongs to the
- * training.
- */
-function pressesFocusedControl({ key, target }: KeyboardEvent): boolean {
-    const pressed = key === "Enter" ? "a, button" : key === " " ? "button" : null;
-    return (
-        pressed !== null &&
-        target instanceof Element &&
-        (target.closest(pressed)?.matches(":focus-visible") ?? false)
-    );
-}
-
-const isDialogOpen = () => document.querySelector('[aria-modal="true"]') !== null;
-
-/** The press belongs to a control reached with the keyboard, or a dialog is open anywhere. */
-export function belongsToControlOrDialog(event: KeyboardEvent): boolean {
-    return pressesFocusedControl(event) || isDialogOpen();
-}
+/** A dialog is open anywhere: it stops the training's keys wherever the focus is. */
+export const isDialogOpen = () => document.querySelector('[aria-modal="true"]') !== null;
 
 /**
  * `useHotkeys` options shared by the trainings: a key is left

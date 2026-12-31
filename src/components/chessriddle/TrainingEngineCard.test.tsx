@@ -252,6 +252,38 @@ describe("engine shortcuts", () => {
     button.remove();
   });
 
+  test("on a button reached with the keyboard, its own keys press it and a chord is the board's", async () => {
+    const store = await analysedVerdict();
+    await act(async () =>
+      h.store.set(keyMapAtom, {
+        ...h.store.get(keyMapAtom),
+        PLAY_BEST_ENGINE_MOVE: { name: "Play best engine move", keys: "ctrl+space" },
+        TOGGLE_THREAT_MODE: { name: "Toggle threat mode", keys: "enter" },
+      }),
+    );
+    const button = h.host.appendChild(document.createElement("button"));
+    const matches = button.matches.bind(button);
+    vi.spyOn(button, "matches").mockImplementation(
+      (selector) => selector === ":focus-visible" || matches(selector),
+    );
+    expect((await press("Enter", "Enter", button)).defaultPrevented).toBe(false);
+    expect(h.store.get(threatFamily("display-tab"))).toBe(false);
+    await press(" ", "Space", button, { ctrlKey: true });
+    expect(line(store)).toEqual(["e4"]);
+    button.remove();
+  });
+
+  test("a press that a focused row has already used does nothing", async () => {
+    const store = await analysedVerdict();
+    const row = h.host.appendChild(document.createElement("div"));
+    row.addEventListener("keydown", (event) => event.preventDefault());
+    await press(" ", "Space", row);
+    await press("x", "KeyX", row);
+    expect(line(store)).toEqual([]);
+    expect(h.store.get(threatFamily("display-tab"))).toBe(false);
+    row.remove();
+  });
+
   test("X switches threat mode, in which Space plays nothing", async () => {
     const store = await analysedVerdict();
     await press("x", "KeyX");

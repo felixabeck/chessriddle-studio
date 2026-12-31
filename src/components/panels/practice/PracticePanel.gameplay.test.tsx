@@ -1570,6 +1570,39 @@ test("Space reveals and plays the move, and respects blocking dialogs", async ()
   expect(reviews).toHaveLength(1);
 });
 
+test("Space on a button reached with the keyboard presses that button", async () => {
+  await mountStudy();
+  await answer("Nc3");
+  const button = host.appendChild(document.createElement("button"));
+  const matches = button.matches.bind(button);
+  const focusVisible = vi
+    .spyOn(button, "matches")
+    .mockImplementation((selector) => selector === ":focus-visible" || matches(selector));
+  await act(async () => {
+    expect(press(" ", { target: button }).defaultPrevented).toBe(false);
+  });
+  expect(phase()).toBe("retry");
+  // A clicked button keeps the focus too; there Space is the session's alone.
+  focusVisible.mockImplementation((selector) => selector !== ":focus-visible" && matches(selector));
+  await act(async () => {
+    expect(press(" ", { target: button }).defaultPrevented).toBe(true);
+  });
+  expect(phase()).toBe("revealed");
+  button.remove();
+});
+
+test("Space that a focused row has already used does nothing in the session", async () => {
+  await mountStudy();
+  await answer("Nc3");
+  const row = host.appendChild(document.createElement("div"));
+  row.addEventListener("keydown", (event) => event.preventDefault());
+  await act(async () => {
+    press(" ", { target: row });
+  });
+  expect(phase()).toBe("retry");
+  row.remove();
+});
+
 test("a refused rating ends the session and keeps the write-blocked alert", async () => {
   const card = await mountStudy();
   mocks.native.recordPracticeReview.mockRejectedValueOnce(new Error("Review refused"));

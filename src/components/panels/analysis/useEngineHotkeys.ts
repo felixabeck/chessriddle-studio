@@ -8,13 +8,13 @@ import { keyMapAtom } from "@/state/keybinds";
 import { shownLine } from "@/state/store/shownTree";
 import type { TreeStoreState } from "@/state/store/tree";
 import { positionFromFen } from "@/utils/chessops";
-import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
+import { pressesFocusedControl, withKeyboardOwnership } from "@/utils/keyboardOwnership";
 import { readEngineLines } from "./engineLines";
 
 /**
  * The shortcuts of a board whose engines run in `tabId`: play the best move of the first engine in
  * panel order that has current lines, and switch threat mode. A press that does nothing keeps its
- * native default.
+ * native default, and so does one that presses a control reached with the keyboard.
  */
 export function useEngineHotkeys({
     tabId,
@@ -33,12 +33,16 @@ export function useEngineHotkeys({
 }) {
     const atoms = useAtomStore();
     const keyMap = useAtomValue(keyMapAtom);
+    const isIgnored = (event: KeyboardEvent) =>
+        event.defaultPrevented ||
+        pressesFocusedControl(event) ||
+        (ignoreEventWhen?.(event) ?? false);
     useHotkeyList(
         withKeyboardOwnership([
             [
                 keyMap.PLAY_BEST_ENGINE_MOVE.keys,
                 (event) => {
-                    if (event.defaultPrevented || ignoreEventWhen?.(event)) return;
+                    if (isIgnored(event)) return;
                     if (!canPlay || atoms.get(threatFamily(tabId))) return;
                     const state = treeStore.getState();
                     const moves = shownLine(state);
@@ -66,7 +70,7 @@ export function useEngineHotkeys({
             [
                 keyMap.TOGGLE_THREAT_MODE.keys,
                 (event) => {
-                    if (ignoreEventWhen?.(event)) return;
+                    if (isIgnored(event)) return;
                     const threat = atoms.get(threatFamily(tabId));
                     const enabled = (atoms.get(enginesAtom) ?? []).some(
                         (engine) =>

@@ -57,7 +57,35 @@ test("pointer move then Space plays the best move and keeps the engine enabled",
     ).toHaveAttribute("aria-pressed", "true");
 });
 
-test("Space on the engine button plays a current move and suppresses its native activation", async ({
+test("Space presses a control reached with the keyboard and plays the move after a click", async ({
+    page,
+    emitTauriEvent,
+}) => {
+    const { panel, request, board, current } = await setup(page);
+    await emitTauriEvent({
+        event: "best-moves-payload",
+        payload: bestMovesPayload(await request([]), ["e4"], ["e2e4"], 34),
+    });
+    const line = panel.getByRole("button", { name: "e4", exact: true });
+    await expect(line).toBeVisible();
+
+    const annotate = page.getByRole("tab", { name: "Annotate", exact: true });
+    await focusByKeyboard(annotate);
+    await expect(annotate).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(annotate).toHaveAttribute("aria-selected", "true");
+    await expect(current).toHaveCount(0);
+    await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+    await expect(line).toBeVisible();
+
+    // A click hands the focus back to the board, and Space plays the move again.
+    await page.getByRole("button", { name: "Flip board", exact: false }).click();
+    await expect(board).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(current).toHaveText("e4");
+});
+
+test("Space on the engine button reached with the keyboard stops the engine and adds no move", async ({
     page,
     emitTauriEvent,
 }) => {
@@ -71,9 +99,11 @@ test("Space on the engine button plays a current move and suppresses its native 
     await focusByKeyboard(toggle);
     await expect(toggle).toBeFocused();
     await page.keyboard.press("Space");
-    await expect(current).toHaveText("e4");
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect(toggle).toBeFocused();
+    await expect(panel.getByRole("button", { name: "Enable engine", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+    );
+    await expect(current).toHaveCount(0);
 });
 
 test("Space without lines preserves the engine button's native activation", async ({ page }) => {
