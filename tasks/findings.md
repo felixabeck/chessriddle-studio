@@ -43750,7 +43750,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The bug report form, which the app's error page links to, asks users to build the app from source
 
-* **ID:** f-20261230-05 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-05 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `.github/ISSUE_TEMPLATE/bug.yml:12-13`, `:34-40`; linked from `src/components/ErrorComponent.tsx:12` and `:53-60`
@@ -43766,6 +43766,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Product impact:** everyone who follows the link on Studio's error page reads this text; with (a) they can report a problem without developer tools.
   * **Session:** 4efc129b-765b-4a3d-acb5-11ee125548ce
 * **Decision made:** (a) Ask to check the latest released version, and ask for the Studio version and the operating system. — Felix: Felix, 2026-12-31: "Do everything as you recommend." The recommendation also named the two labels that do not exist in the repository.
+* **Closed (2026-12-31, interactive session with Felix):** fixed in `c8cf64f59`. The bug form asks to check the latest released version (link to the latest release) and asks for "Studio version and operating system", with Help > About, the macOS application menu, and the installer file name when Studio does not start. The stack trace field names the copy button of the error page. Also fixed: both forms set labels that do not exist in the repository (`type: bug`, `type: enhancement`); they now set `bug` and `enhancement`. Evidence for the defect: issue #13 came through the form without a Studio version and without a label. Proof before the push: both files parse as YAML, `src/utils/product.test.ts` and the related tests pass (155).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ea1ae3a837a6edd4e06916a116aeca2fde3b9b15e6712f1c9a8333872bed07d9","header_sha256":"f478fa23db2a4f40fa302ed5c66a320a5ef020f2a9f255432fb67ac356b25860","header_status":"handled","input_sha256":"9654387e47433299508faa8785a109b4b9aa45085d157584dc4b718e7ebd7ae9","kind":"mutation-receipt","operation":"88c36a645bd131257d3941c304784d171a2deba85d7e729dfb7647719126e42e","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-05"],"target":"f-20261230-05","v":1} -->
 
 ### Every release saves Rust build caches that no later release can read, in a cache store that was already over its limit
 
