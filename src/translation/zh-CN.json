@@ -3558,7 +3558,7 @@
     "PersonalCoach.Notice.LookUp.PracticeSessions": "你在开局库练习、ChessRiddle Training、离线题目和残局训练器中的练习记录：局面、你的回答、重试、提示、显示的解答和回答时间。对于题目，还包括等级分、你提交的每个变例和你自己的备注。对于坐标训练轮次，还包括得分、答错的格子和设置。对于训练课程，还包括其计划、各部分的结果和你的等级分变化",
     "PersonalCoach.Notice.LookUp.Repertoire": "你开局库中带有你的注释、箭头和标记格的变例，以及你的练习结果",
     "PersonalCoach.Notice.LookUp.RepertoireCheck": "当你要求用 ChessDB 检查开局库时：ChessDB 对你的着法和它的最佳着法的评估，以及你有意保留的着法",
-    "PersonalCoach.Notice.LookUp.Settings": "当你的问题涉及 Studio 的显示、棋盘、声音、记谱、练习和题目设置，或你要求更改其中一项时，这些设置",
+    "PersonalCoach.Notice.LookUp.Settings": "当你的问题涉及 Studio 的显示、语言、拼写检查、标签页、棋盘、引擎启动、声音、朗读、保存、记谱、开局库深度、练习、题目、对局报告和自动复盘设置，或你要求更改其中一项时，这些设置",
     "PersonalCoach.Notice.LookUp.StudioHelp": "当你询问 Studio 的使用方法时：应用版本、操作系统、界面语言、已安装引擎的名称、是否选择了参考数据库、Studio 的帮助文本和设置列表",
     "PersonalCoach.Notice.LookUp.Title": "教练为回答查阅资料时",
     "PersonalCoach.Notice.LookUp.TrainingOptions": "当你的问题涉及如何训练时，是否已连接 ChessRiddle 账户",

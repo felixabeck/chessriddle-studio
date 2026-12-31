@@ -1,7 +1,9 @@
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { StudioSettingKey } from "@/bindings/generated";
 import { supportedLocales } from "@/i18n";
 import { shippedCatalogues } from "@/tests/catalogues";
+import enGB from "@/translation/en-GB.json";
 import enUS from "@/translation/en-US.json";
 
 vi.mock("@/platform/tauri", () => ({ tauri: {} }));
@@ -244,7 +246,7 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         const sessions = "PersonalCoach.Notice.LookUp.PracticeSessions";
         const settings = "PersonalCoach.Notice.LookUp.Settings";
         expect(enUS.translation[settings]).toBe(
-            "Studio's display, board, sound, notation, practice and puzzle settings, when your question is about them or you ask to change one",
+            "Studio's settings for display, language, spell checking, tabs, board, engine start, sound, reading aloud, saving, notation, repertoire depth, practice, puzzles, game report and automatic review, when your question is about them or you ask to change one",
         );
         const texts = shippedCatalogues().map(({ locale, translation }) => ({
             english: locale.startsWith("en-"),
@@ -260,7 +262,99 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
             expect(new Set([english, ...translated]).size).toBe(supportedLocales.length - 1);
         }
         expect(noticeText()).toContain("the offline puzzles and the endgame trainer");
-        expect(noticeText()).toContain("Studio's display, board, sound");
+        expect(noticeText()).toContain("Studio's settings for display, language, spell checking");
+    });
+
+    test("the notice names the group of every setting the Coach reads (f-20261230-113)", () => {
+        const key = "PersonalCoach.Notice.LookUp.Settings";
+        // Typed by the setting keys: a new setting does not compile here before its group is named.
+        const groups: Record<StudioSettingKey, string> = {
+            fontSize: "display",
+            pieceSize: "display",
+            pieceSet: "board",
+            boardImage: "board",
+            boardWoodTexture: "board",
+            boardBorder: "board",
+            boardBorderColor: "board",
+            showCoordinates: "board",
+            boardAnimationSpeed: "board",
+            theme: "display",
+            language: "language",
+            nativeTitleBar: "display",
+            restoreOpenTabs: "tabs",
+            spellCheck: "spell checking",
+            moveMethod: "board",
+            moveInput: "board",
+            autoPromote: "board",
+            flipBoardAfterMove: "board",
+            showDests: "board",
+            moveHighlight: "board",
+            lastMoveHighlightColor: "board",
+            lastMoveHighlightOpacity: "board",
+            showArrows: "board",
+            showVariationArrows: "board",
+            snapArrows: "board",
+            showConsecutiveArrows: "board",
+            eraseDrawablesOnClick: "board",
+            enableBoardScroll: "board",
+            chooseVariation: "board",
+            previewBoardOnHover: "board",
+            hidePreviewMoves: "board",
+            autoSave: "saving",
+            materialDisplay: "board",
+            defaultPanelTab: "board",
+            defaultRepertoirePanelTab: "board",
+            engineStart: "engine start",
+            soundVolume: "sound",
+            soundCollection: "sound",
+            moveNotation: "notation",
+            practiceGrading: "practice",
+            practiceNewPerSession: "practice",
+            practiceTrainMinutes: "practice",
+            practiceCoachFeedback: "practice",
+            repertoireDepth: "repertoire depth",
+            hidePuzzleRating: "puzzles",
+            progressivePuzzles: "puzzles",
+            puzzleRatingRange: "puzzles",
+            replyPace: "puzzles",
+            jumpToNextPuzzle: "puzzles",
+            trackPuzzleTime: "puzzles",
+            askPuzzleNote: "puzzles",
+            coachReadAloud: "reading aloud",
+            coachVoiceSpeed: "reading aloud",
+            automaticReview: "automatic review",
+            automaticReviewOlderGames: "automatic review",
+            automaticReviewStrength: "automatic review",
+            betterLines: "game report",
+            reportMarks: "game report",
+        };
+        const named = [...new Set(Object.values(groups))];
+        const listed = enUS.translation[key]
+            .replace("Studio's settings for ", "")
+            .replace(/, when your question.*$/, "")
+            .split(/, | and /);
+        expect([...listed].sort()).toEqual([...named].sort());
+        expect(enGB.translation[key]).toBe(enUS.translation[key]);
+        // The other languages list exactly as many groups. "And" joins the last two without a
+        // comma; most languages have one comma more, before "when your question".
+        const extraCommas: Record<string, number> = {
+            "ko-KR": 0,
+            "tr-TR": 0,
+            "zh-CN": 0,
+            "zh-TW": 0,
+            "id-ID": 2,
+            "ja-JP": 3,
+        };
+        const wrong = shippedCatalogues()
+            .map(({ locale, translation }) => ({
+                locale,
+                groups:
+                    (translation[key] ?? "").split(/[,、・]/).length +
+                    1 -
+                    (extraCommas[locale] ?? 1),
+            }))
+            .filter(({ groups }) => groups !== listed.length);
+        expect(wrong).toEqual([]);
     });
 
     test.each([

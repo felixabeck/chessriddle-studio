@@ -645,3 +645,35 @@ fn encoded_from(start: &shakmaty::Chess, line: &[&str]) -> Vec<u8> {
     }
     moves
 }
+
+/// The privacy notice names a group for every setting (`personalCoachNotice.test.ts` holds it to
+/// the setting keys), so the model's description follows it.
+#[test]
+fn the_settings_tool_names_every_group_of_the_notice() {
+    let catalogue: Value =
+        serde_json::from_str(include_str!("../../../src/translation/en-US.json")).unwrap();
+    let notice = catalogue["translation"]["PersonalCoach.Notice.LookUp.Settings"]
+        .as_str()
+        .unwrap();
+    let groups = |text: &str, before: &str, after: &str| -> Vec<String> {
+        let listed = text.split_once(before).unwrap().1;
+        let listed = listed.split_once(after).unwrap().0;
+        listed
+            .replace(" and ", ", ")
+            .split(", ")
+            .map(str::to_owned)
+            .collect()
+    };
+    let spec = tool_specs()
+        .into_iter()
+        .find(|spec| spec.name == STUDIO_SETTINGS)
+        .unwrap();
+    let described = groups(
+        spec.description,
+        "Studio's settings for ",
+        " with their allowed values",
+    );
+    for group in groups(notice, "Studio's settings for ", ", when your question") {
+        assert!(described.contains(&group), "missing: {group}");
+    }
+}

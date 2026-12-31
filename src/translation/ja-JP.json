@@ -3558,7 +3558,7 @@
     "PersonalCoach.Notice.LookUp.PracticeSessions": "レパートリーの「練習」、ChessRiddle の「トレーニング」、オフラインのパズル、エンドゲームトレーナーの練習セッション：局面、回答、やり直し、ヒント、表示した解答、回答時間。パズルではレーティング、送信したすべての手順、自分のメモも含みます。座標のラウンドではスコア、間違えたマス、設定が含まれます。トレーニングセッションでは計画、各部分の結果、レーティングの変化も含みます",
     "PersonalCoach.Notice.LookUp.Repertoire": "レパートリーの手順と自分のコメント、矢印、マークしたマス、練習の結果",
     "PersonalCoach.Notice.LookUp.RepertoireCheck": "ChessDB でのレパートリー確認を頼んだとき：自分の手と ChessDB の最善手に対する ChessDB の評価、および意図して残している手",
-    "PersonalCoach.Notice.LookUp.Settings": "設定についての質問のとき、または変更を頼んだとき、表示・盤・サウンド・棋譜表記・練習・パズルに関する Studio の設定",
+    "PersonalCoach.Notice.LookUp.Settings": "設定についての質問のとき、または変更を頼んだとき、表示・言語・スペルチェック・タブ・盤・エンジンの起動・サウンド・読み上げ・保存・棋譜表記・レパートリーの深さ・練習・パズル・対局レポート・自動レビューに関する Studio の設定",
     "PersonalCoach.Notice.LookUp.StudioHelp": "Studio の使い方について質問したとき：アプリのバージョン、OS、表示言語、インストール済みエンジンの名前、参照データベースが選ばれているかどうか、Studio のヘルプ文と設定の一覧",
     "PersonalCoach.Notice.LookUp.Title": "コーチが回答のために調べるとき",
     "PersonalCoach.Notice.LookUp.TrainingOptions": "トレーニング方法についての質問のとき、ChessRiddle アカウントが接続されているかどうか",

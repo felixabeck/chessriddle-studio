@@ -4226,7 +4226,7 @@ test("Personal Coach notice names the ratings and training materials it sends", 
     );
     // Full access / v26: Studio's settings.
     await expect(notice.getByTestId("personal-coach-notice-look-up")).toContainText(
-        "Studio's display, board, sound, notation, practice and puzzle settings",
+        "Studio's settings for display, language, spell checking, tabs, board, engine start, sound, reading aloud, saving, notation, repertoire depth, practice, puzzles, game report and automatic review",
     );
     // Own games / v27: the own names and the sources that count as the player's games.
     await expect(notice.getByTestId("personal-coach-notice-look-up")).toContainText(

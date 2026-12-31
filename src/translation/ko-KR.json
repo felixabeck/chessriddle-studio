@@ -3558,7 +3558,7 @@
     "PersonalCoach.Notice.LookUp.PracticeSessions": "레퍼토리 연습, ChessRiddle Training, 오프라인 퍼즐과 엔드게임 트레이너의 연습 세션: 포지션, 내 답, 재시도, 힌트, 표시된 해답과 응답 시간. 퍼즐의 경우 레이팅, 제출한 모든 변화수와 내 메모도 포함. 좌표 라운드의 경우 점수, 놓친 칸과 설정. 훈련 세션의 경우 계획, 각 부분의 결과와 레이팅 변화도 포함",
     "PersonalCoach.Notice.LookUp.Repertoire": "내 주석, 화살표, 표시한 칸이 담긴 레퍼토리 변화와 연습 결과",
     "PersonalCoach.Notice.LookUp.RepertoireCheck": "ChessDB로 레퍼토리 확인을 요청할 때: 내 수와 ChessDB의 최선 수에 대한 ChessDB의 평가, 그리고 일부러 유지하는 수",
-    "PersonalCoach.Notice.LookUp.Settings": "설정에 관한 질문이거나 설정 변경을 요청할 때 Studio의 화면, 보드, 소리, 기보, 연습과 퍼즐 설정",
+    "PersonalCoach.Notice.LookUp.Settings": "설정에 관한 질문이거나 설정 변경을 요청할 때 Studio의 화면, 언어, 맞춤법 검사, 탭, 보드, 엔진 시작, 소리, 소리 내어 읽기, 저장, 기보, 레퍼토리 깊이, 연습, 퍼즐, 대국 보고서와 자동 복기 설정",
     "PersonalCoach.Notice.LookUp.StudioHelp": "Studio 사용법을 물어볼 때: 앱 버전, 운영 체제, 인터페이스 언어, 설치된 엔진 이름, 참조 데이터베이스 선택 여부, Studio의 도움말과 설정 목록",
     "PersonalCoach.Notice.LookUp.Title": "코치가 답을 위해 무언가를 조회할 때",
     "PersonalCoach.Notice.LookUp.TrainingOptions": "훈련 방법에 관한 질문일 때 ChessRiddle 계정이 연결되어 있는지 여부",

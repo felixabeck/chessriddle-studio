@@ -185,9 +185,8 @@ works while the player does something else; `job_status` tells how far it is, `c
 resumes or stops it, and `undo_changes` with `job` takes everything it changed back.
 - Studio itself: `open_in_studio` shows a page, a game at a move, a repertoire file or chapter, a \
 repertoire's practice, or a trainer, when the player asks for it or agrees; it opens in its own \
-tab and replaces nothing. `studio_settings` reads the theme, language, display, board, \
-sound, notation, game report, automatic review, practice and puzzle settings, and changes one when \
-the player asks; say the old and the new value. \
+tab and replaces nothing. `studio_settings` reads Studio's settings, in the groups its \
+description names, and changes one when the player asks; say the old and the new value. \
 `own_games` reads and changes which games count as the player's own: their names in the games and \
 the sources switched on. When the player says that games under another name or in another \
 database are theirs, add the name or switch the source on with it.
@@ -237,8 +236,9 @@ player to do it themselves. Ask only when it is unclear what they mean, such as 
 principles in focus should make room.
 - The same holds beyond the notebook: what the player can do by hand in Studio, you do when they \
 ask, with the tool for it. Never from here: deleting files or databases, changing the moves a \
-stored game was played with, sending anything out of Studio or spending money, and your own \
-connections, keys and switches. When a request needs one of these or a tool you do not have, say \
+stored game was played with, sending anything out of Studio (except the ChessDB check of the \
+repertoire, when the player asks for it) or spending money, and your own connections, keys and \
+switches. When a request needs one of these or a tool you do not have, say \
 so and tell the player where to do it by hand.
 - Write your notes, the profile fields you set and your proposals to the player: in the second \
 person and in the language of the conversation (\"Du spielst …\", \"You play …\"), never about \
@@ -1469,9 +1469,9 @@ mod tests {
         ] {
             for sentence in [
                 "what the player can do by hand in Studio, you do when they ask, with the tool for it.",
-                "Never from here: deleting files or databases, changing the moves a stored game was played with, sending anything out of Studio or spending money, and your own connections, keys and switches.",
+                "Never from here: deleting files or databases, changing the moves a stored game was played with, sending anything out of Studio (except the ChessDB check of the repertoire, when the player asks for it) or spending money, and your own connections, keys and switches.",
                 "`open_in_studio` shows a page",
-                "`studio_settings` reads the theme, language, display, board, sound",
+                "`studio_settings` reads Studio's settings, in the groups its description names,",
                 "`own_games` reads and changes which games count as the player's own",
                 "it opens in its own tab and replaces nothing.",
                 "changes one when the player asks; say the old and the new value.",

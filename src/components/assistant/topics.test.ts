@@ -405,7 +405,7 @@ describe("help topics", () => {
         });
     });
 
-    test("the Guide says how the personal Coach reads ratings and materials and repeats the notice list", () => {
+    test("the Guide says how the Coach reads ratings and materials and repeats the notice list", () => {
         const aiConnections = englishTopicSources["./topics/ai-connections.md"];
         // Step 21: the Coach's memory lives on the Profile section, not in a Notebook tab.
         expect(aiConnections).toContain(
@@ -440,6 +440,45 @@ describe("help topics", () => {
         expect(aiConnections).toContain(
             "a card offers to let the Coach get to know you: {{label:PersonalCoach.Setup.Start}} begins a few short questions about your goal, your time and how you train, any of which you can skip, and the Coach can then suggest a training plan. {{label:PersonalCoach.Setup.NotNow}} puts the card away, and {{label:PersonalCoach.Setup.Button}} starts the questions later.",
         );
+    });
+
+    test("the Guide names every write switch and the one place besides the provider that gets data (f-20261230-113)", () => {
+        const switches = Object.keys(enCatalogue).filter(
+            (key) => /^Coach\.WriteAccess\.\w+$/.test(key) && `${key}Hint` in enCatalogue,
+        );
+        expect(switches).toHaveLength(3);
+        // The one line of the page that names the switch for games and repertoires.
+        const byHandLine = (source: string) =>
+            source
+                .split("\n")
+                .find((line) => line.includes("{{label:Coach.WriteAccess.GameComments}}")) ?? "";
+        for (const locale of ["en-US", ...REQUIRED_TRANSLATED_LOCALES]) {
+            const line = byHandLine(
+                locale === "en-US"
+                    ? englishTopicSources["./topics/ai-connections.md"]
+                    : localizedTopicSources[`./topics/${locale}/ai-connections.md`],
+            );
+            expect({ locale, labels: extractLabelRefs(line) }).toEqual({
+                locale,
+                labels: expect.arrayContaining(["Coach.WriteAccess.Title", ...switches]),
+            });
+            expect(`${locale}: ${line}`).toContain("ChessDB");
+        }
+
+        const english = englishTopicSources["./topics/ai-connections.md"];
+        const byHand = byHandLine(english);
+        for (const sentence of [
+            "your request is enough: principles in focus, archived entries, kinds of mistake, deleting notebook entries, opening a game, a page or a trainer, starting a practice session, and changing the settings of Studio that the list at the end of this page names.",
+            "While {{label:Coach.WriteAccess.GameComments}} is on, the Coach writes comments, variations and move symbols into your stored games and repertoires when you ask",
+            "It deletes game notes only while {{label:Coach.WriteAccess.GameNotes}} is on, and changes or deletes training materials only while {{label:Coach.WriteAccess.Training}} is on.",
+            "it sends data out of Studio in one case only: when you ask it to check your repertoire, Studio sends positions from it to ChessDB, and nothing is sent before you accept a notice.",
+        ]) {
+            expect(byHand).toContain(sentence);
+        }
+        expect(english).not.toContain("sends anything out of Studio");
+        // One Coach (d-20261215-05), and its notice before the first question told once.
+        expect(english).not.toMatch(/personal Coach/i);
+        expect(english.match(/first question/gi)).toHaveLength(1);
     });
 
     test("the Guide lists every item of the Coach's notice in every language, by the notice's own texts", () => {
