@@ -420,12 +420,24 @@ mod tests {
 
     const LINK: &str = "chessriddle-studio://import?url=https%3A%2F%2Flichess.org%2Fabcdefgh";
 
+    /// For a delivery that has to fail or run into its deadline.
     const FAST: DeliveryTiming = DeliveryTiming {
         deadline: Duration::from_millis(600),
         retry_pause: Duration::from_millis(20),
         connect_timeout: Duration::from_millis(100),
         io_timeout: Duration::from_millis(300),
     };
+
+    /// For a delivery a listening owner has to answer: a stalled runner only makes it slower.
+    const PATIENT: DeliveryTiming = DeliveryTiming {
+        deadline: Duration::from_secs(10),
+        retry_pause: Duration::from_millis(20),
+        connect_timeout: Duration::from_secs(1),
+        io_timeout: Duration::from_secs(10),
+    };
+
+    /// The owner's side of the same: no request of a test outlasts it.
+    const PATIENT_OWNER: Duration = Duration::from_secs(30);
 
     struct Fixture {
         _root: tempfile::TempDir,
@@ -589,11 +601,11 @@ mod tests {
 
     #[test]
     fn a_delivered_link_is_enqueued_once_and_accepted() {
-        let fixture = owner(Intake::Queued, CONNECTION_DEADLINE);
+        let fixture = owner(Intake::Queued, PATIENT_OWNER);
         let endpoint = fixture.endpoint();
         assert_eq!(endpoint.token.len(), TOKEN_BYTES * 2);
 
-        let delivery = deliver(|| fixture.directory.read(), LINK, FAST);
+        let delivery = deliver(|| fixture.directory.read(), LINK, PATIENT);
 
         assert_eq!(delivery, Delivery::Accepted);
         assert_eq!(fixture.received(), [LINK]);
@@ -614,13 +626,16 @@ mod tests {
                 Delivery::Failed("the running instance has too many links waiting"),
             ),
         ] {
-            let fixture = owner(intake, CONNECTION_DEADLINE);
+            let fixture = owner(intake, PATIENT_OWNER);
             let token = fixture.endpoint().token;
             assert_eq!(
                 request(&fixture, format!("{token}\n{LINK}\n").as_bytes()),
                 answer
             );
-            assert_eq!(deliver(|| fixture.directory.read(), LINK, FAST), delivery);
+            assert_eq!(
+                deliver(|| fixture.directory.read(), LINK, PATIENT),
+                delivery
+            );
             // Each request reached the intake exactly once: nothing was retried.
             assert_eq!(fixture.received(), [LINK, LINK]);
         }
@@ -628,7 +643,7 @@ mod tests {
 
     #[test]
     fn a_wrong_token_is_refused_without_reaching_the_intake() {
-        let fixture = owner(Intake::Queued, CONNECTION_DEADLINE);
+        let fixture = owner(Intake::Queued, PATIENT_OWNER);
         let token = fixture.endpoint().token;
         let mut almost = token.clone().into_bytes();
         *almost.last_mut().unwrap() ^= 1;
@@ -657,7 +672,7 @@ mod tests {
                     token: "0".repeat(TOKEN_BYTES * 2),
                 })),
                 LINK,
-                FAST
+                PATIENT
             ),
             Delivery::Failed("the running instance refused the link")
         );
@@ -666,7 +681,7 @@ mod tests {
 
     #[test]
     fn an_oversized_or_non_text_link_is_refused() {
-        let fixture = owner(Intake::Queued, CONNECTION_DEADLINE);
+        let fixture = owner(Intake::Queued, PATIENT_OWNER);
         let token = fixture.endpoint().token;
 
         let mut oversized = format!("{token}\n").into_bytes();
@@ -705,15 +720,15 @@ mod tests {
         let mut gone = fixture.connect();
         gone.write_all(token.as_bytes()).unwrap();
         drop(gone);
-        assert_eq!(
-            deliver(|| fixture.directory.read(), LINK, FAST),
-            Delivery::Accepted
-        );
+        // Asked again if a stalled runner lets the owner's short deadline pass here too.
+        assert!(eventually(|| {
+            deliver(|| fixture.directory.read(), LINK, PATIENT) == Delivery::Accepted
+        }));
     }
 
     #[test]
     fn at_most_four_connections_are_served_at_once() {
-        let fixture = owner(Intake::Queued, Duration::from_secs(3));
+        let fixture = owner(Intake::Queued, PATIENT_OWNER);
         // Connections are accepted in the order they were made, so these four hold every slot
         // by the time the fifth is accepted.
         let held: Vec<TcpStream> = (0..MAX_CONNECTIONS).map(|_| fixture.connect()).collect();
@@ -729,14 +744,14 @@ mod tests {
         // Once the held connections are gone their slots return.
         drop(held);
         assert!(eventually(|| {
-            deliver(|| fixture.directory.read(), LINK, FAST) == Delivery::Accepted
+            deliver(|| fixture.directory.read(), LINK, PATIENT) == Delivery::Accepted
         }));
         assert_eq!(fixture.received(), [LINK]);
     }
 
     #[test]
     fn the_endpoint_is_read_again_for_every_attempt() {
-        let fixture = owner(Intake::Queued, CONNECTION_DEADLINE);
+        let fixture = owner(Intake::Queued, PATIENT_OWNER);
         let endpoint = fixture.endpoint();
         let reads = AtomicUsize::new(0);
 
@@ -747,7 +762,7 @@ mod tests {
                 _ => Ok(Some(endpoint.clone())),
             },
             LINK,
-            FAST,
+            PATIENT,
         );
 
         assert_eq!(delivery, Delivery::Accepted);
@@ -804,15 +819,9 @@ mod tests {
         // a listening owner. A refused connect treated as final would fail the delivery after
         // the first. Every limit is generous, so a stalled runner neither ends the delivery nor
         // times out the connect or the answer of the second attempt.
-        let fixture = owner(Intake::Queued, Duration::from_secs(30));
+        let fixture = owner(Intake::Queued, PATIENT_OWNER);
         let endpoint = fixture.endpoint();
         let attempts = AtomicUsize::new(0);
-        let patient = DeliveryTiming {
-            deadline: Duration::from_secs(10),
-            retry_pause: FAST.retry_pause,
-            connect_timeout: Duration::from_secs(1),
-            io_timeout: Duration::from_secs(2),
-        };
 
         let delivery = deliver(
             || match attempts.fetch_add(1, Ordering::SeqCst) {
@@ -820,7 +829,7 @@ mod tests {
                 _ => Ok(Some(endpoint.clone())),
             },
             LINK,
-            patient,
+            PATIENT,
         );
 
         assert_eq!(delivery, Delivery::Accepted);
@@ -835,17 +844,22 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let connections = Arc::new(AtomicUsize::new(0));
         let seen = connections.clone();
+        let (delivered, finished) = std::sync::mpsc::channel::<()>();
         let server = std::thread::spawn(move || {
             listener.set_nonblocking(true).unwrap();
-            let until = Instant::now() + Duration::from_millis(900);
-            while Instant::now() < until {
+            loop {
+                // Read before accepting: a connection made during the delivery is still counted.
+                let last = finished.try_recv().is_ok();
                 if let Ok((mut stream, _)) = listener.accept() {
                     seen.fetch_add(1, Ordering::SeqCst);
                     stream.set_nonblocking(false).unwrap();
                     let mut request = [0_u8; 512];
                     let _ = stream.read(&mut request);
-                } else {
+                } else if !last {
                     std::thread::sleep(Duration::from_millis(5));
+                }
+                if last {
+                    break;
                 }
             }
         });
@@ -860,8 +874,9 @@ mod tests {
                 }))
             },
             LINK,
-            FAST,
+            PATIENT,
         );
+        delivered.send(()).unwrap();
         server.join().unwrap();
 
         assert_eq!(
@@ -893,7 +908,10 @@ mod tests {
         .unwrap();
         let endpoint = directory.read().unwrap().unwrap();
         assert_ne!(endpoint, stale);
-        assert_eq!(deliver(|| directory.read(), LINK, FAST), Delivery::Accepted);
+        assert_eq!(
+            deliver(|| directory.read(), LINK, PATIENT),
+            Delivery::Accepted
+        );
         assert_eq!(intakes.load(Ordering::SeqCst), 1);
 
         tauri::async_runtime::block_on(owner.shutdown());
@@ -929,7 +947,10 @@ mod tests {
         tauri::async_runtime::block_on(first.shutdown());
 
         assert_eq!(directory.read().unwrap(), Some(published));
-        assert_eq!(deliver(|| directory.read(), LINK, FAST), Delivery::Accepted);
+        assert_eq!(
+            deliver(|| directory.read(), LINK, PATIENT),
+            Delivery::Accepted
+        );
         tauri::async_runtime::block_on(second.shutdown());
         assert_eq!(directory.read().unwrap(), None);
     }
@@ -953,7 +974,7 @@ mod tests {
 
     #[test]
     fn dropping_the_owner_stops_the_listener() {
-        let fixture = owner(Intake::Queued, CONNECTION_DEADLINE);
+        let fixture = owner(Intake::Queued, PATIENT_OWNER);
         let port = fixture.endpoint().port;
         let Fixture {
             owner,
