@@ -486,6 +486,10 @@ impl CollectionService {
             .as_ref()
             .and_then(|pending| pending.result_digest.as_ref())
         {
+            // A deleted file has no committed batch left to recover.
+            if source_is_deleted(authority, &current) {
+                return Ok(());
+            }
             let mut source = Self::snapshot(record, authority)?.file;
             if digest_file(&mut source, token)? == *expected {
                 return Err(Error::Conflict(

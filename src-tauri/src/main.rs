@@ -1084,6 +1084,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             db::linked_collections::linked_collections_supported,
             db::linked_collections::rebuild_linked_collection,
             db::linked_collections::reselect_linked_collection,
+            db::linked_collections::remove_missing_collection,
             db::linked_collections::restore_collection_archive,
             read_games,
             lex_pgn,
@@ -5628,6 +5629,10 @@ mod blocking_offload_scans {
             (
                 "reselect_linked_collection",
                 "rebinds PGN collection to a PGN FileWorkspaceHandle",
+            ),
+            (
+                "remove_missing_collection",
+                "removes a PGN collection whose file is gone from app-data `collections/`",
             ),
             (
                 "append_collection_games",

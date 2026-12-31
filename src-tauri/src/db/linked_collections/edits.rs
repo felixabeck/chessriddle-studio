@@ -396,15 +396,8 @@ pub async fn reselect_linked_collection(
                                 "selected source is not a file in this workspace".into(),
                             )
                         })?;
-                    if CollectionService::state(&mut *service.lock(token)?)?
-                        .records
-                        .iter()
-                        .any(|prior| prior.id != id && prior.file == source)
-                    {
-                        return Err(Error::Conflict(
-                            "selected source already belongs to another collection".into(),
-                        ));
-                    }
+                    CollectionService::state(&mut *service.lock(token)?)?
+                        .replaceable_owner(id, &source)?;
                     metadata.file_type = record.purpose.clone();
                     crate::file_workspace::write_workspace_file_metadata_blocking(
                         workspace.clone(),
@@ -429,14 +422,9 @@ pub async fn reselect_linked_collection(
                         .pair();
                     let mut guard = service.lock(token)?;
                     let mut registry = CollectionService::state(&mut guard)?.clone();
-                    if registry
-                        .records
-                        .iter()
-                        .any(|prior| prior.id != id && prior.file == record.file)
-                    {
-                        return Err(Error::Conflict(
-                            "selected source already belongs to another collection".into(),
-                        ));
+                    let replaced = registry.replaceable_owner(id, &record.file)?.cloned();
+                    if let Some(replaced) = &replaced {
+                        registry.records.retain(|prior| prior.id != replaced.id);
                     }
                     let current = registry
                         .records
@@ -466,7 +454,39 @@ pub async fn reselect_linked_collection(
                     registry.claim(&authority, id);
                     service.save(&mut guard, registry)?;
                     drop(guard);
+                    if let Some(replaced) = &replaced {
+                        service.discard_replaced_index(replaced, token);
+                    }
                     service.describe(&authority, &record, token)
+                })
+                .await
+        },
+    )
+    .await
+}
+
+/// Removes the Library entry of a linked collection whose file was deleted outside Studio.
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_missing_collection(
+    collection: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), Error> {
+    let operation = state.operations.accept("remove_missing_collection")?;
+    let cancellation = operation.token();
+    let authority = state.pgn_path_authority.clone();
+    crate::infra::operations::run_native_operation(
+        operation,
+        "remove_missing_collection",
+        async move {
+            BLOCKING_GATEWAY
+                .spawn_cancellable(cancellation, move |token| {
+                    let service = authority.collections()?.ok_or_else(|| {
+                        Error::Conflict("linked collections are unavailable".into())
+                    })?;
+                    let id = Uuid::parse_str(&collection)
+                        .map_err(|_| Error::InvalidInput("invalid collection identity".into()))?;
+                    service.remove_missing(&authority, id, token)
                 })
                 .await
         },

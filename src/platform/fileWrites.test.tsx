@@ -87,6 +87,7 @@ const WRITERS: Record<FileCommand | FileEvent, Row> = {
   migrateLinkedCollection: FILES,
   prepareAccountCollection: READS,
   rebuildLinkedCollection: READS,
+  removeMissingCollection: READS,
   reselectLinkedCollection: READS,
   restoreCollectionArchive: READS,
   listLinkedCollections: READS,

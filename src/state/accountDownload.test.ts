@@ -1,3 +1,4 @@
+import i18n from "i18next";
 import { createStore } from "jotai";
 import type { ScopedMutator } from "swr";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -506,6 +507,23 @@ describe("the problem of the automatic fetch", () => {
         );
         await downloadAccountGames(store, ann, { mutate });
         expect(problemOf("lichess_ann")).toBeNull();
+    });
+
+    test("a download names the deleted file of the account, not its search index", async () => {
+        const translate = vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as never);
+        for (const [status, message] of [
+            ["missing", "Collections.AccountFileMissing"],
+            ["unavailable", "Collections.Unavailable"],
+        ]) {
+            mocks.prepareAccountCollection.mockResolvedValueOnce({
+                migrationRequired: false,
+                collection: { status },
+            });
+            await expect(
+                downloadInAccountTurn(store, ann, { mutate, quiet: true }),
+            ).rejects.toThrow(message);
+        }
+        translate.mockRestore();
     });
 
     test("a fetch that began before a new sign-in says nothing about it", async () => {

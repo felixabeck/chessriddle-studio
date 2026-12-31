@@ -11,6 +11,7 @@ import {
     libraryFiles,
     projectLibrary,
     repertoireFolders,
+    selectableSources,
     standaloneDatabases,
 } from "./libraryData";
 
@@ -177,6 +178,25 @@ describe("Library projection", () => {
         expect(result.unread).toEqual([unread]);
         expect(result.failedFiles.map((entry) => entry.name)).toEqual(["failed"]);
         expect(result.listingError).toBe(failure);
+    });
+
+    test("offers a collection only files whose own collection keeps nothing but an index", () => {
+        const own = { ...collection("own"), account: { provider: "lichess", account: "ann" } };
+        const collections = [
+            own,
+            collection("plain"),
+            { ...collection("account"), account: { provider: "lichess", account: "ben" } },
+            { ...collection("batch"), pendingBatch: file("b").handle },
+            { ...collection("archive"), retiredDatabase: collection("old").database },
+            collection("original", "preservedOriginal"),
+        ];
+        const names = ["own", "plain", "account", "batch", "archive", "original", "unlinked"];
+        const files = names.map((name) => ({ file: file(name), path: name }));
+        expect(selectableSources(files, collections, own).map(({ path }) => path)).toEqual([
+            "own",
+            "plain",
+            "unlinked",
+        ]);
     });
 
     test("shares Library missing classification and standalone filtering", () => {

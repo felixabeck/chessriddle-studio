@@ -146,7 +146,13 @@ async function importAccount(
         );
         if (preparation?.migrationRequired) return { status: "migration-required", workspace };
         if (preparation && (!preparation.collection || preparation.collection.status !== "ready")) {
-            throw new Error(i18n.t("Collections.Unavailable"));
+            throw new Error(
+                i18n.t(
+                    preparation.collection?.status === "missing"
+                        ? "Collections.AccountFileMissing"
+                        : "Collections.Unavailable",
+                ),
+            );
         }
     }
     const since = preparation?.collection?.fetchSinceMs;

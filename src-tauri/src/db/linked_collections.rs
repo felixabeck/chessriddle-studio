@@ -282,6 +282,31 @@ fn source_is_gone(authority: &SharedPathAuthority, file: &FileWorkspaceHandle) -
         })
 }
 
+/// Whether a record's file was deleted: its Library folder answers and is the one the record knows,
+/// and neither the file nor anything else stands at its place. A folder that is not connected, does
+/// not answer or refuses permission says nothing about its files.
+fn source_is_deleted(authority: &SharedPathAuthority, record: &Record) -> bool {
+    let folder_answers = authority
+        .with_paths(&[Place::Stored(record.workspace.path_ref())], |authority| {
+            authority.workspace_root(&record.workspace, PathOperation::ReadPgn)
+        })
+        .and_then(|root| root)
+        .is_ok();
+    folder_answers
+        && !record.is_trashed()
+        && source_is_gone(authority, &record.file)
+        // A place that was given up belongs to another record's file.
+        && (!record.holds_place()
+            || matches!(
+                crate::file_workspace::workspace_locator_exists(
+                    authority,
+                    &record.workspace,
+                    &record.locator,
+                ),
+                Ok(false)
+            ))
+}
+
 fn visit_file_entries(entries: &[WorkspaceEntry], visit: &mut impl FnMut(&WorkspaceEntry)) {
     for entry in entries {
         match entry.kind {
@@ -657,6 +682,40 @@ impl Registry {
             })
     }
 
+    /// Whether a finished link of a database to a PGN file names this record. The registry does not
+    /// load with such a link when the record is gone.
+    fn is_linked_by_migration(&self, collection: Uuid) -> bool {
+        self.migrations.iter().any(|intent| {
+            intent.collection == Some(collection) || intent.original_collection == Some(collection)
+        })
+    }
+
+    /// The other record that already follows `file`, for a collection that is to be bound to it. A
+    /// record that keeps nothing but its search index gives the file up; any other refuses it.
+    fn replaceable_owner(
+        &self,
+        collection: Uuid,
+        file: &FileWorkspaceHandle,
+    ) -> Result<Option<&Record>, Error> {
+        let owner = self
+            .records
+            .iter()
+            .find(|record| record.id != collection && record.file == *file);
+        if owner.is_some_and(|owner| {
+            owner.account.is_some()
+                || owner.pending.is_some()
+                || owner.retired_database.is_some()
+                || owner.is_trashed()
+                || self.is_linked_by_migration(owner.id)
+                || self.inactive_migration_index(owner.id)
+        }) {
+            return Err(Error::Conflict(
+                "selected source already belongs to another collection".into(),
+            ));
+        }
+        Ok(owner)
+    }
+
     fn inactive_migration_index(&self, collection: Uuid) -> bool {
         self.preserves_original(collection) || self.pending_destination(collection)
     }
@@ -1016,20 +1075,25 @@ impl CollectionService {
         retained
     }
 
+    /// Deletes the files that only `record` and the finished `migrations` removed with it own.
+    /// `candidate` is the registry without them.
     fn remove_record_files(
         &self,
         record: &Record,
+        migrations: Vec<MigrationIntent>,
         candidate: &Registry,
         token: &CancellationToken,
     ) -> Result<(), Error> {
         let owned = Self::retained_files(&Registry {
             records: vec![record.clone()],
+            migrations,
             ..Registry::default()
         });
         let retained = Self::retained_files(candidate);
         let primary = format!("{}.db3", record.id);
         let mut names = owned.difference(&retained).collect::<Vec<_>>();
-        names.sort_by_key(|name| (*name == &primary, *name));
+        // Originals come last, so that an interrupted removal can still restore them.
+        names.sort_by_key(|name| (name.contains("-original."), *name == &primary, *name));
         for name in names {
             cancellation_check(token)?;
             let leaf = OsStr::new(name);
@@ -1070,44 +1134,13 @@ impl CollectionService {
                 )
                 .map(|exists| !exists)
             };
-            let remove = || {
-                let _workspace = crate::infra::cancellable_lock::lock_std_cancellable(
-                    &self.workspace_mutation,
-                    cancellation,
-                    "workspace mutation lock was poisoned",
-                )?;
-                let mut guard = self.lock(cancellation)?;
-                let mut candidate = Self::state(&mut guard)?.clone();
-                if !candidate.records.iter().any(|current| current == &record)
-                    // Migration recovery requires these record identities at registry load.
-                    || candidate.migrations.iter().any(|intent| intent.collection == Some(record.id) || intent.original_collection == Some(record.id))
-                    || !absent()?
-                {
-                    return Ok(());
-                }
-                candidate.records.retain(|prior| prior.id != record.id);
-                self.remove_record_files(&record, &candidate, cancellation)?;
-                self.save(&mut guard, candidate)
-            };
-            // Database retirement precedes workspace and registry ownership, as in migration.
-            // Keep the primary until its companions are gone so an interrupted cleanup retries.
             let result = (|| {
-                if !absent()? {
-                    return Ok(());
+                if absent()? {
+                    self.remove_record(&record, cancellation, |registry| {
+                        Ok(!registry.is_linked_by_migration(record.id) && absent()?)
+                    })?;
                 }
-                match self.target(&record) {
-                    Ok(target) => {
-                        self.repository
-                            .delete_exclusive_cancellable(&target, cancellation, || {
-                                self.search_cache.invalidate_database(&target);
-                                let result = remove();
-                                self.search_cache.invalidate_database(&target);
-                                result
-                            })
-                    }
-                    Err(error) if error.is_missing_entry() => remove(),
-                    Err(error) => Err(error),
-                }
+                Ok(())
             })();
             if let Err(error) = result {
                 if matches!(error, Error::Cancellation) {
@@ -1121,6 +1154,110 @@ impl CollectionService {
             }
         }
         Ok(())
+    }
+
+    /// Removes `record`, a finished link of a database to its file, and the files only they own.
+    /// `allowed` decides under the locks. `false` means that nothing was removed, because it
+    /// refused or the record changed since it was read. The files go before the record, and the
+    /// index after its companions, so an interrupted removal can run again.
+    fn remove_record(
+        &self,
+        record: &Record,
+        cancellation: &CancellationToken,
+        allowed: impl Fn(&Registry) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        let remove = || {
+            let _workspace = crate::infra::cancellable_lock::lock_std_cancellable(
+                &self.workspace_mutation,
+                cancellation,
+                "workspace mutation lock was poisoned",
+            )?;
+            let mut guard = self.lock(cancellation)?;
+            let mut candidate = Self::state(&mut guard)?.clone();
+            if !candidate.records.contains(record) || !allowed(&candidate)? {
+                return Ok(false);
+            }
+            candidate.records.retain(|prior| prior.id != record.id);
+            // The registry does not load with a link whose collection it lacks.
+            let (finished, kept) = std::mem::take(&mut candidate.migrations)
+                .into_iter()
+                .partition::<Vec<_>, _>(|intent| intent.collection == Some(record.id));
+            candidate.migrations = kept;
+            candidate
+                .restores
+                .retain(|restore| finished.iter().all(|intent| intent.id != restore.migration));
+            self.remove_record_files(record, finished, &candidate, cancellation)?;
+            self.save(&mut guard, candidate)?;
+            Ok(true)
+        };
+        self.with_retired_index(record, cancellation, remove)
+    }
+
+    /// Runs `operation` while the record's index is closed and cannot be opened. Database
+    /// retirement precedes workspace and registry ownership, as in migration.
+    fn with_retired_index<T>(
+        &self,
+        record: &Record,
+        cancellation: &CancellationToken,
+        operation: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        match self.target(record) {
+            Ok(target) => {
+                self.repository
+                    .delete_exclusive_cancellable(&target, cancellation, || {
+                        self.search_cache.invalidate_database(&target);
+                        let result = operation();
+                        self.search_cache.invalidate_database(&target);
+                        result
+                    })
+            }
+            Err(error) if error.is_missing_entry() => operation(),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Removes a collection whose file was deleted outside Studio, because the player asked for
+    /// it. A listing never does this by itself (d-20261225-21).
+    fn remove_missing(
+        &self,
+        authority: &SharedPathAuthority,
+        id: Uuid,
+        cancellation: &CancellationToken,
+    ) -> Result<(), Error> {
+        let workspace = self.record(id, cancellation)?.workspace;
+        // A file renamed or moved outside Studio since the last listing keeps its collection.
+        self.reconcile_listing(authority, &workspace, cancellation)?;
+        let record = self.record(id, cancellation)?;
+        let removed = self.remove_record(&record, cancellation, |registry| {
+            if registry.inactive_migration_index(id) {
+                return Err(Error::Conflict(
+                    "a database link still needs this collection".into(),
+                ));
+            }
+            Ok(source_is_deleted(authority, &record))
+        })?;
+        if !removed {
+            return Err(Error::Conflict(
+                "the collection's file is not known to be deleted".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Deletes the index of a record that has already left the registry.
+    fn discard_replaced_index(&self, record: &Record, cancellation: &CancellationToken) {
+        let result = self.with_retired_index(record, cancellation, || {
+            let mut guard = self.lock(cancellation)?;
+            let registry = Self::state(&mut guard)?;
+            self.remove_record_files(record, vec![], registry, cancellation)
+        });
+        if let Err(error) = result {
+            log::warn!(
+                "index of replaced collection {} stays until the next start: {}",
+                record.id,
+                error.diagnostic()
+            );
+        }
     }
 
     fn maintain(&self, cancellation: &CancellationToken) -> Result<(), Error> {
@@ -1975,13 +2112,29 @@ impl CollectionService {
         match check {
             Ok(()) => {}
             Err(Error::Cancellation) => return Err(Error::Cancellation),
-            Err(_) => descriptor.status = CollectionStatus::Unavailable,
+            Err(_) => descriptor.status = self.failed_status(authority, &record, cancellation)?,
         }
         if let Some(status) = self.inactive_status(&record, cancellation)? {
             descriptor.status = status;
             descriptor.database = None;
         }
         Ok(Some(descriptor))
+    }
+
+    /// The status of a collection whose file or index could not be read.
+    fn failed_status(
+        &self,
+        authority: &SharedPathAuthority,
+        record: &Record,
+        cancellation: &CancellationToken,
+    ) -> Result<CollectionStatus, Error> {
+        // The failed read may have followed the file to a new handle first. A record removed in the
+        // meantime must not fail the listing of the others.
+        Ok(match self.record(record.id, cancellation) {
+            Err(Error::Cancellation) => return Err(Error::Cancellation),
+            Ok(current) if source_is_deleted(authority, &current) => CollectionStatus::Missing,
+            _ => CollectionStatus::Unavailable,
+        })
     }
 
     fn describe(
@@ -2015,11 +2168,7 @@ impl CollectionService {
                     record.id,
                     error.diagnostic()
                 );
-                descriptor.status = if error.is_missing_entry() {
-                    CollectionStatus::Missing
-                } else {
-                    CollectionStatus::Unavailable
-                };
+                descriptor.status = self.failed_status(authority, record, cancellation)?;
             }
         }
         match self.pending_source(authority, record.id, cancellation) {
@@ -2030,7 +2179,10 @@ impl CollectionService {
                     "collection append recovery is unavailable: {}",
                     error.diagnostic()
                 );
-                descriptor.status = CollectionStatus::Unavailable;
+                // A completed append cannot be checked against a deleted file.
+                if descriptor.status != CollectionStatus::Missing {
+                    descriptor.status = CollectionStatus::Unavailable;
+                }
             }
         }
         if let Some(status) = self.inactive_status(record, cancellation)? {

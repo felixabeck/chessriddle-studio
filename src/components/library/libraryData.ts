@@ -92,6 +92,30 @@ export function joinLibraryCollections(
     return { files, byFile, missing };
 }
 
+/**
+ * The files `collection` can take as its source: its own, and each one whose own collection keeps
+ * nothing but a search index. The native side refuses every other file.
+ */
+export function selectableSources(
+    files: readonly LibraryFile[],
+    collections: readonly CollectionDescriptor[],
+    collection: CollectionDescriptor,
+): LibraryFile[] {
+    const refused = new Set(
+        collections
+            .filter(
+                (other) =>
+                    other.id !== collection.id &&
+                    (other.account !== null ||
+                        other.retiredDatabase !== null ||
+                        !!other.pendingBatch ||
+                        other.status === "preservedOriginal"),
+            )
+            .map((other) => fileWorkspaceKey(other.file)),
+    );
+    return files.filter(({ file }) => !refused.has(fileWorkspaceKey(file.handle)));
+}
+
 export function standaloneDatabases(
     databases: readonly ManagedDatabaseInfo[],
     conversions: readonly { targetDatabase: DatabaseHandle | null }[],

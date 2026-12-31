@@ -527,6 +527,16 @@ test("an unavailable collection stays with Files and selects the existing recove
   expect(document.activeElement).toBe(rows()[2]);
 });
 
+test("the row of a deleted file says so and its details offer to remove it", async () => {
+  mocks.collections = [{ ...missingCollection, status: "missing" }];
+  await render();
+  const missingRow = rows()[1];
+  expect(missingRow.textContent).toContain("This file is no longer in your Library folder.");
+  await click(missingRow);
+  expect(button("Remove from Library")).toBeDefined();
+  expect(button("Rebuild search index")).toBeUndefined();
+});
+
 test("an unavailable collection prevents a false whole-library empty state", async () => {
   mocks.files = [];
   mocks.databases = [];

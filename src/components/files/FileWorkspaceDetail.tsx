@@ -55,12 +55,15 @@ export function FileWorkspaceDetail({
   files,
   collection,
   sourceFiles = [],
+  collections = [],
 }: {
   files: FileWorkspace;
   /** The linked collection whose source the selected file is. */
   collection?: CollectionDescriptor;
   /** The Library's files, offered as the collection's source when its own cannot be read. */
   sourceFiles?: LibraryFile[];
+  /** Every linked collection, whose files are not all free to take. */
+  collections?: readonly CollectionDescriptor[];
 }) {
   const { t } = useTranslation();
   const { selected, workspace } = files;
@@ -85,6 +88,7 @@ export function FileWorkspaceDetail({
         collection={collection}
         workspace={workspace}
         sourceFiles={sourceFiles}
+        collections={collections}
       />
     );
   return <FileDetail key={fileWorkspaceKey(selected.handle)} files={files} file={selected} />;
@@ -96,12 +100,14 @@ function LinkedFileDetail({
   collection,
   workspace,
   sourceFiles,
+  collections,
 }: {
   files: FileWorkspace;
   file: FileMetadata;
   collection: CollectionDescriptor;
   workspace: FileWorkspaceHandle;
   sourceFiles: LibraryFile[];
+  collections: readonly CollectionDescriptor[];
 }) {
   const linked = useLinkedCollection(collection);
   const { groups, dialogs } = useLinkedCollectionMenu(linked, file.name);
@@ -116,7 +122,12 @@ function LinkedFileDetail({
         groups={preserved ? [] : groups}
         notices={
           <>
-            <LinkedCollectionNotices linked={linked} workspace={workspace} files={sourceFiles} />
+            <LinkedCollectionNotices
+              linked={linked}
+              workspace={workspace}
+              files={sourceFiles}
+              collections={collections}
+            />
             <ArchivedDatabaseRestore linked={linked} />
           </>
         }

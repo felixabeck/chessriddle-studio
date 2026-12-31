@@ -1,6 +1,6 @@
 import { Alert, Button, Group, Select, Stack, Text, TextInput } from "@mantine/core";
-import { useAtom, useSetAtom } from "jotai";
-import { FilePlus, RefreshCw, Search, Star, UserPen } from "lucide-react";
+import { useAtom, useSetAtom, useStore } from "jotai";
+import { FilePlus, RefreshCw, Search, Star, Trash2, UserPen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -18,14 +18,16 @@ import { databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
 import { pickPgnFile } from "@/utils/files";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import AppModal from "@/components/common/AppModal";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import { wrappingButton } from "@/components/common/wrappingButton";
-import type { LibraryFile } from "./libraryData";
+import { selectableSources, type LibraryFile } from "./libraryData";
 import { libraryButtonProps } from "./presentation";
 import { GameCleanupConfirm, gameCleanupActions } from "./gameCleanup";
 import { LibraryDetailHeader, MENU_ICON_SIZE, type LibraryMenuGroup } from "./LibraryDetailHeader";
 import NewGameButton from "@/components/boards/NewGameButton";
 import ExplainedAction from "@/components/library/ExplainedAction";
 import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
+import { forgetDeletedDatabase } from "@/components/databases/forgetDeletedDatabase";
 
 /**
  * What can be done with the linked collection of a Library file: its state, and every action on it
@@ -35,6 +37,8 @@ export function useLinkedCollection(collection: CollectionDescriptor) {
   const { t } = useTranslation();
   const { mutate } = useSWRConfig();
   const navigate = useNavigate();
+  const store = useStore();
+  const replaceExplorerDatabase = useSetAtom(replaceExplorerDatabaseAtom);
   const currency = useCollectionCurrency(collection.database, collection);
   const current = currency.collection ?? collection;
   const [reference, setReference] = useAtom(referenceDbAtom);
@@ -119,8 +123,28 @@ export function useLinkedCollection(collection: CollectionDescriptor) {
       }, true),
     retryAppend: (batch: FileWorkspaceHandle) => run(() => append(batch), true),
     rebuild: () => run(() => tauri.rebuildLinkedCollection(current.id, true)),
-    relink: (workspace: FileWorkspaceHandle, file: FileWorkspaceHandle) =>
-      run(() => tauri.reselectLinkedCollection(current.id, workspace, file)),
+    /** `replaced` is the collection `file` had until now; its index is deleted. */
+    relink: (
+      workspace: FileWorkspaceHandle,
+      file: FileWorkspaceHandle,
+      replaced?: CollectionDescriptor,
+    ) =>
+      run(async () => {
+        const { database: next } = await tauri.reselectLinkedCollection(
+          current.id,
+          workspace,
+          file,
+        );
+        if (!replaced?.database) return;
+        // The same games: what was chosen for the old index goes on with the new one.
+        if (next) replaceExplorerDatabase({ from: replaced.database, to: next });
+        forgetDeletedDatabase(replaced.database, store, mutate, { replacedBy: next ?? undefined });
+      }),
+    remove: () =>
+      run(async () => {
+        await tauri.removeMissingCollection(current.id);
+        if (database) forgetDeletedDatabase(database, store, mutate);
+      }),
     restoreArchive: () =>
       run(async () => {
         const root = (await tauri.getDatabaseWorkspace()).root;
@@ -144,14 +168,20 @@ export function LinkedCollectionNotices({
   linked,
   workspace,
   files,
+  collections,
 }: {
   linked: LinkedCollectionController;
   workspace: FileWorkspaceHandle;
   files: LibraryFile[];
+  /** Every linked collection, whose files are not all free to take. */
+  collections: readonly CollectionDescriptor[];
 }) {
   const { t } = useTranslation();
   const { current, pending } = linked;
   const [source, setSource] = useState<string | null>(null);
+  const missing = linked.unavailable && current.status === "missing";
+  const sources = selectableSources(files, collections, current);
+  const file = sources.find(({ file }) => fileWorkspaceKey(file.handle) === source)?.file;
   if (current.status === "preservedOriginal")
     return (
       <Alert
@@ -169,43 +199,57 @@ export function LinkedCollectionNotices({
       {linked.unavailable && (
         <>
           <Alert color="warning" flex="0 0 auto" className="wrap-anywhere">
-            {t("Collections.Unavailable")}
+            {missing ? t("Collections.Missing") : t("Collections.Unavailable")}
           </Alert>
-          <Button
-            {...libraryButtonProps}
-            variant="default"
-            style={{ alignSelf: "flex-start", flexShrink: 0 }}
-            leftSection={<RefreshCw size="1rem" aria-hidden />}
-            loading={pending}
-            onClick={() => void linked.rebuild()}
-          >
-            {t("Collections.Rebuild")}
-          </Button>
-          <Group align="end" grow style={{ flexShrink: 0 }}>
-            <Select
-              miw={0}
-              label={t("Collections.Source")}
-              value={source}
-              onChange={setSource}
-              data={files.map(({ file, path }) => ({
-                value: fileWorkspaceKey(file.handle),
-                label: path,
-              }))}
-            />
+          {missing ? (
+            <RemoveMissingCollection linked={linked} />
+          ) : (
             <Button
               {...libraryButtonProps}
               variant="default"
-              disabled={!source || pending}
-              onClick={() => {
-                const file = files.find(
-                  ({ file }) => fileWorkspaceKey(file.handle) === source,
-                )?.file;
-                if (file) void linked.relink(workspace, file.handle);
-              }}
+              style={{ alignSelf: "flex-start", flexShrink: 0 }}
+              leftSection={<RefreshCw size="1rem" aria-hidden />}
+              loading={pending}
+              onClick={() => void linked.rebuild()}
             >
-              {t("Collections.Relink")}
+              {t("Collections.Rebuild")}
             </Button>
-          </Group>
+          )}
+          {/* A deleted file's entry keeps nothing for a new source, unless it is an account's. */}
+          {(!missing || current.account) && (
+            <Group align="end" grow style={{ flexShrink: 0 }}>
+              <Select
+                miw={0}
+                label={t("Collections.Source")}
+                value={file ? source : null}
+                onChange={setSource}
+                searchable
+                nothingFoundMessage={t("Common.NoResults")}
+                data={sources.map(({ file, path }) => ({
+                  value: fileWorkspaceKey(file.handle),
+                  label: path,
+                }))}
+              />
+              <Button
+                {...libraryButtonProps}
+                variant="default"
+                disabled={!file || pending}
+                onClick={() => {
+                  if (file)
+                    void linked.relink(
+                      workspace,
+                      file.handle,
+                      collections.find(
+                        (other) =>
+                          other.id !== current.id && fileWorkspaceKey(other.file) === source,
+                      ),
+                    );
+                }}
+              >
+                {t("Collections.Relink")}
+              </Button>
+            </Group>
+          )}
         </>
       )}
       {current.omitted > 0 && (
@@ -218,7 +262,8 @@ export function LinkedCollectionNotices({
           {linked.message}
         </Alert>
       )}
-      {current.pendingBatch && (
+      {/* A deleted file cannot take the batch. */}
+      {current.pendingBatch && current.status !== "missing" && (
         <Alert color="warning" flex="0 0 auto" className="wrap-anywhere">
           <Text>{t("Collections.PendingAppend")}</Text>
           <Button
@@ -231,6 +276,44 @@ export function LinkedCollectionNotices({
           </Button>
         </Alert>
       )}
+    </>
+  );
+}
+
+/** Removes the entry of a collection whose file was deleted, after a question. */
+function RemoveMissingCollection({ linked }: { linked: LinkedCollectionController }) {
+  const { t } = useTranslation();
+  const [asking, setAsking] = useState(false);
+  const { current } = linked;
+  return (
+    <>
+      <Button
+        {...libraryButtonProps}
+        variant="default"
+        style={{ alignSelf: "flex-start", flexShrink: 0 }}
+        leftSection={<Trash2 size="1rem" aria-hidden />}
+        loading={linked.pending}
+        onClick={() => setAsking(true)}
+      >
+        {t("Collections.RemoveMissing")}
+      </Button>
+      <ConfirmModal
+        opened={asking}
+        onClose={() => setAsking(false)}
+        title={t("Collections.RemoveMissing")}
+        description={[
+          t("Collections.RemoveMissing.Confirm", { name: current.name }),
+          current.account && t("Collections.RemoveMissing.Account"),
+          current.pendingBatch && t("Collections.RemoveMissing.Batch"),
+          current.retiredDatabase && t("Collections.RemoveMissing.Archive"),
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        confirmLabel={t("Common.Remove")}
+        onConfirm={async () => {
+          await linked.remove();
+        }}
+      />
     </>
   );
 }
@@ -426,10 +509,12 @@ export function MissingCollectionDetail({
   collection,
   workspace,
   files,
+  collections,
 }: {
   collection: CollectionDescriptor;
   workspace: FileWorkspaceHandle;
   files: LibraryFile[];
+  collections: readonly CollectionDescriptor[];
 }) {
   const { t } = useTranslation();
   const linked = useLinkedCollection(collection);
@@ -442,7 +527,12 @@ export function MissingCollectionDetail({
         groups={linked.ready ? groups : []}
         pending={linked.pending}
       />
-      <LinkedCollectionNotices linked={linked} workspace={workspace} files={files} />
+      <LinkedCollectionNotices
+        linked={linked}
+        workspace={workspace}
+        files={files}
+        collections={collections}
+      />
       {linked.ready && (
         <Group gap="xs" wrap="wrap" miw={0}>
           <LinkedCollectionActions linked={linked} />
@@ -563,6 +653,8 @@ function CollectionMigrationForm({
           label={t("Collections.Source")}
           value={source}
           onChange={setSource}
+          searchable
+          nothingFoundMessage={t("Common.NoResults")}
           data={files.map(({ file, path }) => ({
             value: fileWorkspaceKey(file.handle),
             label: `${path} (${file.numGames})`,

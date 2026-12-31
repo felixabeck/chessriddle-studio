@@ -2409,7 +2409,11 @@ for (const surface of [
                 handle: { ...file.handle, id: { id: "replacement-source" } },
                 name: "Reselected source",
             };
-            const unavailable = { ...collection, status, database: null };
+            // Only an account's collection can go on with another file once its own is deleted.
+            const missing = status === "missing";
+            const account = missing ? { provider: "lichess", account: "player" } : null;
+            const unavailable = { ...collection, status, database: null, account };
+            const repair = missing ? "Remove from Library" : "Rebuild search index";
             const base = {
                 ...filesWorkspaceCommands([[replacement]], gameOpeningCommands),
                 list_workspace_databases: { result: { entries: [], unread: [] } },
@@ -2425,12 +2429,14 @@ for (const surface of [
             await selectFilesTreeRow(page, collection.name);
             const detail = page.locator("[data-linked-collection]");
             await expect(detail.getByRole("alert")).toContainText(
-                "The search index is unavailable",
+                missing
+                    ? "This file is no longer in your Library folder."
+                    : "The search index is unavailable",
             );
             await expect(
                 detail.getByRole("button", { name: "Search games", exact: true }),
             ).toHaveCount(0);
-            for (const label of ["Rebuild search index", "Use selected source"]) {
+            for (const label of [repair, "Use selected source"]) {
                 const action = detail.getByRole("button", { name: label, exact: true });
                 await action.scrollIntoViewIfNeeded();
                 await expect(action).toBeInViewport({ ratio: 1 });
@@ -2443,18 +2449,28 @@ for (const surface of [
             await expect(page).toHaveScreenshot(`library-linked-${status}-${surface.name}.png`, {
                 fullPage: true,
             });
-            await detail.getByRole("button", { name: "Rebuild search index", exact: true }).click();
-            await expect
-                .poll(() =>
-                    page.evaluate(
-                        () =>
-                            window.__E2E_TAURI__
-                                .invocations()
-                                .filter((call) => call.command === "rebuild_linked_collection")
-                                .length,
-                    ),
-                )
-                .toBe(1);
+            await detail.getByRole("button", { name: repair, exact: true }).click();
+            if (missing) {
+                const question = page.getByRole("dialog", { name: repair, exact: true });
+                await expect(question).toContainText("The next download of this account");
+                await assertNothingClipped(question, { mode: "reachable" });
+                await assertAccessible();
+                await capture(`library-linked-missing-question-${surface.name}`);
+                await question.getByRole("button", { name: "Cancel", exact: true }).click();
+                await expect(question).toHaveCount(0);
+            } else {
+                await expect
+                    .poll(() =>
+                        page.evaluate(
+                            () =>
+                                window.__E2E_TAURI__
+                                    .invocations()
+                                    .filter((call) => call.command === "rebuild_linked_collection")
+                                    .length,
+                        ),
+                    )
+                    .toBe(1);
+            }
             await detail.getByRole("textbox", { name: "Source PGN", exact: true }).click();
             await page.getByRole("option", { name: replacement.name, exact: true }).click();
             await page.evaluate((commands) => window.__E2E_TAURI__.configure({ commands }), {

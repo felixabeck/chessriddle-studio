@@ -263,10 +263,9 @@ export default function LibraryPage() {
             style={{ cursor: "pointer" }}
           >
             <Text size="xs" c="var(--cf-foreground)" className="wrap-anywhere">
-              {t("Collections.Unavailable", {
-                defaultValue:
-                  "The search index is unavailable. Retry, or select the collection's source file again.",
-              })}
+              {collection.status === "missing"
+                ? t("Collections.Missing")
+                : t("Collections.Unavailable")}
             </Text>
             <Group justify="space-between" gap="xs" mt={4}>
               <Text size="xs" fw={500}>
@@ -561,13 +560,19 @@ export default function LibraryPage() {
           data-library-detail
         >
           {fileSelection ? (
-            <FileWorkspaceDetail files={files} collection={linked} sourceFiles={sourceFiles} />
+            <FileWorkspaceDetail
+              files={files}
+              collection={linked}
+              sourceFiles={sourceFiles}
+              collections={databases.collections}
+            />
           ) : selectedMissing && files.workspace ? (
             <MissingCollectionDetail
               key={selectedMissing.id}
               collection={selectedMissing}
               workspace={files.workspace}
               files={sourceFiles}
+              collections={databases.collections}
             />
           ) : databases.selectedDatabase ? (
             <Stack key={`database:${databaseHandleKey(databases.selectedDatabase.file)}`} miw={0}>

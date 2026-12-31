@@ -1382,7 +1382,7 @@ mod native_tests {
         candidate.records.clear();
         fixture
             .service
-            .remove_record_files(&record, &candidate, &token)
+            .remove_record_files(&record, vec![], &candidate, &token)
             .unwrap();
         assert!(cache.exists());
         assert!(fixture.service.root.path().join(&evidence).exists());
@@ -1423,7 +1423,7 @@ mod native_tests {
         });
         fixture
             .service
-            .remove_record_files(&batch_record, &candidate, &token)
+            .remove_record_files(&batch_record, vec![], &candidate, &token)
             .unwrap();
         assert!(cache.exists());
         assert!(fixture.service.root.path().join(&evidence).exists());
@@ -5692,10 +5692,7 @@ mod native_tests {
         );
         fixture.rename(&other, "games").unwrap();
         let checked = check.recv().expect("a check ran").join().unwrap();
-        assert_eq!(
-            checked.unwrap().unwrap().status,
-            CollectionStatus::Unavailable
-        );
+        assert_eq!(checked.unwrap().unwrap().status, CollectionStatus::Missing);
         let after = fixture.list();
         let owner = after.iter().find(|entry| entry.id == other_id).unwrap();
         assert_eq!(owner.file, other);
@@ -9304,6 +9301,333 @@ mod native_tests {
     fn delete_outside(fixture: &Fixture, name: &str) {
         for extension in ["pgn", "info"] {
             std::fs::remove_file(fixture.path(name).with_extension(extension)).unwrap();
+        }
+    }
+
+    fn status_of(fixture: &Fixture, id: &str) -> CollectionStatus {
+        let listed = fixture.list();
+        let found = listed.iter().find(|current| current.id == id).unwrap();
+        found.status.clone()
+    }
+
+    /// The status the open Library asks for between listings.
+    fn checked_status(fixture: &Fixture, database: &DatabaseHandle) -> CollectionStatus {
+        let authority = &fixture.state.pgn_path_authority;
+        let checked =
+            fixture
+                .service
+                .metadata_for_database(authority, database, &CancellationToken::new());
+        checked.unwrap().unwrap().status
+    }
+
+    async fn remove_missing(fixture: &Fixture, id: &str) -> Result<(), Error> {
+        let app = fixture.app();
+        remove_missing_collection(id.into(), tauri::Manager::state(&app)).await
+    }
+
+    fn cache_files(fixture: &Fixture, id: &str) -> Vec<String> {
+        std::fs::read_dir(fixture.service.root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.starts_with(id))
+            .collect()
+    }
+
+    /// f-20261230-85: a file deleted in the file manager leaves an entry the player can remove.
+    #[tokio::test]
+    async fn a_collection_whose_file_was_deleted_outside_is_missing_and_can_be_removed() {
+        let mut fixture = Fixture::new();
+        fixture.create(
+            "games",
+            &game(Some("1"), "e4 e5", "a"),
+            WorkspaceFileType::Game,
+        );
+        fixture.create(
+            "other",
+            &game(Some("2"), "d4 d5", "b"),
+            WorkspaceFileType::Game,
+        );
+        let listed = fixture.list();
+        let games = listed.iter().find(|entry| entry.name == "games.pgn");
+        let (id, database) = (games.unwrap().id.clone(), games.unwrap().database.clone());
+        assert!(remove_missing(&fixture, &id).await.is_err());
+        assert_eq!(status_of(&fixture, &id), CollectionStatus::Ready);
+
+        delete_outside(&fixture, "games");
+        assert_eq!(status_of(&fixture, &id), CollectionStatus::Missing);
+        assert_eq!(
+            checked_status(&fixture, &database.unwrap()),
+            CollectionStatus::Missing
+        );
+        assert!(!cache_files(&fixture, &id).is_empty());
+        remove_missing(&fixture, &id).await.unwrap();
+        for _ in 0..2 {
+            let names = fixture.list().into_iter().map(|entry| entry.name);
+            assert_eq!(names.collect::<Vec<_>>(), ["other.pgn"]);
+            assert!(cache_files(&fixture, &id).is_empty());
+            fixture.restart();
+        }
+    }
+
+    /// A folder that is not connected says nothing about its files.
+    #[tokio::test]
+    async fn a_collection_in_a_folder_that_is_away_is_not_removed() {
+        let fixture = Fixture::new();
+        fixture.create(
+            "games",
+            &game(Some("1"), "e4 e5", "a"),
+            WorkspaceFileType::Game,
+        );
+        let collection = fixture.list().remove(0);
+        let library = fixture.directory.path().join("library");
+        let away = fixture.directory.path().join("away");
+        std::fs::rename(&library, &away).unwrap();
+        let record = stored_record(&fixture, &collection.id);
+        let described = fixture.service.describe(
+            &fixture.state.pgn_path_authority,
+            &record,
+            &CancellationToken::new(),
+        );
+        assert_eq!(described.unwrap().status, CollectionStatus::Unavailable);
+        assert_eq!(
+            checked_status(&fixture, &collection.database.unwrap()),
+            CollectionStatus::Unavailable
+        );
+        assert!(remove_missing(&fixture, &collection.id).await.is_err());
+        std::fs::rename(&away, &library).unwrap();
+        assert_eq!(status_of(&fixture, &collection.id), CollectionStatus::Ready);
+    }
+
+    /// The entry of a file that was only renamed is not removed, although the Library was not
+    /// listed since.
+    #[tokio::test]
+    async fn a_file_renamed_outside_since_the_listing_keeps_its_collection() {
+        let fixture = Fixture::new();
+        fixture.create(
+            "games",
+            &game(Some("1"), "e4 e5", "a"),
+            WorkspaceFileType::Game,
+        );
+        let id = fixture.list().remove(0).id;
+        for extension in ["pgn", "info"] {
+            let path = |name| fixture.path(name).with_extension(extension);
+            std::fs::rename(path("games"), path("renamed")).unwrap();
+        }
+        assert!(remove_missing(&fixture, &id).await.is_err());
+        assert_eq!(status_of(&fixture, &id), CollectionStatus::Ready);
+        assert_eq!(stored_record(&fixture, &id).source_name(), "renamed.pgn");
+    }
+
+    /// The next download of an account whose file is gone creates a new file once the entry is
+    /// removed.
+    #[tokio::test]
+    async fn an_account_downloads_into_a_new_file_after_its_missing_entry_is_removed() {
+        let (fixture, id) = account_fixture(&game(Some("1"), "e4 e5", "a"));
+        let id = id.to_string();
+        fixture.set_coverage_cursor(&id, 7);
+        delete_outside(&fixture, "source");
+        let prepare = || async {
+            let app = fixture.app();
+            let account = AccountIdentity {
+                provider: "chesscom".into(),
+                account: "player".into(),
+            };
+            let state = tauri::Manager::state(&app);
+            let prepared =
+                prepare_account_collection(fixture.workspace.clone(), account, None, state).await;
+            prepared.unwrap().unwrap().collection.unwrap()
+        };
+        assert_eq!(prepare().await.status, CollectionStatus::Missing);
+        remove_missing(&fixture, &id).await.unwrap();
+        let created = prepare().await;
+        assert_ne!(created.id, id);
+        assert_eq!(created.status, CollectionStatus::Ready);
+        assert_eq!(created.fetch_since_ms, None);
+    }
+
+    /// An account's collection takes over a file that has nothing but its own search index, also
+    /// while a batch it has already written to the lost file waits. A file of another account
+    /// stays with that one.
+    #[tokio::test]
+    async fn an_accounts_missing_collection_takes_over_another_games_file() {
+        let (mut fixture, id) = account_fixture(&game(Some("1"), "e4 e5", "a"));
+        let id = id.to_string();
+        let plain = fixture.create(
+            "plain",
+            &game(Some("2"), "d4 d5", "b"),
+            WorkspaceFileType::Game,
+        );
+        let taken = fixture.create(
+            "taken",
+            &game(Some("3"), "c4 c5", "c"),
+            WorkspaceFileType::Game,
+        );
+        let listed = fixture.list();
+        let of = |file: &FileWorkspaceHandle| {
+            let found = listed.iter().find(|entry| entry.file == *file);
+            found.unwrap().id.clone()
+        };
+        let (plain_id, taken_id) = (of(&plain), of(&taken));
+        fixture.account(&taken_id, "lichess");
+        {
+            let mut guard = fixture.service.lock(&CancellationToken::new()).unwrap();
+            let mut registry = CollectionService::state(&mut guard).unwrap().clone();
+            let record = registry.records.iter_mut().find(|r| r.id.to_string() == id);
+            record.unwrap().pending = Some(
+                serde_json::from_value(serde_json::json!({
+                    "id": Uuid::new_v4(), "source": plain, "source_revision": "batch",
+                    "identity": null, "result_digest": "written", "completed": true
+                }))
+                .unwrap(),
+            );
+            fixture.service.save(&mut guard, registry).unwrap();
+        }
+        delete_outside(&fixture, "source");
+        assert_eq!(status_of(&fixture, &id), CollectionStatus::Missing);
+        let select = |source: FileWorkspaceHandle| {
+            let (app, id, workspace) = (fixture.app(), id.clone(), fixture.workspace.clone());
+            async move {
+                reselect_linked_collection(id, workspace, source, tauri::Manager::state(&app)).await
+            }
+        };
+        assert!(matches!(select(taken).await, Err(Error::Conflict(_))));
+        select(plain.clone()).await.unwrap();
+        assert!(cache_files(&fixture, &plain_id).is_empty());
+        fixture.restart();
+        let listed = fixture.list();
+        assert_eq!(listed.len(), 2);
+        let bound = listed.iter().find(|entry| entry.id == id).unwrap();
+        assert_eq!(bound.file, plain);
+        assert_eq!(bound.account.as_ref().unwrap().provider, "chesscom");
+        assert!(listed.iter().any(|entry| entry.id == taken_id));
+    }
+
+    /// A finished link goes with its collection, and with it the archived original. The registry
+    /// loads without them.
+    #[tokio::test]
+    async fn a_missing_collection_is_removed_with_its_finished_link() {
+        let mut fixture = Fixture::new();
+        let database = fixture.reference("linked", &game(Some("1"), "e4 e5", "a"));
+        let collection = fixture.link(database.clone());
+        let archives = |fixture: &Fixture| {
+            let entries = std::fs::read_dir(fixture.service.root.path()).unwrap();
+            entries
+                .filter(|entry| {
+                    let name = entry.as_ref().unwrap().file_name();
+                    name.to_string_lossy().contains("-original.")
+                })
+                .count()
+        };
+        assert_ne!(archives(&fixture), 0);
+        delete_outside(&fixture, "migrated");
+        assert_eq!(
+            status_of(&fixture, &collection.id),
+            CollectionStatus::Missing
+        );
+        remove_missing(&fixture, &collection.id).await.unwrap();
+        assert_eq!(archives(&fixture), 0);
+        fixture.restart();
+        assert!(fixture.list().is_empty());
+        assert!(!fixture
+            .service
+            .is_retired_database(&database, None)
+            .unwrap());
+    }
+
+    /// The preserved original of a finished link and the prepared file of an unfinished one stay,
+    /// because the link still needs their records.
+    #[tokio::test]
+    async fn a_collection_a_link_still_needs_is_not_removed() {
+        let mut fixture = Fixture::new();
+        let (prior, intent, _) = stopped_before_activation(&mut fixture);
+        let refused = |result: Result<(), Error>| match result {
+            Err(Error::Conflict(message)) => message.contains("database link still needs"),
+            _ => false,
+        };
+        let listed = fixture.list();
+        let prepared = listed.iter().find(|entry| entry.id != prior.id).unwrap();
+        let prepared = prepared.id.clone();
+        let migrated = fixture.path("migrated");
+        let kept = std::fs::read(&migrated).unwrap();
+        std::fs::remove_file(&migrated).unwrap();
+        assert!(refused(remove_missing(&fixture, &prepared).await));
+
+        std::fs::write(&migrated, kept).unwrap();
+        fixture.list();
+        let mut finished = intent;
+        finished.collection = Some(Uuid::parse_str(&prepared).unwrap());
+        finished.original_collection = Some(Uuid::parse_str(&prior.id).unwrap());
+        let token = CancellationToken::new();
+        fixture.service.update_intent(finished, &token).unwrap();
+        delete_outside(&fixture, "prior");
+        assert!(refused(remove_missing(&fixture, &prior.id).await));
+        fixture.restart();
+        assert_eq!(
+            status_of(&fixture, &prior.id),
+            CollectionStatus::PreservedOriginal
+        );
+    }
+
+    /// A file is only given up by a collection that keeps nothing but its search index.
+    #[test]
+    fn a_collection_that_keeps_more_than_an_index_does_not_give_its_file_up() {
+        let fixture = Fixture::new();
+        let file = fixture.create("games", &game(None, "e4 e5", "a"), WorkspaceFileType::Game);
+        let id = Uuid::parse_str(&fixture.list()[0].id).unwrap();
+        let database = fixture.reference("independent", &game(None, "c4 c5", "b"));
+        let link = fixture.migration(database.clone(), None, MigrationChoice::Database);
+        let mut guard = fixture.service.lock(&CancellationToken::new()).unwrap();
+        let mut plain = CollectionService::state(&mut guard).unwrap().clone();
+        plain.migrations.clear();
+        let taker = Uuid::new_v4();
+        let owner = plain.replaceable_owner(taker, &file).unwrap();
+        assert_eq!(owner.unwrap().id, id);
+        assert!(plain.replaceable_owner(id, &file).unwrap().is_none());
+        type Change<'a> = Box<dyn Fn(&mut Registry) + 'a>;
+        let keeps: Vec<(&str, Change)> = vec![
+            ("account", {
+                Box::new(|registry| {
+                    registry.records[0].account =
+                        Some(AccountIdentity::for_lichess_provider_game_id())
+                })
+            }),
+            ("batch", {
+                Box::new(|registry| {
+                    registry.records[0].pending = Some(
+                        serde_json::from_value(serde_json::json!({
+                            "id": Uuid::new_v4(), "source": file, "source_revision": "batch",
+                            "identity": null
+                        }))
+                        .unwrap(),
+                    )
+                })
+            }),
+            ("archive", {
+                Box::new(|registry| registry.records[0].retired_database = Some(database.clone()))
+            }),
+            ("trash", {
+                Box::new(|registry| registry.records[0].trash_locator = vec!["trashed".into()])
+            }),
+            ("finished link", {
+                Box::new(|registry| {
+                    let mut link = link.clone();
+                    link.original_collection = Some(id);
+                    registry.migrations.push(link);
+                })
+            }),
+            ("unfinished link", {
+                Box::new(|registry| {
+                    let mut link = link.clone();
+                    link.destination = Some(file.clone());
+                    registry.migrations.push(link);
+                })
+            }),
+        ];
+        for (case, change) in keeps {
+            let mut registry = plain.clone();
+            change(&mut registry);
+            let owner = registry.replaceable_owner(taker, &file);
+            assert!(matches!(owner, Err(Error::Conflict(_))), "{case}");
         }
     }
 

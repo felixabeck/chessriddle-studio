@@ -2262,6 +2262,17 @@ async reselectLinkedCollection(collection: string, workspace: FileWorkspaceHandl
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Removes the Library entry of a linked collection whose file was deleted outside Studio.
+ */
+async removeMissingCollection(collection: string) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_missing_collection", { collection }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async restoreCollectionArchive(collection: string, destination: DatabaseHandle) : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("restore_collection_archive", { collection, destination }) };

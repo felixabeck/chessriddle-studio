@@ -24,6 +24,7 @@ import {
   MissingCollectionDetail,
   useLinkedCollection,
 } from "./LinkedCollection";
+import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
 import { readDatabaseTabs, resetDatabaseTabs } from "@/tests/databaseTabs";
 
 const mocks = vi.hoisted(() => ({
@@ -35,6 +36,8 @@ const mocks = vi.hoisted(() => ({
   createWorkspaceDatabase: vi.fn(),
   restoreCollectionArchive: vi.fn(),
   reselectLinkedCollection: vi.fn(),
+  removeMissingCollection: vi.fn(),
+  clearGames: vi.fn(),
   migrateLinkedCollection: vi.fn(),
   pickPgnFile: vi.fn(),
   navigate: vi.fn(),
@@ -168,6 +171,7 @@ afterEach(async () => {
 test("linked controls dispatch file-domain append, confirmed bulk edits, rebuild and archive restore", async () => {
   await render(
     <MissingCollectionDetail
+      collections={[]}
       collection={{ ...collection, omitted: 1 }}
       workspace={workspace}
       files={[sourceFile]}
@@ -238,7 +242,12 @@ test("an action that changes the file tells its views after the listing refresh,
   await render(
     <>
       <Listing />
-      <MissingCollectionDetail collection={collection} workspace={workspace} files={[sourceFile]} />
+      <MissingCollectionDetail
+        collections={[]}
+        collection={collection}
+        workspace={workspace}
+        files={[sourceFile]}
+      />
     </>,
   );
   const removeEmpty = async () => {
@@ -276,7 +285,12 @@ test("an action that changes the file tells its views after the listing refresh,
 
 test("New game in ready linked detail creates the same database draft and does not append", async () => {
   await render(
-    <MissingCollectionDetail collection={collection} workspace={workspace} files={[sourceFile]} />,
+    <MissingCollectionDetail
+      collections={[]}
+      collection={collection}
+      workspace={workspace}
+      files={[sourceFile]}
+    />,
   );
   expect(button("Databases.NewGame").disabled).toBe(false);
   await act(async () => button("Databases.NewGame").click());
@@ -300,6 +314,7 @@ test.each(["unavailable", "retired"] as const)(
     mocks.collectionForDatabase.mockResolvedValue({ ...collection, status });
     await render(
       <MissingCollectionDetail
+        collections={[]}
         collection={{ ...collection, status }}
         workspace={workspace}
         files={[sourceFile]}
@@ -329,7 +344,12 @@ const tooltips = () =>
 
 test("linked detail explains New game, Search games and Add Games on hover", async () => {
   await render(
-    <MissingCollectionDetail collection={collection} workspace={workspace} files={[sourceFile]} />,
+    <MissingCollectionDetail
+      collections={[]}
+      collection={collection}
+      workspace={workspace}
+      files={[sourceFile]}
+    />,
   );
   for (const key of [
     "Databases.NewGame",
@@ -363,7 +383,12 @@ test("Library recovery resumes the preserved native batch without selecting or s
   const pending = { ...collection, pendingBatch: owned };
   mocks.collectionForDatabase.mockResolvedValue(pending);
   await render(
-    <MissingCollectionDetail collection={pending} workspace={workspace} files={[sourceFile]} />,
+    <MissingCollectionDetail
+      collections={[]}
+      collection={pending}
+      workspace={workspace}
+      files={[sourceFile]}
+    />,
   );
   expect(host.textContent).toContain(label("Collections.PendingAppend"));
   await act(async () => button("Common.Retry").click());
@@ -375,7 +400,12 @@ test("unavailable linked collection requires explicit source selection and keeps
   const unavailable = { ...collection, status: "unavailable" as const };
   mocks.collectionForDatabase.mockResolvedValue(unavailable);
   await render(
-    <MissingCollectionDetail collection={unavailable} workspace={workspace} files={[sourceFile]} />,
+    <MissingCollectionDetail
+      collections={[]}
+      collection={unavailable}
+      workspace={workspace}
+      files={[sourceFile]}
+    />,
   );
   await select("Collections.Source", sourceFile.path);
   await act(async () => button("Collections.Relink").click());
@@ -388,6 +418,130 @@ test("unavailable linked collection requires explicit source selection and keeps
   await act(async () => button("Collections.Rebuild").click());
   expect(mocks.notify).toHaveBeenCalled();
   expect(button("Collections.Rebuild").disabled).toBe(false);
+});
+
+const missing = {
+  ...collection,
+  file: { id: { id: "deleted" }, kind: "fileWorkspace" as const },
+  status: "missing" as const,
+  retiredDatabase: null,
+};
+
+test("the entry of a deleted file is removed after a question and forgotten as a database", async () => {
+  mocks.collectionForDatabase.mockResolvedValue(missing);
+  jotai.set(referenceDbAtom, collection.database);
+  await render(
+    <MissingCollectionDetail
+      collection={missing}
+      workspace={workspace}
+      files={[sourceFile]}
+      collections={[missing]}
+    />,
+  );
+  expect(host.textContent).toContain(label("Collections.Missing"));
+  expect(host.textContent).not.toContain(label("Collections.Unavailable"));
+  expect(button("Collections.Rebuild")).toBeUndefined();
+  // Without an account a new source would keep nothing.
+  expect(button("Collections.Relink")).toBeUndefined();
+  await act(async () => button("Collections.RemoveMissing").click());
+  expect(mocks.removeMissingCollection).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(dialogButton("Common.Remove")).toBeDefined());
+  const question = document.querySelector('[role="dialog"]')!.textContent;
+  for (const key of ["Account", "Batch", "Archive"])
+    expect(question).not.toContain(label(`Collections.RemoveMissing.${key}`));
+  await act(async () => dialogButton("Common.Remove").click());
+  expect(mocks.removeMissingCollection).toHaveBeenCalledExactlyOnceWith(collection.id);
+  expect(jotai.get(referenceDbAtom)).toBeNull();
+});
+
+test("a refused removal keeps the entry's database choices", async () => {
+  mocks.collectionForDatabase.mockResolvedValue(missing);
+  mocks.removeMissingCollection.mockRejectedValueOnce(new Error("the file is back"));
+  jotai.set(referenceDbAtom, collection.database);
+  await render(
+    <MissingCollectionDetail
+      collection={missing}
+      workspace={workspace}
+      files={[]}
+      collections={[missing]}
+    />,
+  );
+  await act(async () => button("Collections.RemoveMissing").click());
+  await vi.waitFor(() => expect(dialogButton("Common.Remove")).toBeDefined());
+  await act(async () => dialogButton("Common.Remove").click());
+  expect(mocks.notify).toHaveBeenCalled();
+  expect(jotai.get(referenceDbAtom)).toEqual(collection.database);
+});
+
+test("an account's deleted file names what goes with it and offers only files it can take", async () => {
+  const account = { provider: "lichess", account: "player" };
+  const deleted = {
+    ...missing,
+    account,
+    retiredDatabase: collection.retiredDatabase,
+    pendingBatch: source.handle,
+  };
+  mocks.collectionForDatabase.mockResolvedValue(deleted);
+  const replaced = { id: { id: "plain-cache" }, kind: "database" as const };
+  mocks.reselectLinkedCollection.mockResolvedValue({ ...deleted, status: "ready" });
+  const other = (id: string) => ({ ...source, handle: { ...source.handle, id: { id } } });
+  const files = [
+    sourceFile,
+    { file: other("second"), path: "Endings / Second" },
+    { file: other("taken"), path: "Taken" },
+  ];
+  await render(
+    <MissingCollectionDetail
+      collection={deleted}
+      workspace={workspace}
+      files={files}
+      collections={[
+        deleted,
+        {
+          ...collection,
+          id: "plain",
+          file: files[1].file.handle,
+          database: replaced,
+          retiredDatabase: null,
+        },
+        {
+          ...collection,
+          id: "taken",
+          file: files[2].file.handle,
+          account: { ...account, provider: "chesscom" },
+        },
+      ]}
+    />,
+  );
+  // The batch cannot be written into a deleted file.
+  expect(button("Common.Retry")).toBeUndefined();
+  const options = () =>
+    [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
+  await act(async () => input("Collections.Source").click());
+  expect(options()).toEqual(["Openings / Source", "Endings / Second"]);
+  await fill("Collections.Source", "endi");
+  expect(options()).toEqual(["Endings / Second"]);
+  await fill("Collections.Source", "nothing");
+  expect(document.body.textContent).toContain(label("Common.NoResults"));
+  await fill("Collections.Source", "endi");
+  await select("Collections.Source", "Endings / Second");
+  jotai.set(referenceDbAtom, replaced);
+  openDatabaseTab({ database: replaced, navigate: mocks.navigate });
+  await act(async () => button("Collections.Relink").click());
+  expect(mocks.reselectLinkedCollection).toHaveBeenCalledWith(
+    collection.id,
+    workspace,
+    files[1].file.handle,
+  );
+  // The index of the taken file is gone: its choices and tabs go on with the collection's own.
+  expect(jotai.get(referenceDbAtom)).toEqual(deleted.database);
+  expect(readDatabaseTabs().map((tab) => tab.database)).toEqual([deleted.database]);
+  resetDatabaseTabs();
+  await act(async () => button("Collections.RemoveMissing").click());
+  await vi.waitFor(() => expect(dialogButton("Common.Remove")).toBeDefined());
+  const question = document.querySelector('[role="dialog"]')!.textContent;
+  for (const key of ["Account", "Batch", "Archive"])
+    expect(question).toContain(label(`Collections.RemoveMissing.${key}`));
 });
 
 test("migration exports an entire database without a PGN, retains its request on refusal and supports explicit decline", async () => {
@@ -480,6 +634,9 @@ test("pair migration explicitly selects the PGN version and passes its native ca
       onComplete={vi.fn()}
     />,
   );
+  await fill("Collections.Source", "nothing");
+  expect(document.body.textContent).toContain(label("Common.NoResults"));
+  await fill("Collections.Source", "openi");
   await select("Collections.Source", `${sourceFile.path} (${source.numGames})`);
   await select("Collections.FutureSource", label("Collections.PgnVersion"));
   expect(document.body.textContent).toContain("Original versions are preserved before linking");
