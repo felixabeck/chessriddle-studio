@@ -1511,7 +1511,17 @@ async fn analyze_position_with_owner(
     let mut published: Vec<BestMoves> = Vec::new();
     let mut deepest_first_line: Option<BestMoves> = None;
     loop {
-        let line = proc.next_line_cancellable(&supervised.cancelled).await?;
+        // An owner without an analysis reservation cancels only its token, not the engine's flag.
+        let line = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => {
+                if let Some(request) = proc.request_id {
+                    proc.base.stop_request(request).await?;
+                }
+                return Err(Error::AnalysisCancelled);
+            }
+            line = proc.next_line_cancellable(&supervised.cancelled) => line?,
+        };
         let Some(line) = line else {
             return Err(Error::EngineDisconnected);
         };

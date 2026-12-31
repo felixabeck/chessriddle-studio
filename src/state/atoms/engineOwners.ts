@@ -77,7 +77,7 @@ export function createEngineOwnerAtom<Value, Update, Fallback extends Value | un
     // Once a write publishes, it takes precedence over asynchronous storage hydration.
     const published = atom<Value | undefined>(undefined);
     let updates = Promise.resolve();
-    return atom(
+    const owner = atom(
         (get) => get(published) ?? get(stored),
         (
             get,
@@ -130,6 +130,20 @@ export function createEngineOwnerAtom<Value, Update, Fallback extends Value | un
             return run;
         },
     );
+    return Object.assign(owner, {
+        /**
+         * The value once reading the storage has ended, whatever came of it. The atom itself stays at
+         * its fallback both while the read runs and when it failed.
+         */
+        settled: atom(async (get): Promise<Value | undefined> => {
+            if (!enginesRead) {
+                const read = await storage.getItem(key, initialValue);
+                return get(published) ?? read;
+            }
+            const outcome = await get(enginesRead);
+            return get(published) ?? ("value" in outcome ? outcome.value : fallback);
+        }),
+    });
 }
 
 function isEngineRemoval(update: unknown): update is { removeLocalId: string } {

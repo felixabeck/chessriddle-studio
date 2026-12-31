@@ -94,8 +94,8 @@ pub(crate) const PERSONAL_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     description: "Read the player's notebook, training records, reviewed games and the files \
 attached to training materials, look up players, games and move statistics in the player's \
 databases, look positions up in the repertoire, prepare for an opponent, read the practice \
-results, read how Studio works, and write or update the Coach's own notes and the player's \
-profile.",
+results, read how Studio works, write or update the Coach's own notes and the player's profile, and ask \
+the player's chess engine about a position when that tool is offered.",
 };
 
 /// The namespace of a personal Coach turn with a board part, which also offers the board's
@@ -276,6 +276,11 @@ pub(crate) struct PersonalTurnInput {
     /// panel (step 4, K1). Its presence makes the turn's ticket the tab's analysis reservation.
     #[specta(optional)]
     pub board: Option<PersonalBoardInput>,
+    /// The Coach's engine for a question without a board part, which brings its own. Absent when
+    /// the player has no engine the Coach can run.
+    #[serde(default)]
+    #[specta(optional)]
+    pub engine: Option<PersonalEngineInput>,
     /// The piece of work this turn's first message begins (step 4, K5). A pattern review carries
     /// the games packet in place of the digest, and only a pattern review does.
     #[specta(optional)]
@@ -329,6 +334,15 @@ pub(crate) struct PersonalTurnInput {
     #[serde(default)]
     #[specta(optional)]
     pub feedback: Option<Vec<EarlierFeedback>>,
+}
+
+/// The engine a question without a board part may ask (`analyse` with a FEN).
+#[derive(Clone, Debug, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PersonalEngineInput {
+    pub engine: EngineHandle,
+    pub engine_id: String,
+    pub uci_options: Vec<EngineOption>,
 }
 
 /// The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
@@ -799,6 +813,8 @@ pub(crate) struct PersonalTurnParts {
     pub request: PersonalTurnRequest,
     /// Present exactly when the turn has a board part.
     pub board_claim: Option<PersonalBoardClaim>,
+    /// The engine of a turn without a board part.
+    pub engine: Option<PersonalEngineInput>,
 }
 
 /// Whether `id` has the shape of a UUID as `crypto.randomUUID()` writes it: 36 characters, hex
@@ -956,6 +972,9 @@ impl PersonalTurnInput {
             Some((board, claim)) => (Some(board), Some(claim)),
             None => (None, None),
         };
+        if board.is_some() && self.engine.is_some() {
+            return Err(CoachError::InvalidInput);
+        }
         for message in &self.history {
             super::validate_history_pictures(message.pictures)?;
         }
@@ -1006,6 +1025,7 @@ impl PersonalTurnInput {
                 feedback: earlier_feedback,
             },
             board_claim,
+            engine: self.engine,
         })
     }
 }
@@ -1510,9 +1530,9 @@ fn board_part<'t>(texts: impl IntoIterator<Item = &'t str>) -> String {
     part
 }
 
-/// The engine and the reference database of a personal turn with a board part, owned by the
-/// command for the turn's analysis reservation (K1).
-pub(crate) struct PersonalBoardTools<'a, 'b> {
+/// The engine of a personal turn and, only with a board part, the reference database; the command
+/// owns both for the turn's reservation.
+pub(crate) struct PersonalEngineTools<'a, 'b> {
     pub analyst: &'a mut (dyn Analyst + 'b),
     pub statistics: Option<&'a mut (dyn Statistics + 'b)>,
 }
@@ -1531,8 +1551,8 @@ fn apply_training_switch(tool_list: &mut Vec<ToolSpec>, writes_training: bool) {
 
 /// The personal turn's executor: the notebook's tools of step 3, the games look-ups `find_games`
 /// and `read_game` of step 4b, the attached files' `material_contents`, `read_material` and
-/// `search_materials` of step 6, `read_picture_positions` and `write_lessons` and, with a board part, the board's `analyse` and
-/// `opening_stats`, which go to the board's own tool execution (K1). It notes every executed
+/// `search_materials` of step 6, `read_picture_positions` and `write_lessons`, `analyse` with an
+/// engine and `opening_stats` with a board part, which go to [`tools::execute`]. It notes every executed
 /// call for the next question of the conversation (step 7, S3).
 struct PersonalExecutor<'a, 'b> {
     notes: PersonalTools,
@@ -1561,7 +1581,11 @@ struct PersonalExecutor<'a, 'b> {
     training_options: TrainingOptionsTool,
     /// `studio_help` and `draft_feedback`, in every personal turn.
     help: StudioHelpTools,
-    board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
+    /// The turn's engine tools, with the board part they start from when the turn has one.
+    engine: Option<(
+        Option<&'a PersonalBoardRequest>,
+        PersonalEngineTools<'a, 'b>,
+    )>,
     /// `write_game_notes` and `undo_changes`, in every personal turn (area 1).
     game_notes: NoteWriteTools<'a>,
     /// `write_game_comments`, `write_game_details`, `create_game`, `write_repertoire` and
@@ -1629,14 +1653,15 @@ impl PersonalExecutor<'_, '_> {
         if let Some(result) = self.help.execute(call, on_activity).await {
             return result;
         }
-        if let Some((request, board)) = self.board.as_mut() {
-            if call.name == tools::ANALYSE || call.name == tools::OPENING_STATS {
+        if let Some((board, engine)) = self.engine.as_mut() {
+            if call.name == tools::ANALYSE || (board.is_some() && call.name == tools::OPENING_STATS)
+            {
                 return tools::execute(
                     call,
-                    &request.position,
-                    Some(&request.mainline),
-                    board.analyst,
-                    &mut board.statistics,
+                    board.map(|board| &board.position),
+                    board.map(|board| &board.mainline),
+                    engine.analyst,
+                    &mut engine.statistics,
                     &mut |activity| on_activity(PersonalActivity::from_board(activity)),
                 )
                 .await;
@@ -1832,7 +1857,7 @@ pub(crate) async fn run_turn(
     // An unconfigured cache answers every read as unavailable.
     let review_cache = Arc::new(ReviewCache::new());
     let material_files = Arc::new(MaterialFileStore::new());
-    run_turn_with_board_tools(
+    run_turn_with_engine(
         turn_id,
         backend,
         notebook,
@@ -1848,18 +1873,19 @@ pub(crate) async fn run_turn(
     .await
 }
 
-/// Runs one personal Coach turn. `board_tools` is present exactly when `request.board` is: the
-/// engine and the database of the turn's analysis reservation. `context` holds the transcript the
+/// Runs one personal Coach turn. `engine_tools` is always present when `request.board` is: the
+/// engine and the database of the turn's analysis reservation; without a board it is the engine
+/// alone, when the player has one. `context` holds the transcript the
 /// turn continues, if any; an answered turn leaves its commit there (step 7, S2).
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_turn_with_board_tools<'a>(
+pub(crate) async fn run_turn_with_engine<'a>(
     turn_id: &str,
     backend: &dyn ModelBackend,
     notebook: &Arc<NotebookStore>,
     review_cache: &Arc<ReviewCache>,
     material_files: &Arc<MaterialFileStore>,
     request: &'a PersonalTurnRequest,
-    board_tools: Option<PersonalBoardTools<'a, '_>>,
+    engine_tools: Option<PersonalEngineTools<'a, '_>>,
     today: NaiveDate,
     context: &'a TurnContext,
     sink: &mut dyn ProgressSink<PersonalActivity>,
@@ -1919,18 +1945,19 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
 
     // A board part without its engine cannot be answered; the command always supplies both.
-    let board = match (&request.board, board_tools) {
-        (Some(board), Some(tools)) => Some((board, tools)),
-        (None, None) => None,
-        _ => {
+    let engine = match (&request.board, engine_tools) {
+        (Some(board), Some(tools)) => Some((Some(board), tools)),
+        (None, tools) => tools.map(|tools| (None, tools)),
+        (Some(_), None) => {
             return TurnOutcome::Failed {
                 error: CoachError::InvalidInput,
                 text: String::new(),
             }
         }
     };
-    let notebook_parts = match &board {
-        Some((board, _)) => {
+    let board = request.board.as_ref();
+    let notebook_parts = match board {
+        Some(board) => {
             match read_board_notebook_parts(notebook, board.analysis_key.as_deref(), turn_id).await
             {
                 Ok(parts) => Some(parts),
@@ -1950,8 +1977,8 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             text: String::new(),
         };
     }
-    let stored_review = match &board {
-        Some((board, _)) => {
+    let stored_review = match board {
+        Some(board) => {
             match read_stored_board_review(review_cache, board, request.rules_version, turn_id)
                 .await
             {
@@ -2048,7 +2075,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     }
     // The board's blocks, the position first. Neither the engine nor the database is asked here:
     // the model decides what the question is about and looks up what it needs (f-20261215-17).
-    if let (Some((board, _)), Some(parts)) = (&board, &notebook_parts) {
+    if let (Some(board), Some(parts)) = (board, &notebook_parts) {
         blocks.push((
             Block::Position,
             prompt::board_position_context(&board.position),
@@ -2082,7 +2109,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         &request.pictures,
     ));
 
-    let with_statistics = board
+    let with_statistics = engine
         .as_ref()
         .is_some_and(|(_, tools)| tools.statistics.is_some());
     let debrief = request.board.as_ref().is_some_and(|board| board.debrief);
@@ -2102,6 +2129,8 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     tool_list.extend(studio_help::tool_specs());
     if board.is_some() {
         tool_list.extend(tools::specs_with_game_moves(with_statistics));
+    } else if engine.is_some() {
+        tool_list.extend(tools::specs_without_board());
     }
     tool_list.extend(game_note_tools::tool_specs(request.writes_game_notes));
     tool_list.extend(game_comment_tools::tool_specs(request.writes_game_comments));
@@ -2118,7 +2147,12 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             None => None,
         }
     };
-    let system = prompt::personal_system_prompt(board.is_some(), work);
+    let sight = match (board, &engine) {
+        (Some(_), _) => prompt::Sight::Board,
+        (None, Some(_)) => prompt::Sight::Engine,
+        (None, None) => prompt::Sight::Nothing,
+    };
+    let system = prompt::personal_system_prompt(sight, work);
     let cache_key = conversation_cache_key(&request.conversation);
     let rounds = ModelRounds {
         backend,
@@ -2293,7 +2327,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         )
         .with_copy_messages(copy_messages)
         .with_practice(context.practice_sessions.clone()),
-        board,
+        engine,
         usage: &context.usage,
         record: &context.record,
     };
@@ -2511,7 +2545,7 @@ struct PersonalTurn<'a, 'b> {
     review_cache: &'a Arc<ReviewCache>,
     material_files: &'a Arc<MaterialFileStore>,
     request: &'a PersonalTurnRequest,
-    board_tools: Option<PersonalBoardTools<'a, 'b>>,
+    engine_tools: Option<PersonalEngineTools<'a, 'b>>,
     today: NaiveDate,
     /// The turn's counts, transcript and commit, which the caller keeps beyond the deadline.
     context: Arc<TurnContext>,
@@ -2528,14 +2562,14 @@ impl DrivenTurn<PersonalActivity, PersonalAnswer> for PersonalTurn<'_, '_> {
             inner: self.backend,
             usage: &self.context.usage,
         };
-        run_turn_with_board_tools(
+        run_turn_with_engine(
             self.turn_id,
             &backend,
             self.notebook,
             self.review_cache,
             self.material_files,
             self.request,
-            self.board_tools,
+            self.engine_tools,
             self.today,
             &self.context,
             sink,
@@ -2567,7 +2601,7 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
     review_cache: &'a Arc<ReviewCache>,
     material_files: &'a Arc<MaterialFileStore>,
     request: &'a PersonalTurnRequest,
-    board_tools: Option<PersonalBoardTools<'a, '_>>,
+    engine_tools: Option<PersonalEngineTools<'a, '_>>,
     conversations: &'a ConversationStore,
     connection: &'a CoachConnectionHandle,
     tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
@@ -2582,7 +2616,7 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
         review_cache,
         material_files,
         request,
-        board_tools,
+        engine_tools,
         conversations,
         connection,
         tool_bridge,
@@ -2673,7 +2707,7 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
     review_cache: &'a Arc<ReviewCache>,
     material_files: &'a Arc<MaterialFileStore>,
     request: &'a PersonalTurnRequest,
-    board_tools: Option<PersonalBoardTools<'a, '_>>,
+    engine_tools: Option<PersonalEngineTools<'a, '_>>,
     conversations: &'a ConversationStore,
     connection: &'a CoachConnectionHandle,
     tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
@@ -2698,7 +2732,7 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
         review_cache,
         material_files,
         request,
-        board_tools,
+        engine_tools,
         today: Local::now().date_naive(),
         context: Arc::clone(&context),
         cancellation,
@@ -3406,6 +3440,7 @@ pub(crate) mod tests {
 
         // Digest over 10 KiB refused.
         let over_digest = PersonalTurnInput {
+            engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
@@ -3441,6 +3476,7 @@ pub(crate) mod tests {
         // comes with a packet only (step 4, K5).
         let with =
             |digest: PersonalGamesDigest, work: Option<PersonalTurnWork>| PersonalTurnInput {
+                engine: None,
                 conversation: TEST_CONVERSATION.into(),
                 rules_version: 1,
                 work,
@@ -3494,6 +3530,7 @@ pub(crate) mod tests {
 
         // Language over 32 chars refused.
         let over_lang = PersonalTurnInput {
+            engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
@@ -3535,6 +3572,7 @@ pub(crate) mod tests {
             })
             .collect();
         let valid = PersonalTurnInput {
+            engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
@@ -3609,6 +3647,7 @@ pub(crate) mod tests {
     #[test]
     fn page_text_validation_accepts_bound_and_lf_and_refuses_over_bound_tab_and_cr() {
         let make_input = |page_text: Option<String>| PersonalTurnInput {
+            engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
@@ -4396,7 +4435,7 @@ pub(crate) mod tests {
             note_former_game_ids(&store, &cache, "turn-x").await,
             Err(CoachError::Cancelled)
         );
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-x",
             &ScriptedBackend::new(Vec::new()),
             &store,
@@ -4472,7 +4511,7 @@ pub(crate) mod tests {
                 ..Default::default()
             }),
         ]);
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-former",
             &backend,
             &store,
@@ -4603,7 +4642,7 @@ pub(crate) mod tests {
             }),
         ]);
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-games",
             &backend,
             &store,
@@ -4713,7 +4752,7 @@ pub(crate) mod tests {
             }),
         ]);
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-files",
             &backend,
             &store,
@@ -4809,7 +4848,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             backend.seen_systems.lock().unwrap()[0],
-            prompt::PERSONAL_COACH_SYSTEM_PROMPT
+            prompt::personal_system_prompt(prompt::Sight::Nothing, None)
         );
 
         // Cancelled token before first round sends nothing to provider.
@@ -4851,7 +4890,7 @@ pub(crate) mod tests {
         assert!(p.contains(
             "When the briefing holds no note of yours about the player, get to know them first."
         ));
-        assert!(p.contains("Without that part you have no board and no engine."));
+        assert!(p.contains("Without that part you do not see a board"));
         assert!(p.contains(
             "The part \"What the player has open\" describes the page the player is looking at while asking."
         ));
@@ -6079,7 +6118,7 @@ pub(crate) mod tests {
                     let turn = PersonalTurn {
                         review_cache: &unavailable_review_cache(),
                         material_files: &unavailable_material_files(),
-                        board_tools: None,
+                        engine_tools: None,
                         turn_id: "turn-deadline-wait",
                         backend: &backend,
                         notebook: &store,
@@ -6171,7 +6210,7 @@ pub(crate) mod tests {
                     let turn = PersonalTurn {
                         review_cache: &unavailable_review_cache(),
                         material_files: &unavailable_material_files(),
-                        board_tools: None,
+                        engine_tools: None,
                         turn_id: "turn-cancel-wait",
                         backend: &backend,
                         notebook: &store,
@@ -6239,7 +6278,7 @@ pub(crate) mod tests {
             let turn = PersonalTurn {
                 review_cache: &unavailable_review_cache(),
                 material_files: &unavailable_material_files(),
-                board_tools: None,
+                engine_tools: None,
                 turn_id: "turn-wait-fault",
                 backend: &backend,
                 notebook: &store,
@@ -7190,6 +7229,7 @@ pub(crate) mod tests {
 
     fn board_turn_input(board: Option<PersonalBoardInput>) -> PersonalTurnInput {
         PersonalTurnInput {
+            engine: None,
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
@@ -7561,13 +7601,77 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn without_a_board_the_engine_is_offered_only_when_there_is_one() {
+        let position = "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+        for with_engine in [true, false] {
+            let (store, _dir) = test_notebook();
+            let backend = ScriptedBackend::new(vec![
+                Ok(Round {
+                    tool_calls: vec![
+                        ToolCall {
+                            id: "a1".into(),
+                            name: tools::ANALYSE.into(),
+                            arguments: json!({ "fen": position }).to_string(),
+                            extra_content: None,
+                        },
+                        ToolCall {
+                            id: "s1".into(),
+                            name: tools::OPENING_STATS.into(),
+                            arguments: json!({ "fen": position }).to_string(),
+                            extra_content: None,
+                        },
+                    ],
+                    ..Default::default()
+                }),
+                answer("It is about equal."),
+            ]);
+            let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+            let outcome = run_turn_with_engine(
+                "turn-engine",
+                &backend,
+                &store,
+                &unavailable_review_cache(),
+                &unavailable_material_files(),
+                &base_request("Is the Sicilian fine for Black?"),
+                with_engine.then_some(PersonalEngineTools {
+                    analyst: &mut analyst,
+                    statistics: None,
+                }),
+                NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+                &TurnContext::default(),
+                &mut RecordedSink::default(),
+                &CancellationToken::new(),
+            )
+            .await;
+            assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+            let offered = backend.seen_tools.lock().unwrap()[0].contains(&tools::ANALYSE);
+            assert_eq!(offered, with_engine);
+            // The statistics stay the board's, also for a model that remembers them.
+            assert!(!backend.seen_tools.lock().unwrap()[0].contains(&tools::OPENING_STATS));
+            let results = format!("{:?}", backend.seen_messages.lock().unwrap()[1]);
+            assert!(results.contains("Unknown tool"), "{results}");
+            assert!(!results.contains("No board came"), "{results}");
+            let sight = if with_engine {
+                prompt::Sight::Engine
+            } else {
+                prompt::Sight::Nothing
+            };
+            assert_eq!(
+                backend.seen_systems.lock().unwrap()[0],
+                prompt::personal_system_prompt(sight, None)
+            );
+            assert_eq!(analyst.starts.len(), usize::from(with_engine));
+        }
+    }
+
+    #[tokio::test]
     async fn a_board_question_that_needs_no_look_up_asks_neither_the_engine_nor_the_database() {
         let (store, _dir) = test_notebook();
         let backend = ScriptedBackend::new(vec![answer("You spent too little time.")]);
         let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
         let mut statistics = crate::coach::stats::tests::ScriptedStatistics::default();
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-general",
             &backend,
             &store,
@@ -7606,7 +7710,7 @@ pub(crate) mod tests {
         let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
         let mut statistics = crate::coach::stats::tests::ScriptedStatistics::default();
         let request = board_request("What should I play here?", None);
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-position",
             &backend,
             &store,
@@ -7662,14 +7766,14 @@ pub(crate) mod tests {
             answer: Some(Ok(vec![crate::coach::stats::tests::played("Nf3", 3, 2, 1)])),
         };
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-board",
             &backend,
             &store,
             &unavailable_review_cache(),
             &unavailable_material_files(),
             &request,
-            Some(PersonalBoardTools {
+            Some(PersonalEngineTools {
                 analyst: &mut analyst,
                 statistics: Some(&mut statistics),
             }),
@@ -7740,10 +7844,13 @@ pub(crate) mod tests {
         assert!(PERSONAL_BOARD_TOOL_NAMESPACE
             .description
             .contains("reference database"));
-        assert!(!PERSONAL_TOOL_NAMESPACE.description.contains("engine"));
+        // Without a board the engine is there only when the player has one.
+        assert!(PERSONAL_TOOL_NAMESPACE
+            .description
+            .contains("when that tool is offered"));
         assert_eq!(
             backend.seen_systems.lock().unwrap()[0],
-            prompt::personal_system_prompt(true, None)
+            prompt::personal_system_prompt(prompt::Sight::Board, None)
         );
         // The message: briefing, open page, the board part with the packet, the question.
         let seen = backend.seen_messages.lock().unwrap();
@@ -7790,14 +7897,14 @@ pub(crate) mod tests {
         ]);
         let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-at",
             &backend,
             &store,
             &unavailable_review_cache(),
             &unavailable_material_files(),
             request,
-            Some(PersonalBoardTools {
+            Some(PersonalEngineTools {
                 analyst: &mut analyst,
                 statistics: None,
             }),
@@ -7910,14 +8017,14 @@ pub(crate) mod tests {
         let request = board_request("Ideas?", None);
         let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-board-2",
             &backend,
             &store,
             &unavailable_review_cache(),
             &unavailable_material_files(),
             &request,
-            Some(PersonalBoardTools {
+            Some(PersonalEngineTools {
                 analyst: &mut analyst,
                 statistics: None,
             }),
@@ -7983,7 +8090,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             backend.seen_systems.lock().unwrap()[0],
-            prompt::PERSONAL_COACH_SYSTEM_PROMPT
+            prompt::personal_system_prompt(prompt::Sight::Nothing, None)
         );
     }
 
@@ -7994,6 +8101,7 @@ pub(crate) mod tests {
     impl crate::coach::engine::Analyst for CancellingAnalyst {
         async fn analyse(
             &mut self,
+            _start_fen: &str,
             _moves: &[String],
             _lines: u16,
             _millis: u32,
@@ -8014,14 +8122,14 @@ pub(crate) mod tests {
         token.cancel();
         let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-c1",
             &backend,
             &store,
             &unavailable_review_cache(),
             &unavailable_material_files(),
             &request,
-            Some(PersonalBoardTools {
+            Some(PersonalEngineTools {
                 analyst: &mut analyst,
                 statistics: None,
             }),
@@ -8042,14 +8150,14 @@ pub(crate) mod tests {
         })]);
         let token = CancellationToken::new();
         let mut analyst = CancellingAnalyst(token.clone());
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-c2",
             &backend,
             &store,
             &unavailable_review_cache(),
             &unavailable_material_files(),
             &request,
-            Some(PersonalBoardTools {
+            Some(PersonalEngineTools {
                 analyst: &mut analyst,
                 statistics: None,
             }),
@@ -8319,14 +8427,14 @@ pub(crate) mod tests {
         sink: &mut RecordedSink,
     ) -> TurnOutcome<PersonalAnswer> {
         let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
-        run_turn_with_board_tools(
+        run_turn_with_engine(
             turn,
             backend,
             store,
             &unavailable_review_cache(),
             &unavailable_material_files(),
             request,
-            Some(PersonalBoardTools {
+            Some(PersonalEngineTools {
                 analyst: &mut analyst,
                 statistics: None,
             }),
@@ -8411,7 +8519,10 @@ pub(crate) mod tests {
             .any(|activity| activity.source == PersonalActivitySource::GameNote));
         assert_eq!(
             backend.seen_systems.lock().unwrap()[0],
-            prompt::personal_system_prompt(true, Some(prompt::PersonalWork::Debrief))
+            prompt::personal_system_prompt(
+                prompt::Sight::Board,
+                Some(prompt::PersonalWork::Debrief)
+            )
         );
     }
 
@@ -8495,7 +8606,7 @@ pub(crate) mod tests {
             assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
             assert_eq!(
                 backend.seen_systems.lock().unwrap()[0],
-                prompt::personal_system_prompt(false, Some(rules))
+                prompt::personal_system_prompt(prompt::Sight::Nothing, Some(rules))
             );
             let tools_seen = backend.seen_tools.lock().unwrap();
             assert!(!tools_seen[0].contains(&game_note_tools::WRITE_GAME_NOTES));
@@ -8559,7 +8670,7 @@ pub(crate) mod tests {
                     ..Default::default()
                 })]);
                 let context = TurnContext::new(None).with_chessriddle(account);
-                let outcome = run_turn_with_board_tools(
+                let outcome = run_turn_with_engine(
                     "turn-log",
                     &backend,
                     &store,
@@ -8668,7 +8779,7 @@ pub(crate) mod tests {
             let context = TurnContext::new(None)
                 .with_practice_sessions(sessions)
                 .with_chessriddle(account);
-            let outcome = run_turn_with_board_tools(
+            let outcome = run_turn_with_engine(
                 "turn-elsewhere",
                 &backend,
                 &store,
@@ -8722,7 +8833,7 @@ pub(crate) mod tests {
         ]);
         let mut request = base_request("Note that I did not see it.");
         request.writes_training = true;
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-note",
             &backend,
             &store,
@@ -8766,7 +8877,7 @@ pub(crate) mod tests {
         )
         .await;
         let context = TurnContext::new(None).with_chessriddle(account);
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-options",
             &backend,
             &store,
@@ -8824,7 +8935,7 @@ pub(crate) mod tests {
         let request = base_request("How was my week?");
         let context = TurnContext::new(None).with_practice_sessions(Arc::clone(&sessions));
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-auto-log",
             &backend,
             &store,
@@ -8868,7 +8979,7 @@ pub(crate) mod tests {
         let request = base_request("How was my week?");
         let context = TurnContext::new(None).with_practice_sessions(sessions);
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-auto-log-unread",
             &backend,
             &store,
@@ -8931,7 +9042,7 @@ pub(crate) mod tests {
         };
         let context = TurnContext::new(None).with_practice_sessions(Arc::clone(&sessions));
         let mut sink = RecordedSink::default();
-        let outcome = run_turn_with_board_tools(
+        let outcome = run_turn_with_engine(
             "turn-feedback",
             &backend,
             &store,
@@ -8948,7 +9059,10 @@ pub(crate) mod tests {
         assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
         assert_eq!(
             backend.seen_systems.lock().unwrap()[0],
-            prompt::personal_system_prompt(false, Some(prompt::PersonalWork::PracticeFeedback))
+            prompt::personal_system_prompt(
+                prompt::Sight::Nothing,
+                Some(prompt::PersonalWork::PracticeFeedback)
+            )
         );
         assert!(
             backend.seen_tools.lock().unwrap()[0].contains(&practice_sessions::PRACTICE_SESSIONS)
@@ -8997,7 +9111,7 @@ pub(crate) mod tests {
                 ..base_request("Give me feedback on this practice session.")
             };
             let mut sink = RecordedSink::default();
-            let outcome = run_turn_with_board_tools(
+            let outcome = run_turn_with_engine(
                 "turn-feedback",
                 &backend,
                 &store,
@@ -10223,7 +10337,7 @@ pub(crate) mod tests {
         store: &Arc<NotebookStore>,
         backend: &dyn ModelBackend,
         request: &PersonalTurnRequest,
-        board_tools: Option<PersonalBoardTools<'_, '_>>,
+        board_tools: Option<PersonalEngineTools<'_, '_>>,
         cancellation: CancellationToken,
         deadline: Duration,
     ) -> DrivenPersonalTurn {
@@ -10455,7 +10569,7 @@ pub(crate) mod tests {
             &store,
             repaired,
             &board_request,
-            Some(PersonalBoardTools {
+            Some(PersonalEngineTools {
                 analyst: &mut analyst,
                 statistics: None,
             }),
@@ -10608,7 +10722,7 @@ pub(crate) mod tests {
             &self,
             backend: &dyn ModelBackend,
             request: &PersonalTurnRequest,
-            board_tools: Option<PersonalBoardTools<'_, '_>>,
+            board_tools: Option<PersonalEngineTools<'_, '_>>,
         ) -> TurnOutcome<PersonalAnswer> {
             let mut start =
                 self.store
@@ -10624,7 +10738,7 @@ pub(crate) mod tests {
             let turn = self
                 .turns
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let outcome = run_turn_with_board_tools(
+            let outcome = run_turn_with_engine(
                 &format!("turn-talk-{turn}"),
                 backend,
                 &self.notebook,
@@ -12449,11 +12563,11 @@ pub(crate) mod tests {
     fn board_tools<'a, 'b>(
         analyst: &'a mut crate::coach::tools::tests::ScriptedAnalyst,
         statistics: Option<&'a mut crate::coach::stats::tests::ScriptedStatistics>,
-    ) -> Option<PersonalBoardTools<'a, 'b>>
+    ) -> Option<PersonalEngineTools<'a, 'b>>
     where
         'a: 'b,
     {
-        Some(PersonalBoardTools {
+        Some(PersonalEngineTools {
             analyst,
             statistics: statistics.map(|statistics| statistics as &mut dyn Statistics),
         })
@@ -13255,13 +13369,13 @@ pub(crate) mod tests {
             cache: &Arc<ReviewCache>,
             backend: &dyn ModelBackend,
             request: &PersonalTurnRequest,
-            board_tools: Option<PersonalBoardTools<'_, '_>>,
+            board_tools: Option<PersonalEngineTools<'_, '_>>,
             context: &TurnContext,
             cancellation: &CancellationToken,
         ) -> TurnOutcome<PersonalAnswer> {
             let (store, _dir) = test_notebook();
             let mut sink = RecordedSink::default();
-            run_turn_with_board_tools(
+            run_turn_with_engine(
                 "turn-links",
                 backend,
                 &store,
@@ -13649,7 +13763,7 @@ pub(crate) mod tests {
                 &cache,
                 &backend,
                 &board_request("Which plan here?", None),
-                Some(PersonalBoardTools {
+                Some(PersonalEngineTools {
                     analyst: &mut analyst,
                     statistics: None,
                 }),
@@ -13706,7 +13820,7 @@ pub(crate) mod tests {
                     &cache,
                     &backend,
                     &request,
-                    board.then_some(PersonalBoardTools {
+                    board.then_some(PersonalEngineTools {
                         analyst: &mut analyst,
                         statistics: None,
                     }),
@@ -13750,7 +13864,7 @@ pub(crate) mod tests {
                 &cache,
                 &backend,
                 &board_request("What about my first moves?", None),
-                Some(PersonalBoardTools {
+                Some(PersonalEngineTools {
                     analyst: &mut analyst,
                     statistics: None,
                 }),
@@ -13809,7 +13923,7 @@ pub(crate) mod tests {
                 &cache,
                 &backend,
                 &board_request("What about the whole game?", None),
-                Some(PersonalBoardTools {
+                Some(PersonalEngineTools {
                     analyst: &mut analyst,
                     statistics: None,
                 }),
@@ -13942,7 +14056,7 @@ pub(crate) mod tests {
                         &cache,
                         &backend,
                         &request,
-                        board.then_some(PersonalBoardTools {
+                        board.then_some(PersonalEngineTools {
                             analyst: &mut analyst,
                             statistics: None,
                         }),
@@ -14306,7 +14420,7 @@ pub(crate) mod tests {
                         &unavailable_review_cache(),
                         &backend,
                         &request,
-                        Some(PersonalBoardTools {
+                        Some(PersonalEngineTools {
                             analyst: &mut analyst,
                             statistics: None,
                         }),
@@ -14354,7 +14468,7 @@ pub(crate) mod tests {
                     &cache,
                     &backend,
                     &request,
-                    Some(PersonalBoardTools {
+                    Some(PersonalEngineTools {
                         analyst: &mut analyst,
                         statistics: None,
                     }),
@@ -14405,7 +14519,7 @@ pub(crate) mod tests {
                 &cache,
                 &backend,
                 &board_request("Which plan here?", None),
-                Some(PersonalBoardTools {
+                Some(PersonalEngineTools {
                     analyst: &mut analyst,
                     statistics: None,
                 }),
@@ -15244,7 +15358,7 @@ pub(crate) mod tests {
 
         #[test]
         fn the_personal_prompt_plans_around_tournaments_with_propose_tasks() {
-            let prompt = prompt::personal_system_prompt(false, None);
+            let prompt = prompt::personal_system_prompt(prompt::Sight::Nothing, None);
             assert!(
                 prompt.contains("On a \\\ntournament day plan no training")
                     || prompt.contains("On a tournament day plan no training"),
@@ -15593,7 +15707,7 @@ pub(crate) mod tests {
         assert!(over.contains("16 KiB"), "{over}");
     }
 
-    /// Package A: `run_turn_with_board_tools` wires the newest-first conversation into
+    /// Package A: `run_turn_with_engine` wires the newest-first conversation into
     /// `create_material`, so copying an earlier player message does not depend on the tool
     /// constructor being given that list by hand.
     #[tokio::test]

@@ -43,10 +43,11 @@ pub(crate) struct EngineLine {
 
 #[async_trait]
 pub(crate) trait Analyst: Send {
-    /// Searches the position after `moves` (UCI, from the game start) for `millis` and returns up
+    /// Searches the position after `moves` (UCI, from `start_fen`) for `millis` and returns up
     /// to `lines` principal variations, best first. `Err` ends the turn.
     async fn analyse(
         &mut self,
+        start_fen: &str,
         moves: &[String],
         lines: u16,
         millis: u32,
@@ -61,7 +62,6 @@ pub(crate) struct EngineAnalyst {
     engine_id: String,
     uci_options: Vec<EngineOption>,
     cancellation: CancellationToken,
-    start_fen: String,
     session: Option<AnalysisSession>,
 }
 
@@ -89,7 +89,6 @@ impl EngineAnalyst {
         engine_id: String,
         uci_options: Vec<EngineOption>,
         cancellation: CancellationToken,
-        start_fen: String,
     ) -> Self {
         Self {
             state,
@@ -98,7 +97,6 @@ impl EngineAnalyst {
             engine_id,
             uci_options,
             cancellation,
-            start_fen,
             session: None,
         }
     }
@@ -117,6 +115,7 @@ impl EngineAnalyst {
 impl Analyst for EngineAnalyst {
     async fn analyse(
         &mut self,
+        start_fen: &str,
         moves: &[String],
         lines: u16,
         millis: u32,
@@ -141,7 +140,7 @@ impl Analyst for EngineAnalyst {
             .ensure_active()
             .map_err(|error| engine_failure(&error))?;
         let analysis = session
-            .analyze(&self.start_fen, moves, lines, &GoMode::Time(millis))
+            .analyze(start_fen, moves, lines, &GoMode::Time(millis))
             .await
             .map_err(|error| engine_failure(&error))?;
         Ok(analysis
@@ -187,6 +186,42 @@ mod tests {
         }
     }
 
+    /// A turn without a board has a read reservation, whose cancellation reaches only the token.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cancelling_the_turn_stops_a_running_search() {
+        use tauri::Manager as _;
+
+        const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let (directory, app, engine) = crate::chess::scripted_analysis_engine();
+        let capture =
+            || std::fs::read_to_string(directory.path().join("capture.log")).unwrap_or_default();
+        let operations = crate::infra::operations::OperationRegistry::default();
+        let ticket = operations.prepare_read("main").unwrap();
+        let operation = operations.claim_read(&ticket, "main", "turn").unwrap();
+        let mut analyst = EngineAnalyst::new(
+            StudioState::over(app.state::<chessriddle_studio::AppState>().inner().clone()),
+            EngineKey::new("analysis".into(), ticket.clone()).unwrap(),
+            engine,
+            "coach-engine".into(),
+            Vec::new(),
+            operation.token(),
+        );
+        let stop = async {
+            while !capture().contains("go-ready") {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            operations.cancel_read(&ticket, "main").unwrap();
+            // The scripted engine reads its next command only after it was released.
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            std::fs::write(directory.path().join("release"), b"").unwrap();
+        };
+        let (searched, ()) = tokio::join!(analyst.analyse(START, &[], 1, 60_000), stop);
+        assert_eq!(searched, Err(CoachError::Cancelled));
+        analyst.finish().await;
+        assert!(capture().contains("wire=stop"), "{}", capture());
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn one_engine_process_serves_a_turns_searches_and_ends_with_the_turn() {
@@ -206,12 +241,11 @@ mod tests {
             "coach-engine".into(),
             Vec::new(),
             cancellation.clone(),
-            START.into(),
         );
         // Nothing is started before the first search.
         assert_eq!(capture(), "");
 
-        let lines = analyst.analyse(&[], 2, 20).await.unwrap();
+        let lines = analyst.analyse(START, &[], 2, 20).await.unwrap();
         assert_eq!(
             lines,
             vec![
@@ -228,7 +262,7 @@ mod tests {
             ]
         );
         // A second search asks for another number of lines of the same process.
-        assert_eq!(analyst.analyse(&[], 1, 20).await.unwrap().len(), 1);
+        assert_eq!(analyst.analyse(START, &[], 1, 20).await.unwrap().len(), 1);
         let sent = capture();
         assert_eq!(sent.matches("pid=").count(), 1, "{sent}");
         assert_eq!(sent.matches("wire=go movetime 20").count(), 2, "{sent}");
@@ -244,7 +278,7 @@ mod tests {
         // The turn's cancellation is the engine's: no further search is started.
         cancellation.cancel();
         assert_eq!(
-            analyst.analyse(&[], 1, 20).await,
+            analyst.analyse(START, &[], 1, 20).await,
             Err(CoachError::Cancelled)
         );
         assert_eq!(capture().matches("wire=go").count(), 2);

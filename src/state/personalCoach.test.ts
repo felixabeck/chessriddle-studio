@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     prepareNativeRead: vi.fn(),
     cancelNativeRead: vi.fn(),
     personalTurn: vi.fn(),
+    turnEngine: vi.fn(),
     notebookListCoachChanges: vi.fn(),
     notebookListEntries: vi.fn(),
     reviewCacheQueryReviewedWindow: vi.fn(),
@@ -46,6 +47,8 @@ vi.mock("@/platform/tauri", () => ({
         reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
     },
 }));
+
+vi.mock("./turnEngine", () => ({ turnEngine: mocks.turnEngine }));
 
 const {
     boundPersonalConversation,
@@ -559,6 +562,12 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
     test("turn stays running after terminal event and ends only when command settles", async () => {
         const store = createStore();
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const engine = {
+            engine: { id: { id: "e" }, kind: "engine" },
+            engineId: "e",
+            uciOptions: [],
+        };
+        mocks.turnEngine.mockResolvedValueOnce(engine);
 
         const cmd = deferred<PersonalTurnUpdate>();
         let capturedTurnId = "";
@@ -579,6 +588,8 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
         // The turn carries the review rules version the games look-ups filter by (step 4b, D11).
         expect(mocks.personalTurn.mock.calls[0][2].rulesVersion).toBe(REVIEW_RULES_VERSION);
+        // A question without a board carries the Coach's engine.
+        expect(mocks.personalTurn.mock.calls[0][2].engine).toEqual(engine);
 
         // Stream activity and text.
         applyPersonalTurnEvent(store, {

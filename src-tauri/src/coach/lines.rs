@@ -53,6 +53,12 @@ impl TurnPosition {
         &self.position
     }
 
+    /// The absolute half-move count of the position (`rootHalfMoves`' convention).
+    pub(crate) fn half_moves(&self) -> Option<u32> {
+        let whole = (self.position.fullmoves().get() - 1).checked_mul(2)?;
+        whole.checked_add(u32::from(self.position.turn() == Color::Black))
+    }
+
     /// The FEN of the turn position itself.
     pub(crate) fn fen(&self) -> String {
         position_fen(&self.position)

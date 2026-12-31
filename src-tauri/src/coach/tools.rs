@@ -53,6 +53,42 @@ fn at_parameter() -> Value {
     })
 }
 
+fn fen_parameter(description: &str) -> Value {
+    json!({ "type": "string", "description": description })
+}
+
+fn lines_parameter() -> Value {
+    json!({
+        "type": "integer",
+        "minimum": 1,
+        "maximum": MAX_ANALYSIS_LINES,
+        "description": "How many alternative continuations to return (default 1).",
+    })
+}
+
+/// The engine of a turn without a board part: the call names its position itself.
+pub(crate) fn specs_without_board() -> Vec<ToolSpec> {
+    vec![ToolSpec {
+        name: ANALYSE,
+        description: "Run the player's chess engine on a position given as a FEN, or on the \
+                      position after a line of moves from it. Returns the engine's best \
+                      continuations with evaluations from White's point of view.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "fen": fen_parameter("The position as a full FEN."),
+                "line": {
+                    "type": "string",
+                    "description": "Moves in SAN separated by spaces, starting from \"fen\". \
+                                    Empty for that position itself.",
+                },
+                "lines": lines_parameter(),
+            },
+            "required": ["fen"],
+        }),
+    }]
+}
+
 /// The tools of a turn with a board part: both may start from a move of the game with `at`
 /// (step 11b, T1). The statistics tool is declared only when the turn has a reference database.
 /// `at` is declared on every such turn, also when the board has no game
@@ -64,14 +100,13 @@ pub(crate) fn specs_with_game_moves(with_statistics: bool) -> Vec<ToolSpec> {
     };
     let mut analyse = serde_json::Map::new();
     analyse.insert("line".to_owned(), line_parameter());
+    analyse.insert("lines".to_owned(), lines_parameter());
     analyse.insert(
-        "lines".to_owned(),
-        json!({
-            "type": "integer",
-            "minimum": 1,
-            "maximum": MAX_ANALYSIS_LINES,
-            "description": "How many alternative continuations to return (default 1).",
-        }),
+        "fen".to_owned(),
+        fen_parameter(
+            "A position that is not on this board or in its game, as a full FEN; \"line\" then \
+             continues from it. Not together with \"at\".",
+        ),
     );
     let mut specs = vec![ToolSpec {
         name: ANALYSE,
@@ -133,7 +168,15 @@ struct ToolArguments {
     /// ignores it.
     #[serde(default)]
     at: Option<Value>,
+    /// The position to start from as a FEN (`analyse` only): the only start of a turn without a
+    /// board, and any other position at the board.
+    #[serde(default)]
+    fen: Option<String>,
 }
+
+const FEN_AND_AT: &str = "Give \"fen\" or \"at\", not both: each names the position to start from.";
+const FEN_MISSING: &str = "No board came with this question: give the position as \"fen\".";
+const FEN_ILLEGAL: &str = "\"fen\" is not a legal position in FEN notation.";
 
 const AT_SHAPE: &str = "\"at\" must be an object with a whole \"move_number\" of at least 1 and a \
                         \"side\" of \"white\" or \"black\".";
@@ -167,17 +210,17 @@ pub(crate) enum ToolSource {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ToolActivity {
     pub source: ToolSource,
-    /// The line in SAN, from the turn position or from the position `at` names; empty for that
+    /// The line in SAN, from the turn position or from the position `at` or `fen` names; empty for that
     /// position itself.
     pub line: Vec<String>,
-    /// With `at` only: the absolute half-move count of the position the line starts from.
+    /// With `at`, or a line from `fen`: the absolute half-move count of the position the line starts from.
     pub start_half_moves: Option<u32>,
     /// With `at` and an empty line only: the game's move played from that position, in SAN.
     pub before_move: Option<String>,
 }
 
 impl ToolActivity {
-    /// The activity of a line from the turn position, as every call without `at` reports it.
+    /// The activity of a line from the turn position, as a call without `at` and `fen` reports it.
     pub(crate) fn from_turn(source: ToolSource, line: Vec<String>) -> Self {
         Self {
             source,
@@ -227,12 +270,13 @@ pub(crate) fn terminal_result(terminal: Terminal) -> Value {
 }
 
 /// Runs one tool call and returns the result document for the model. `on_activity` is told the
-/// line before the engine or the database starts on it. `game` is the board's main line, where a
+/// line before the engine or the database starts on it. `turn` is the board's position, `None` in a
+/// turn without a board, whose calls name theirs. `game` is the board's main line, where a
 /// call may start from a move of it with `at`; without one (`None`) `at` is ignored. `statistics` is the turn's reference database, if it has one; a
 /// database that does not answer is taken out, so it is not asked again in the turn. `Err` ends the turn (engine failure, cancellation).
 pub(crate) async fn execute(
     call: &ToolCall,
-    turn: &TurnPosition,
+    turn: Option<&TurnPosition>,
     game: Option<&GameLine>,
     analyst: &mut dyn Analyst,
     statistics: &mut Option<&mut (dyn Statistics + '_)>,
@@ -261,6 +305,16 @@ pub(crate) async fn execute(
         .as_ref()
         .map(LineArgument::tokens)
         .unwrap_or_default();
+    let named = match (&tool, &arguments.fen) {
+        (Tool::Analyse, Some(_)) if game.is_some() && arguments.at.is_some() => {
+            return Ok(tool_error(FEN_AND_AT))
+        }
+        (Tool::Analyse, Some(fen)) => match TurnPosition::new(fen.trim(), &[]) {
+            Ok(position) => Some(position),
+            Err(_) => return Ok(tool_error(FEN_ILLEGAL)),
+        },
+        _ => None,
+    };
     // With `at`, the line starts from that position of the game's main line (step 11b, T1).
     let start = match (game, &arguments.at) {
         (Some(game), Some(at)) => {
@@ -275,7 +329,12 @@ pub(crate) async fn execute(
         }
         _ => None,
     };
-    let from = start.as_ref().map_or(turn, |(_, position)| &position.turn);
+    let from = match (&start, &named, turn) {
+        (Some((_, position)), ..) => &position.turn,
+        (None, Some(named), _) => named,
+        (None, None, Some(turn)) => turn,
+        (None, None, None) => return Ok(tool_error(FEN_MISSING)),
+    };
     let line = match from.resolve(&tokens) {
         Ok(line) => line,
         // An illegal line never reaches the engine or the database.
@@ -294,7 +353,14 @@ pub(crate) async fn execute(
         "side_to_move": if line.end.turn() == Color::White { "white" } else { "black" },
     });
     let activity = |source| match &start {
-        None => ToolActivity::from_turn(source, line.san.clone()),
+        // The numbers of a line from a named position are that position's, not the board's.
+        None => ToolActivity {
+            start_half_moves: named
+                .as_ref()
+                .filter(|_| !line.san.is_empty())
+                .and_then(TurnPosition::half_moves),
+            ..ToolActivity::from_turn(source, line.san.clone())
+        },
         Some((_, position)) => ToolActivity {
             source,
             line: line.san.clone(),
@@ -327,7 +393,12 @@ pub(crate) async fn execute(
             let wanted = u16::try_from(wanted).unwrap_or(1);
             on_activity(&activity(ToolSource::Engine));
             let found = analyst
-                .analyse(&from.moves_with(&line), wanted, TOOL_SEARCH_MILLIS)
+                .analyse(
+                    from.start_fen(),
+                    &from.moves_with(&line),
+                    wanted,
+                    TOOL_SEARCH_MILLIS,
+                )
                 .await?;
             if found.is_empty() {
                 return Ok(tool_error(
@@ -380,6 +451,8 @@ pub(crate) mod tests {
     #[derive(Default)]
     pub(crate) struct ScriptedAnalyst {
         pub asked: Vec<(Vec<String>, u16, u32)>,
+        /// The FEN each search started from.
+        pub starts: Vec<String>,
         pub fail_with: Option<CoachError>,
         pub empty: bool,
     }
@@ -388,10 +461,12 @@ pub(crate) mod tests {
     impl Analyst for ScriptedAnalyst {
         async fn analyse(
             &mut self,
+            start_fen: &str,
             moves: &[String],
             lines: u16,
             millis: u32,
         ) -> Result<Vec<EngineLine>, CoachError> {
+            self.starts.push(start_fen.to_owned());
             self.asked.push((moves.to_vec(), lines, millis));
             if let Some(error) = self.fail_with {
                 return Err(error);
@@ -426,7 +501,7 @@ pub(crate) mod tests {
         let mut activity = None;
         let content = execute(
             &call(ANALYSE, arguments),
-            &turn(),
+            Some(&turn()),
             None,
             analyst,
             &mut None,
@@ -447,7 +522,7 @@ pub(crate) mod tests {
         let mut activity = None;
         let content = execute(
             &call(OPENING_STATS, arguments),
-            &turn(),
+            Some(&turn()),
             None,
             &mut analyst,
             &mut Some(statistics as &mut dyn Statistics),
@@ -603,7 +678,7 @@ pub(crate) mod tests {
         for expected in ["could not be read", "No reference database can be asked"] {
             let content = execute(
                 &call(OPENING_STATS, "{}"),
-                &turn(),
+                Some(&turn()),
                 None,
                 &mut ScriptedAnalyst::default(),
                 &mut offered,
@@ -638,7 +713,7 @@ pub(crate) mod tests {
         let mut analyst = ScriptedAnalyst::default();
         let content = execute(
             &call(OPENING_STATS, "{}"),
-            &turn(),
+            Some(&turn()),
             None,
             &mut analyst,
             &mut None,
@@ -697,7 +772,7 @@ pub(crate) mod tests {
         }
         let unknown = execute(
             &call("delete_game", "{}"),
-            &turn(),
+            Some(&turn()),
             None,
             &mut analyst,
             &mut None,
@@ -715,7 +790,7 @@ pub(crate) mod tests {
         let turn = TurnPosition::new(START, &[]).unwrap();
         let content = execute(
             &call(ANALYSE, r#"{"line":"f3 e5 g4 Qh4#"}"#),
-            &turn,
+            Some(&turn),
             None,
             &mut analyst,
             &mut None,
@@ -736,7 +811,7 @@ pub(crate) mod tests {
         let mut offered = Some(&mut statistics as &mut dyn Statistics);
         let content = execute(
             &call(OPENING_STATS, r#"{"line":"f3 e5 g4 Qh4#"}"#),
-            &turn,
+            Some(&turn),
             None,
             &mut analyst,
             &mut offered,
@@ -782,7 +857,7 @@ pub(crate) mod tests {
         let mut activity = None;
         let content = execute(
             &call(name, arguments),
-            turn,
+            Some(turn),
             Some(game),
             &mut analyst,
             &mut Some(&mut statistics as &mut dyn Statistics),
@@ -1065,7 +1140,7 @@ pub(crate) mod tests {
         };
         let error = execute(
             &call(ANALYSE, "{}"),
-            &turn(),
+            Some(&turn()),
             None,
             &mut failing,
             &mut None,
@@ -1081,5 +1156,94 @@ pub(crate) mod tests {
         };
         let (result, _) = run(&mut silent, "{}").await;
         assert!(result["error"].as_str().unwrap().contains("no evaluation"));
+    }
+
+    const SICILIAN: &str = "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+
+    /// A call of `analyse`, with the board and game of a turn or without both.
+    async fn run_named(
+        board: Option<(&TurnPosition, &GameLine)>,
+        arguments: &str,
+    ) -> (Value, Option<ToolActivity>, ScriptedAnalyst) {
+        let mut analyst = ScriptedAnalyst::default();
+        let mut activity = None;
+        let content = execute(
+            &call(ANALYSE, arguments),
+            board.map(|(turn, _)| turn),
+            board.map(|(_, game)| game),
+            &mut analyst,
+            &mut None,
+            &mut |seen| activity = Some(seen.clone()),
+        )
+        .await
+        .unwrap();
+        (serde_json::from_str(&content).unwrap(), activity, analyst)
+    }
+
+    #[test]
+    fn a_position_is_named_with_and_required_without_a_board() {
+        let without = specs_without_board();
+        assert_eq!(without.len(), 1);
+        assert_eq!(without[0].name, ANALYSE);
+        assert_eq!(without[0].parameters["required"], json!(["fen"]));
+        assert!(without[0].parameters["properties"].get("at").is_none());
+        let at_board = specs_with_game_moves(true);
+        assert_eq!(
+            at_board[0].parameters["properties"]["fen"]["type"],
+            "string"
+        );
+        assert!(at_board[0].parameters.get("required").is_none());
+        assert!(at_board[1].parameters["properties"].get("fen").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_named_position_is_analysed_with_and_without_a_board() {
+        let (turn, game) = (turn(), game());
+        let arguments = json!({ "fen": SICILIAN, "line": "d6 d4", "lines": 2 }).to_string();
+        for board in [None, Some((&turn, &game))] {
+            let (result, activity, analyst) = run_named(board, &arguments).await;
+            assert_eq!(analyst.starts, [SICILIAN]);
+            assert_eq!(
+                analyst.asked,
+                [(
+                    vec!["d7d6".to_owned(), "d2d4".into()],
+                    2,
+                    TOOL_SEARCH_MILLIS
+                )]
+            );
+            assert_eq!(result["line"], "d6 d4");
+            assert_eq!(result["side_to_move"], "black");
+            // The line is numbered from the named position: 2...d6.
+            assert_eq!(activity.unwrap().start_half_moves, Some(3));
+        }
+        let (_, activity, _) = run_named(None, &json!({ "fen": SICILIAN }).to_string()).await;
+        assert_eq!(
+            activity,
+            Some(ToolActivity::from_turn(ToolSource::Engine, Vec::new()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_illegal_or_doubled_start_never_reaches_the_engine() {
+        let (turn, game) = (turn(), game());
+        let board = Some((&turn, &game));
+        let doubled =
+            json!({ "fen": SICILIAN, "at": { "move_number": 2, "side": "white" } }).to_string();
+        for (board, arguments, error) in [
+            (None, "{}", FEN_MISSING),
+            (None, r#"{"line":"e4"}"#, FEN_MISSING),
+            (None, r#"{"fen":"the Sicilian"}"#, FEN_ILLEGAL),
+            // Both kings are needed, on the board as well.
+            (None, r#"{"fen":"8/8/8/8/8/8/8/K7 w - - 0 1"}"#, FEN_ILLEGAL),
+            (board, r#"{"fen":""}"#, FEN_ILLEGAL),
+            (board, doubled.as_str(), FEN_AND_AT),
+        ] {
+            let (result, activity, analyst) = run_named(board, arguments).await;
+            assert_eq!(result["error"], error, "{arguments}");
+            assert!(
+                activity.is_none() && analyst.asked.is_empty(),
+                "{arguments}"
+            );
+        }
     }
 }

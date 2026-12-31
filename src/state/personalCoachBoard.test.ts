@@ -66,6 +66,9 @@ vi.mock("@/platform/native", () => ({
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 
 const { closingTabsAtom, tabsAtom } = await import("./atoms");
+const turnEngine = vi.hoisted(() => vi.fn());
+vi.mock("./turnEngine", () => ({ turnEngine }));
+
 const {
     boundPersonalConversation,
     MAX_PERSONAL_SEGMENTS,
@@ -227,6 +230,9 @@ describe("the board part of a personal turn (step 4, K1)", () => {
             PersonalTurnInput,
         ];
         expect(ticket).toBe("analysis-ticket");
+        // The board part brings its own engine: a second one is refused natively.
+        expect(turnEngine).not.toHaveBeenCalled();
+        expect(input.engine).toBeUndefined();
         const state = tree.getState();
         // The same results as the board's own assembly for the same tree.
         expect(input.board).toEqual({

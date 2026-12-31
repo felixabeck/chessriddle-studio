@@ -1251,6 +1251,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
         connection,
         request,
         board_claim,
+        engine,
     } = turn.into_parts()?;
     let slot = coach.personal_turns.take_key(window.to_owned())?;
     let (operation, board_slot, engine_key) = match &board_claim {
@@ -1260,7 +1261,15 @@ async fn start_personal_turn<R: tauri::Runtime>(
                 .claim_read(&ticket, window, &format!("personal_turn {id}"))
                 .map_err(|_| CoachError::Busy)?,
             None,
-            None,
+            // Stop, a reload and closing the window cancel the reservation's token, which the
+            // search observes.
+            match &engine {
+                Some(_) => Some(
+                    EngineKey::new("analysis".into(), ticket.clone())
+                        .map_err(|_| CoachError::InvalidInput)?,
+                ),
+                None => None,
+            },
         ),
         Some(board) => {
             // The board's slot of the tab beside the personal slot: no two turns with an engine
@@ -1296,8 +1305,8 @@ async fn start_personal_turn<R: tauri::Runtime>(
     let workflow = async move {
         let _slot = slot;
         let _board_slot = board_slot;
-        let mut board = match (board_claim, engine_key) {
-            (Some(board), Some(key)) => {
+        let mut tools = match (board_claim, engine, engine_key) {
+            (Some(board), _, Some(key)) => {
                 #[cfg(test)]
                 let recorded_key = key.clone();
                 let analyst = EngineAnalyst::new(
@@ -1307,11 +1316,6 @@ async fn start_personal_turn<R: tauri::Runtime>(
                     board.engine_id,
                     board.uci_options,
                     cancellation.clone(),
-                    request
-                        .board
-                        .as_ref()
-                        .map(|board| board.position.start_fen().to_owned())
-                        .unwrap_or_default(),
                 );
                 // The lookups report their progress under an id of the turn, which no view
                 // listens to.
@@ -1328,12 +1332,27 @@ async fn start_personal_turn<R: tauri::Runtime>(
                 tests::record_personal_board_start(&recorded_key, statistics.is_some());
                 Some((analyst, statistics))
             }
+            (None, Some(engine), Some(key)) => {
+                #[cfg(test)]
+                tests::record_personal_board_start(&key, false);
+                Some((
+                    EngineAnalyst::new(
+                        state.clone(),
+                        key,
+                        engine.engine,
+                        engine.engine_id,
+                        engine.uci_options,
+                        cancellation.clone(),
+                    ),
+                    None,
+                ))
+            }
             _ => None,
         };
-        let board_tools =
-            board
+        let engine_tools =
+            tools
                 .as_mut()
-                .map(|(analyst, statistics)| personal::PersonalBoardTools {
+                .map(|(analyst, statistics)| personal::PersonalEngineTools {
                     analyst: analyst as &mut dyn Analyst,
                     statistics: statistics
                         .as_mut()
@@ -1347,7 +1366,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
             &review_cache,
             &material_files,
             &request,
-            board_tools,
+            engine_tools,
             &conversations,
             &connection,
             Some(tool_bridge),
@@ -1356,7 +1375,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
         )
         .await;
         // The engine ends after the driver returned, as the board's command ends it (K1).
-        if let Some((analyst, _statistics)) = board {
+        if let Some((analyst, _statistics)) = tools {
             analyst.finish().await;
         }
         // C5: Wait behind any store change still running when the turn ended (including on
@@ -2714,6 +2733,7 @@ mod tests {
                 note_game: None,
                 stored_game: None,
             }),
+            engine: None,
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: None,
@@ -2948,6 +2968,93 @@ mod tests {
         assert!(slots_are_free(&state));
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_without_a_board_runs_its_engine_under_its_read_ticket() {
+        use tauri::Manager as _;
+
+        let (app, events) = personal_turn_app();
+        let (directory, engine_app, engine_handle) = crate::chess::scripted_analysis_engine();
+        // The scripted engine answers `go` at once.
+        std::fs::write(directory.path().join("release"), b"").unwrap();
+        let (coach, _dir) = test_coach(true);
+        let model = test_server::serve(axum::Router::new().route(
+            "/v1/chat/completions",
+            axum::routing::post(|| async {
+                let arguments = serde_json::json!({ "fen": START }).to_string();
+                let call = serde_json::json!({ "choices": [{ "index": 0, "delta": {
+                    "role": "assistant",
+                    "tool_calls": [{ "index": 0, "id": "a1", "type": "function",
+                        "function": { "name": "analyse", "arguments": arguments } }],
+                } }] });
+                let end = serde_json::json!({ "choices": [{ "index": 0, "delta": {},
+                    "finish_reason": "tool_calls" }] });
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                    format!("data: {call}\n\ndata: {end}\n\ndata: [DONE]\n\n"),
+                )
+            }),
+        ));
+        let handle = local_connection(&coach, &model.url("/v1"), Some("sk-test")).await;
+        let state = crate::StudioState::over(
+            engine_app
+                .state::<chessriddle_studio::AppState>()
+                .inner()
+                .clone(),
+        );
+        assert!(state.coach.set(coach).is_ok());
+        let engine = || personal::PersonalEngineInput {
+            engine: engine_handle.clone(),
+            engine_id: "coach-engine".into(),
+            uci_options: Vec::new(),
+        };
+        let start = |ticket: String, input: PersonalTurnInput| {
+            start_personal_turn(
+                "turn-engine".into(),
+                ticket,
+                input,
+                &state,
+                app.handle().clone(),
+                "main",
+            )
+        };
+
+        // A board part brings its own engine.
+        let mut both = personal_board_input(handle.clone(), "tab");
+        both.engine = Some(engine());
+        assert_eq!(start("t".into(), both).await, Err(CoachError::InvalidInput));
+
+        // The model of this test only ever asks for the engine, until its rounds are used up.
+        let ticket = state.operations.prepare_read("main").unwrap();
+        let mut input = personal_board_input(handle, "tab");
+        input.board = None;
+        input.engine = Some(engine());
+        let ended = start(ticket.clone(), input).await;
+        assert!(
+            matches!(ended, Ok(PersonalTurnUpdate::Failed { .. })),
+            "{ended:?}"
+        );
+        // One process under the turn's ticket served every search and ended with the turn.
+        assert_eq!(
+            recorded_board_start(&ticket).map(|start| start.engine_key),
+            Some(analysis_engine_key(&ticket))
+        );
+        let sent = std::fs::read_to_string(directory.path().join("capture.log")).unwrap();
+        assert_eq!(sent.matches("pid=").count(), 1, "{sent}");
+        assert!(sent.matches("wire=go").count() > 1, "{sent}");
+        assert!(sent.contains("wire=quit"), "{sent}");
+        assert!(events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| event["update"]["source"] == "engine"));
+        assert!(slots_are_free(&state));
+        assert!(state
+            .engine_supervisor
+            .get_exact(&analysis_engine_key(&ticket))
+            .is_none());
+    }
+
     #[tokio::test]
     async fn personal_turn_refuses_switch_off_invalid_id_unclaimable_ticket_and_enforces_slots() {
         let app = tauri::test::mock_app();
@@ -2960,6 +3067,7 @@ mod tests {
             rules_version: 1,
             work: None,
             board: None,
+            engine: None,
             connection: handle,
             model: "gpt-test".into(),
             effort: None,
@@ -3165,6 +3273,7 @@ mod tests {
             rules_version: 1,
             work: None,
             board: None,
+            engine: None,
             connection: handle,
             model: "gpt-test".into(),
             effort: None,

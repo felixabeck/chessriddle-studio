@@ -2,6 +2,7 @@ import type {
     RepertoireFileInput,
     CoachChangeRecord,
     PersonalBoardInput,
+    PersonalEngineInput,
     PersonalLookupInput,
     PersonalOverviewInput,
     PersonalPageKind,
@@ -43,6 +44,7 @@ import { closingTabsAtom, tabsAtom } from "./atoms/tabs";
 import { readPageContext } from "./pageContext";
 import { servePersonalTools } from "./personalToolOwner";
 import type { PersonalBoardSend } from "./personalCoachBoard";
+import { turnEngine } from "./turnEngine";
 import { getCachedTreeStore } from "./store/tree";
 import {
     boundPersonalConversation,
@@ -189,6 +191,8 @@ type PersonalTurnPrepared = {
     reviewSources?: ReviewSourceInput[];
     /** The player's repertoire files, which the Coach reads and adds to (d-20261220-20). */
     repertoireFiles?: RepertoireFileInput[];
+    /** The Coach's engine, for a question without a board part. */
+    engine?: PersonalEngineInput;
 };
 
 let nextChangeRequestToken = 0;
@@ -406,24 +410,26 @@ const controller = createAiTurnController<
                 return { digest: { kind: "cancelled" }, pageText, board };
         }
         // A pattern review's packet was read before its start question; it replaces the digest.
-        const [digest, { lookup, reviewSources }, overview, repertoireFiles] = await Promise.all([
-            request.gamesPacket !== undefined
-                ? { kind: "packet" as const, text: request.gamesPacket }
-                : loadGamesDigest(request.now),
-            loadTurnDatabases(atoms),
-            buildCoachOverview(atoms.get(fileWorkspaceAtom)).catch(
-                (): PersonalOverviewInput => ({ kind: "unavailable", reason: "repertoire" }),
-            ),
-            // Without the list the Coach reads and adds to no repertoire file.
-            coachRepertoireFiles(atoms.get(fileWorkspaceAtom)).catch(
-                (cause: unknown): RepertoireFileInput[] => {
-                    warnSafely(
-                        `personal Coach: the repertoire files could not be read: ${normalizeError(cause).message}`,
-                    );
-                    return [];
-                },
-            ),
-        ]);
+        const [digest, { lookup, reviewSources }, overview, repertoireFiles, engine] =
+            await Promise.all([
+                request.gamesPacket !== undefined
+                    ? { kind: "packet" as const, text: request.gamesPacket }
+                    : loadGamesDigest(request.now),
+                loadTurnDatabases(atoms),
+                buildCoachOverview(atoms.get(fileWorkspaceAtom)).catch(
+                    (): PersonalOverviewInput => ({ kind: "unavailable", reason: "repertoire" }),
+                ),
+                // Without the list the Coach reads and adds to no repertoire file.
+                coachRepertoireFiles(atoms.get(fileWorkspaceAtom)).catch(
+                    (cause: unknown): RepertoireFileInput[] => {
+                        warnSafely(
+                            `personal Coach: the repertoire files could not be read: ${normalizeError(cause).message}`,
+                        );
+                        return [];
+                    },
+                ),
+                board ? undefined : turnEngine(atoms),
+            ]);
         // Read last, when the turn is about to start: the stored game behind the board while its
         // tab still shows the asked game unchanged (area 2).
         const { boardStoredGame } = await import("./coachGameTabs");
@@ -439,6 +445,7 @@ const controller = createAiTurnController<
             overview,
             reviewSources,
             repertoireFiles,
+            engine,
         };
     },
     isPrepareCancelled: (prepared) =>
@@ -464,6 +471,7 @@ const controller = createAiTurnController<
             page: request.page,
             pageText: prepared.pageText,
             ...(prepared.board ? { board: prepared.board } : {}),
+            ...(prepared.engine ? { engine: prepared.engine } : {}),
             ...(request.work ? { work: request.work } : {}),
             ...(request.practiceSession ? { practiceSession: request.practiceSession } : {}),
             // The games the Coach's look-ups see are reviewed under this version (step 4b, D11).

@@ -6171,6 +6171,10 @@ noteGame?: BoardNoteGameInput | null;
 storedGame?: BoardStoredGameInput | null }
 export type PersonalColor = "white" | "black"
 /**
+ * The engine a question without a board part may ask (`analyse` with a FEN).
+ */
+export type PersonalEngineInput = { engine: EngineHandle; engineId: string; uciOptions: EngineOption[] }
+/**
  * What the player did with a prepared message.
  */
 export type PersonalFeedbackAnswer = "open" | "sent" | "declined"
@@ -6601,6 +6605,11 @@ pageText?: string | null;
  * panel (step 4, K1). Its presence makes the turn's ticket the tab's analysis reservation.
  */
 board?: PersonalBoardInput | null; 
+/**
+ * The Coach's engine for a question without a board part, which brings its own. Absent when
+ * the player has no engine the Coach can run.
+ */
+engine?: PersonalEngineInput | null; 
 /**
  * The piece of work this turn's first message begins (step 4, K5). A pattern review carries
  * the games packet in place of the digest, and only a pattern review does.

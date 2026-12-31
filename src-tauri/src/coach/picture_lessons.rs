@@ -1262,7 +1262,7 @@ mod tests {
             notebook::{
                 CreateNotebookEntryInput, CreateTrainingMaterialInput, NotebookEntry, MAX_ENTRIES,
             },
-            personal::{run_turn_with_board_tools, tests::base_request, TurnContext},
+            personal::{run_turn_with_engine, tests::base_request, TurnContext},
             personal_briefing::ATTACHED_FILES_UNREADABLE_LINE,
             personal_materials::MATERIAL_CONTENTS,
             picture_position::MAX_BOARDS_PER_PICTURE,
@@ -1571,7 +1571,7 @@ mod tests {
         async fn run_turn(&self, turn: &str) -> Vec<String> {
             let context = TurnContext::default()
                 .with_lesson_photos(photo_dir_opener_for_test(self.dir.path()));
-            let outcome = run_turn_with_board_tools(
+            let outcome = run_turn_with_engine(
                 turn,
                 &self.backend,
                 &self.notebook,
