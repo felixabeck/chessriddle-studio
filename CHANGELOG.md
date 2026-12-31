@@ -77,6 +77,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### Engines, updates and system
 
 - An update no longer restarts Studio by itself. A notice shows the download, and you choose "Restart now" when it suits you. This applies to updates after this one.
+- On Linux, databases no longer stop opening and the window no longer goes blank after Studio has run for a long time with many changes by the Coach.
 - On Windows, engines find your endgame tablebases again when they could not read the folder's path.
 - Emptying the Time field of an engine limit no longer sets it to almost zero.
 - Spell Check now works on Linux when Studio finds a Hunspell dictionary for your languages. Settings says when it finds none.
