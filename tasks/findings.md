@@ -44176,7 +44176,7 @@ Handled (drain, 2026-12-30). Commit 4e82b1835 removes `proxy-memoize`, `@types/l
 
 ### Mozilla Add-ons still shows the old privacy policy of the browser extension
 
-* **ID:** f-20261230-29 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-29 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 3199276c-375d-46e0-82fd-29037f5473d0
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, while closing f-20261230-17.
@@ -44189,7 +44189,15 @@ Handled (drain, 2026-12-30). Commit 4e82b1835 removes `proxy-memoize`, `@types/l
 * **Prior art:** f-20261230-17, f-20261230-16, d-20261122-16.
 
 **Unblocked (2026-12-31):** Felix ordered the submission of version 1.0.1 to both stores and the change of the Mozilla policy in this session. He signs in to the stores himself.
-<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"8c48e94d55199638f66ce8103ecee1ed79a4ebc0cf836ea9453c803de9bc8642","header_sha256":"fe3efee2627f9b9230d731f61d8e9da4b9374b5433e108665321850cbf7c9463","header_status":"open","input_sha256":"05a41769efdd5811ccad0e4c18be7deabd5958d48589ecca0f65a3aa66d09242","kind":"mutation-receipt","operation":"011a75cbc0ffd10fb6cfac51d283b30f3b6fc17a87848af2154ba1b8801a1732","options":{"headers":{"Blocked":"none"},"section":null},"request_id_sha256":null,"results":["f-20261230-29"],"target":"f-20261230-29","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"8c48e94d55199638f66ce8103ecee1ed79a4ebc0cf836ea9453c803de9bc8642","header_sha256":"4d13d7732728f6c45bb569717bf937da8d0522b64cce637c4c367ac9929cdae4","header_status":"handled","input_sha256":"05a41769efdd5811ccad0e4c18be7deabd5958d48589ecca0f65a3aa66d09242","kind":"mutation-receipt","operation":"011a75cbc0ffd10fb6cfac51d283b30f3b6fc17a87848af2154ba1b8801a1732","options":{"headers":{"Blocked":"none"},"section":null},"request_id_sha256":null,"results":["f-20261230-29"],"target":"f-20261230-29","v":1} -->
+
+**Handled (2026-12-31, interactive session 7e4c61df-b043-4b28-bf6f-f5b0939af490, on Felix's order):**
+
+* **Mozilla policy:** the text of `PRIVACY.md` is saved in the listing's policy field. Read back through the `eula_policy` API address: it names the stored copy and the download of the account's new games.
+* **Version 1.0.1:** submitted to both stores. Mozilla approved it the same day; its API answers version 1.0.1, public. The Chrome Web Store has it in review with automatic publication, and its policy link needs no change.
+* **Found by the store checklist and fixed before the submission, commit 17627e5e4:** the analysis address of a running Chess.com daily game showed the button. Analysis pages now need a visible final result in the move list. Five agy lenses, two rounds, all approved; `pnpm extension:test` 102 passed; both live sites checked signed out.
+* **Not observed:** Chess.com signed in, a live game finishing or a rematch, and the click into Studio with this build (the link format is unchanged).
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"e01cf6dc042ee30082eec631c9102f862750466549d56a97f09991aa9f3ad709","header_sha256":"4d13d7732728f6c45bb569717bf937da8d0522b64cce637c4c367ac9929cdae4","header_status":"handled","input_sha256":"41dafe194918d53b0801440b0a962b3be8e47501dc7ed4ea3158cd69522cdcf7","kind":"mutation-receipt","operation":"9f3a2a8fce800dd0d0200233c5e42298f2bd7736261cc3d5fd3800e371b2ef27","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-29"],"target":"f-20261230-29","v":1} -->
 
 ---
 
