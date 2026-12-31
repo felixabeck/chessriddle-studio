@@ -2,10 +2,10 @@
 id: chess-books
 title: 国际象棋书籍 (PDF)
 summary: 在棋盘旁打开 PDF 格式的国际象棋书籍，点击棋图把局面放到棋盘上并进行分析。
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-要打开国际象棋书籍，请选择 {{label:Menu.File}} -> {{label:Menu.File.OpenBook}}，或在 [[page:new-tab]] 中点击 {{label:Home.Card.OpenBook.Button}}，然后选择一个 PDF 文件。书籍会在分析标签页中打开：左侧是棋盘，右侧的 {{label:Board.Tabs.Book}} 面板显示书页。Studio 会记住你看到的页码，重启后也一样。
+要打开国际象棋书籍，请选择应用程序菜单中的 {{label:Menu.File.OpenBook}}，或在 [[page:new-tab]] 中点击 {{label:Home.Card.OpenBook.Button}}，然后选择一个 PDF 文件。书籍会在分析标签页中打开：左侧是棋盘，右侧的 {{label:Board.Tabs.Book}} 面板显示书页。Studio 会记住你看到的页码，重启后也一样。
 
 - {{label:Book.FitPage}}会显示一整页，滚动滚轮即可翻页。{{label:Book.FitWidth}}会把所有页面显示为一个长列表。按住 Ctrl（Mac 上为 Cmd）并滚动滚轮可缩放，也可以使用带放大镜的按钮。
 - 最近读过的书会连同你读到的页码显示在 [[page:new-tab]] 的列表中，也在{{label:Home.Library.Books}}下。点击一本书即可从那里继续阅读。

@@ -2,10 +2,10 @@
 id: chess-books
 title: Libros de ajedrez (PDF)
 summary: Abre un libro de ajedrez en PDF junto al tablero, haz clic en un diagrama para llevar su posición al tablero y analízala.
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-Para abrir un libro de ajedrez, elige {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} o haz clic en {{label:Home.Card.OpenBook.Button}} en [[page:new-tab]] y elige un archivo PDF. El libro se abre en una pestaña de análisis: el tablero a la izquierda y las páginas en el panel {{label:Board.Tabs.Book}} a la derecha. Studio recuerda la página en la que estabas, también tras reiniciar.
+Para abrir un libro de ajedrez, elige {{label:Menu.File.OpenBook}} en el menú de la aplicación o haz clic en {{label:Home.Card.OpenBook.Button}} en [[page:new-tab]] y elige un archivo PDF. El libro se abre en una pestaña de análisis: el tablero a la izquierda y las páginas en el panel {{label:Board.Tabs.Book}} a la derecha. Studio recuerda la página en la que estabas, también tras reiniciar.
 
 - {{label:Book.FitPage}} muestra una página entera y la rueda pasa las páginas. {{label:Book.FitWidth}} muestra todas las páginas en una lista larga. Mantén pulsada Ctrl (Cmd en un Mac) y gira la rueda para ampliar o reducir, o usa los botones con la lupa.
 - Tus últimos libros están en la lista de [[page:new-tab]] con la página en la que estabas, también en {{label:Home.Library.Books}}. Haz clic en uno para seguir leyendo allí.

@@ -2,7 +2,7 @@
 id: library-and-files
 title: 檔案與資料庫
 summary: 設定工作區資料夾、建立與整理 PGN 檔案、開啟與儲存對局，以及管理垃圾桶。
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) 整合了您的工作區 PGN 檔案（對局、開局庫、賽事、謎題與其他檔案）以及棋局資料庫。
@@ -19,9 +19,9 @@ source: efa943208a38f2b3
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} 會為您的資料庫建立一個資料夾。將資料庫和資料夾拖入其中，或使用 {{label:Files.Move}}。這些資料夾是您的資料庫資料夾中的真實資料夾。您自己的線上對局的新下載會放入 {{label:Library.Folders.OnlineGames}}，對手的對局放入 {{label:Library.Folders.Opponents}}；您可以將它們移到任何位置。
 
 在分析棋盤上編輯檔案時：
-- 使用棋盤頂部列中的儲存按鈕（在自動儲存關閉、無法使用或失敗時顯示）、{{label:Menu.File}} -> {{label:Common.Save}}，或 {{label:Settings.Keybinds.Actions.SAVE_FILE}} 快捷鍵儲存變更。
+- 使用棋盤頂部列中的儲存按鈕（在自動儲存關閉、無法使用或失敗時顯示）、應用程式選單中的 {{label:Common.Save}}，或 {{label:Settings.Keybinds.Actions.SAVE_FILE}} 快捷鍵儲存變更。
 - 開啟 [[setting:auto-save]] ({{label:Settings.AutoSave}}) 以自動儲存已開啟檔案的編輯內容。
-- 使用 {{label:Menu.File}} -> {{label:Board.Database.Save}}（或棋盤頂部列中的 {{label:Board.Action.More}} -> {{label:Board.Database.Save}}）將目前對局儲存至另一個資料庫檔案或資料庫中。
+- 使用應用程式選單中的 {{label:Board.Database.Save}}（或棋盤頂部列中的 {{label:Board.Action.More}} -> {{label:Board.Database.Save}}）將目前對局儲存至另一個資料庫檔案或資料庫中。
 
 將檔案移至 {{label:Files.Trash}} 不會立即永久刪除。您可以立即點擊通知中的 {{label:Common.Undo}}，或捲動至 [[page:library]] 中的 {{label:Files.Trash}} 區段來 {{label:Files.Restore}} 檔案、{{label:Files.DeletePermanently}} 或 {{label:Files.EmptyTrash}}。
 

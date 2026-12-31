@@ -2,10 +2,10 @@
 id: chess-books
 title: Satranç kitapları (PDF)
 summary: Bir satranç kitabını PDF olarak tahtanın yanında açın, pozisyonunu tahtaya almak için bir diyagrama tıklayın ve analiz edin.
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-Bir satranç kitabı açmak için {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} seçin veya [[page:new-tab]] sayfasında {{label:Home.Card.OpenBook.Button}} düğmesine tıklayın ve bir PDF dosyası seçin. Kitap bir analiz sekmesinde açılır: solda tahta, sağda {{label:Board.Tabs.Book}} panelinde sayfalar. Studio, kaldığınız sayfayı yeniden başlattıktan sonra da hatırlar.
+Bir satranç kitabı açmak için uygulama menüsünde {{label:Menu.File.OpenBook}} seçin veya [[page:new-tab]] sayfasında {{label:Home.Card.OpenBook.Button}} düğmesine tıklayın ve bir PDF dosyası seçin. Kitap bir analiz sekmesinde açılır: solda tahta, sağda {{label:Board.Tabs.Book}} panelinde sayfalar. Studio, kaldığınız sayfayı yeniden başlattıktan sonra da hatırlar.
 
 - {{label:Book.FitPage}} tek bir sayfanın tamamını gösterir ve fare tekerleği sayfaları çevirir. {{label:Book.FitWidth}} tüm sayfaları uzun bir liste olarak gösterir. Yakınlaştırmak için Ctrl (Mac'te Cmd) tuşunu basılı tutup tekerleği çevirin veya büyüteçli düğmeleri kullanın.
 - Son kitaplarınız, kaldığınız sayfayla birlikte [[page:new-tab]] sayfasındaki listede ve {{label:Home.Library.Books}} altında durur. Oradan okumaya devam etmek için birine tıklayın.

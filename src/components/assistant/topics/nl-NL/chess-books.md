@@ -2,10 +2,10 @@
 id: chess-books
 title: Schaakboeken (pdf)
 summary: Open een schaakboek als pdf naast het bord, klik op een diagram om de stelling op het bord te zetten en analyseer haar.
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-Kies {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} of klik op {{label:Home.Card.OpenBook.Button}} op [[page:new-tab]] om een schaakboek te openen, en kies een pdf-bestand. Het boek opent in een analysetabblad: links het bord, rechts de pagina's in het paneel {{label:Board.Tabs.Book}}. Studio onthoudt op welke pagina je was, ook na een herstart.
+Kies {{label:Menu.File.OpenBook}} in het applicatiemenu of klik op {{label:Home.Card.OpenBook.Button}} op [[page:new-tab]] om een schaakboek te openen, en kies een pdf-bestand. Het boek opent in een analysetabblad: links het bord, rechts de pagina's in het paneel {{label:Board.Tabs.Book}}. Studio onthoudt op welke pagina je was, ook na een herstart.
 
 - {{label:Book.FitPage}} toont één hele pagina, en met het muiswiel sla je de pagina's om. {{label:Book.FitWidth}} toont alle pagina's als één lange lijst. Houd Ctrl (Cmd op een Mac) ingedrukt en draai aan het wiel om te zoomen, of gebruik de knoppen met het vergrootglas.
 - Je laatste boeken staan in de lijst op [[page:new-tab]] met de pagina waar je was, ook onder {{label:Home.Library.Books}}. Klik op een boek om daar verder te lezen.

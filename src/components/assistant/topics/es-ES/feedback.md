@@ -2,7 +2,7 @@
 id: feedback
 title: Comentarios, registros, borrar datos guardados y actualizaciones
 summary: Envía comentarios, abre los registros de la aplicación, recarga o borra los datos guardados, consulta la versión e instala actualizaciones.
-source: 18ee9cd7ae1c0b50
+source: d54fc43e08ba6e57
 ---
 
 Usa [[feedback]] ({{label:Menu.Help.SendFeedback}}) para informar de un error, sugerir una función, enviar un elogio o compartir otros comentarios directamente con el desarrollador.
@@ -19,5 +19,5 @@ Las herramientas de diagnóstico están en [[settings-category:advanced]] ({{lab
 - **Borrar datos guardados**: abre [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) para eliminar, tras confirmarlo, tu configuración, las listas de cuentas y motores, los diseños del tablero, las preparaciones contra rivales y las pestañas abiertas. Las partidas con cambios sin guardar se pierden; la pregunta indica cuántas son. Los archivos PGN, las bases de datos y el progreso de práctica se conservan.
 
 **Versión de la aplicación y actualizaciones**:
-- Consulta la versión instalada, la versión de Tauri y el sistema operativo mediante {{label:Menu.Help}} -> {{label:Menu.Help.About}} (en macOS, bajo el menú de la aplicación), o al final de [[page:settings]].
+- Consulta la versión instalada, la versión de Tauri y el sistema operativo mediante {{label:Menu.Help}} -> {{label:Menu.Help.About}} en el menú de la aplicación. La versión instalada también aparece al final de [[page:settings]].
 - Studio busca actualizaciones automáticamente tras iniciarse. Cuando hay una actualización disponible, un cuadro de confirmación te pregunta si quieres descargarla. Después, un aviso muestra el progreso y, cuando la actualización está lista, el botón {{label:Updater.RestartNow}}. Studio nunca se reinicia por sí solo. Si una pestaña puede tener cambios sin guardar, el botón no reinicia Studio: guarda los cambios y púlsalo de nuevo. Sin el botón, en Linux y macOS la nueva versión se inicia la próxima vez que abras Studio. En Windows todavía no está instalada, y Studio vuelve a ofrecerla entonces.

@@ -2,7 +2,7 @@
 id: library-and-files
 title: Файли та бібліотека
 summary: Налаштування робочої теки, створення й упорядкування файлів PGN, відкриття та збереження партій і робота з кошиком.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 Розділ [[page:library]] ({{label:SideBar.Library}}) об’єднує ваші робочі файли PGN (партії, репертуари, турніри, задачі та інші файли) і бази даних партій.
@@ -19,9 +19,9 @@ source: efa943208a38f2b3
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} створює теку для ваших баз даних. Перетягуйте до неї бази даних і теки або скористайтеся {{label:Files.Move}}. Це справжні теки у вашій теці баз даних. Нові завантаження ваших власних онлайн-партій потрапляють до {{label:Library.Folders.OnlineGames}}, партії суперника — до {{label:Library.Folders.Opponents}}; їх можна перемістити куди завгодно.
 
 Під час редагування файлу на дошці аналізу:
-- Зберігайте зміни кнопкою збереження на верхній панелі дошки (з’являється, коли автозбереження вимкнено, недоступне або завершилося помилкою), через {{label:Menu.File}} -> {{label:Common.Save}} або комбінацією клавіш {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
+- Зберігайте зміни кнопкою збереження на верхній панелі дошки (з’являється, коли автозбереження вимкнено, недоступне або завершилося помилкою), через {{label:Common.Save}} у меню програми або комбінацією клавіш {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
 - Увімкніть [[setting:auto-save]] ({{label:Settings.AutoSave}}), щоб зміни у відкритих файлах зберігалися автоматично.
-- Використовуйте {{label:Menu.File}} -> {{label:Board.Database.Save}} (або {{label:Board.Action.More}} -> {{label:Board.Database.Save}} на верхній панелі дошки), щоб зберегти поточну партію в інший файл бібліотеки чи базу даних.
+- Використовуйте {{label:Board.Database.Save}} у меню програми (або {{label:Board.Action.More}} -> {{label:Board.Database.Save}} на верхній панелі дошки), щоб зберегти поточну партію в інший файл бібліотеки чи базу даних.
 
 Переміщення файлу в {{label:Files.Trash}} не видаляє його назавжди одразу. Ви можете негайно натиснути {{label:Common.Undo}} у сповіщенні або прокрутити до розділу {{label:Files.Trash}} у [[page:library]], щоб виконати {{label:Files.Restore}}, {{label:Files.DeletePermanently}} або {{label:Files.EmptyTrash}}.
 

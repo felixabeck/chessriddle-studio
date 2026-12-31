@@ -2,7 +2,7 @@
 id: library-and-files
 title: Bestanden en de Bibliotheek
 summary: Stel een werkmap in, maak en orden PGN-bestanden, open en bewaar partijen en beheer de prullenbak.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) brengt de PGN-bestanden uit je werkmap (partijen, repertoires, toernooien, puzzels en andere bestanden) en je partijdatabases samen.
@@ -19,9 +19,9 @@ Op [[page:library]]:
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} maakt een map voor je databases. Sleep databases en mappen erin, of gebruik {{label:Files.Move}}. Het zijn echte mappen in je databasemap. Nieuwe downloads van je eigen onlinepartijen gaan naar {{label:Library.Folders.OnlineGames}}, de partijen van een tegenstander naar {{label:Library.Folders.Opponents}}; je kunt ze overal heen verplaatsen.
 
 Terwijl je een bestand op het analysebord bewerkt:
-- Sla wijzigingen op met de opslagknop in de balk boven het bord (zichtbaar als automatisch opslaan uitstaat, niet beschikbaar is of is mislukt), met {{label:Menu.File}} -> {{label:Common.Save}} of met de sneltoets {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
+- Sla wijzigingen op met de opslagknop in de balk boven het bord (zichtbaar als automatisch opslaan uitstaat, niet beschikbaar is of is mislukt), met {{label:Common.Save}} in het applicatiemenu of met de sneltoets {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
 - Schakel [[setting:auto-save]] ({{label:Settings.AutoSave}}) in om bewerkingen van geopende bestanden automatisch op te slaan.
-- Gebruik {{label:Menu.File}} -> {{label:Board.Database.Save}} (of {{label:Board.Action.More}} -> {{label:Board.Database.Save}} in de balk boven het bord) om de huidige partij in een ander bibliotheekbestand of een andere database op te slaan.
+- Gebruik {{label:Board.Database.Save}} in het applicatiemenu (of {{label:Board.Action.More}} -> {{label:Board.Database.Save}} in de balk boven het bord) om de huidige partij in een ander bibliotheekbestand of een andere database op te slaan.
 
 Een bestand dat je naar {{label:Files.Trash}} verplaatst, wordt niet meteen definitief verwijderd. Je kunt direct op {{label:Common.Undo}} in de melding klikken, of naar het onderdeel {{label:Files.Trash}} in [[page:library]] scrollen voor {{label:Files.Restore}}, {{label:Files.DeletePermanently}} of {{label:Files.EmptyTrash}}.
 

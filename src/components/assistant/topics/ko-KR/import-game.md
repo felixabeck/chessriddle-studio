@@ -2,10 +2,10 @@
 id: import-game
 title: 대국 불러오기
 summary: PGN 파일, 붙여넣은 PGN 텍스트, Lichess 또는 Chess.com URL, FEN 포지션, 또는 손글씨 기보 사진이나 PDF 스캔에서 대국 불러오기.
-source: 243ff82655f11449
+source: 75bd210d9cefe3c2
 ---
 
-대국이나 포지션을 불러오려면 [[page:new-tab]]을 열고 {{label:Home.Card.ImportGame.Button}}을(를) 클릭하여 {{label:Home.Card.ImportGame.Title}} 대화상자를 여세요. {{label:Menu.File}} -> {{label:Menu.File.OpenFile}}(또는 {{label:Settings.Keybinds.Actions.OPEN_FILE}} 단축키)로 PGN 파일을 직접 열 수도 있습니다. AI 기능을 사용할 수 있으면 기보지 읽기로 바로 갈 수도 있습니다. [[page:library]]에서 데이터베이스 세부 정보의 {{label:Databases.NewGame}} 옆에 있는 {{label:Import.PhotoGame}}을 클릭하거나 {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}}(또는 {{label:Settings.Keybinds.Actions.PHOTO_GAME}} 단축키)을 선택하세요.
+대국이나 포지션을 불러오려면 [[page:new-tab]]을 열고 {{label:Home.Card.ImportGame.Button}}을(를) 클릭하여 {{label:Home.Card.ImportGame.Title}} 대화상자를 여세요. 애플리케이션 메뉴의 {{label:Menu.File.OpenFile}}(또는 {{label:Settings.Keybinds.Actions.OPEN_FILE}} 단축키)로 PGN 파일을 직접 열 수도 있습니다. AI 기능을 사용할 수 있으면 기보지 읽기로 바로 갈 수도 있습니다. [[page:library]]에서 데이터베이스 세부 정보의 {{label:Databases.NewGame}} 옆에 있는 {{label:Import.PhotoGame}}를 클릭하거나 애플리케이션 메뉴의 {{label:Menu.File.GameFromPhoto}}(또는 {{label:Settings.Keybinds.Actions.PHOTO_GAME}} 단축키)를 선택하세요.
 
 {{label:Home.Card.ImportGame.Title}} 대화상자에서 옵션 중 하나를 선택하세요:
 - **PGN**: 컴퓨터에서 {{label:Common.PGNFile}}을(를) 선택하거나 {{label:Common.PGNGame}}에 텍스트를 붙여넣습니다. [[page:library]]의 작업 폴더에 사본을 저장하려면 {{label:Import.SaveToCollection}}을(를) 선택하고 {{label:Common.Name}}을 입력한 뒤 {{label:Files.FileType}}을(를) 고르세요. 여러 대국이 들어 있는 텍스트를 붙여넣으면 항상 [[page:library]]에 파일로 저장됩니다.
@@ -24,7 +24,7 @@ PGN, {{label:Import.Online}}, FEN에서는 {{label:Home.Card.ImportGame.Button}}
 - 시간이 바뀔 때만 적는다면 패널에서 {{label:Scoresheet.CopyBlankTimes}}을(를) 켜세요. 시간이 없는 수는 그 선수의 이전 수의 시간을 받아 직접 적은 시간처럼 처리되며, 다음 기보지에도 적용됩니다. 선수가 마지막으로 적은 시간 이후, 시간 규정에 따라 추가 시간이 더해지는 지점 너머, 그리고 절반 미만의 수에만 시간을 적은 선수에게는 복사하지 않습니다.
 - 선수 이름과 레이팅을 채우려면 {{label:Board.Tabs.Photo}} 패널의 {{label:Scoresheet.Players}} 아래에서 이름 옆의 {{label:Scoresheet.Players.FindInFide}}을 클릭하세요. 기보지가 잘못 읽혔다면 검색란에서 이름을 고친 다음, 맞는 선수의 {{label:Databases.FIDE.UseForGame}}을 클릭하세요. Studio가 이름을 FIDE 표기로 바꾸고, 선수의 FIDE ID를 기억하며, 비어 있는 Elo를 대국 월의 FIDE 레이팅으로 채웁니다. 대국에 이미 있는 Elo는 그대로 둡니다.
 - 불확실하거나 수정된 수는 기보에 불확실 표시로 나타납니다. {{label:Board.Tabs.Photo}} 패널에서 이동하며 확인한 뒤 {{label:Scoresheet.MarkAsChecked}}를 클릭하세요. 중간 수를 고쳤거나 중단 지점 이후를 이어가려면 {{label:Scoresheet.ContinueWithSheet}}를 클릭해 기보의 남은 합법 수를 한 번에 재생할 수 있습니다. 각 수를 고치거나 확인 완료로 표시할 때까지 표시는 유지되며, {{label:Board.Tabs.Photo}} 패널은 탭에서 끌어내어 다른 패널처럼 배치할 수 있습니다.
-- 일반 저장 흐름({{label:Menu.File}} -> {{label:Common.Save}}, 저장 버튼 또는 {{label:Board.Database.Save}})으로 검토한 대국을 파일이나 데이터베이스에 저장하세요. 데이터베이스에서 {{label:Import.PhotoGame}}으로 시작한 게임은 해당 데이터베이스에 바로 저장됩니다.
+- 일반 저장 흐름(애플리케이션 메뉴의 {{label:Common.Save}}, 저장 버튼 또는 {{label:Board.Database.Save}})으로 검토한 대국을 파일이나 데이터베이스에 저장하세요. 데이터베이스에서 {{label:Import.PhotoGame}}으로 시작한 게임은 해당 데이터베이스에 바로 저장됩니다.
 - 스튜디오는 대국을 불러오는 즉시 사진을 이 컴퓨터에 저장합니다. PGN 파일이나 데이터베이스에 대국을 저장하면 사진에 대한 참조가 함께 남아, 대국을 다시 열 때마다 {{label:Board.Tabs.Photo}} 패널에 사진이 다시 표시됩니다. 사진은 업로드되지 않으며 라이브러리 동기화도 이를 전송하지 않습니다.
 - 사진이 이 컴퓨터에 없는 경우(예: 다른 컴퓨터에서 복사한 PGN 파일), 패널에 해당 안내가 표시되며 {{label:Scoresheet.LoadPhotoAgain}}을(를) 사용하면 어디에도 전송하지 않고 사진을 다시 연결합니다.
 - 스튜디오가 알고 있는 어떤 대국에서도 더 이상 참조하지 않는 사진은 하루가 지나면 삭제되므로, 스튜디오 밖으로 복사한 대국에는 사진에 대한 참조만 남습니다.

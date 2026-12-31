@@ -2,7 +2,7 @@
 id: library-and-files
 title: Pliki i Biblioteka
 summary: Skonfiguruj folder roboczy, twórz i porządkuj pliki PGN, otwieraj i zapisuj partie oraz zarządzaj koszem.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) łączy pliki PGN z Twojego obszaru roboczego (partie, repertuary, turnieje, zagadki i inne pliki) z Twoimi bazami partii.
@@ -19,9 +19,9 @@ W [[page:library]]:
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} tworzy folder na Twoje bazy danych. Przeciągaj do niego bazy danych i foldery albo użyj {{label:Files.Move}}. Foldery są prawdziwymi folderami w Twoim folderze baz danych. Nowo pobrane własne partie online trafiają do {{label:Library.Folders.OnlineGames}}, a partie przeciwnika do {{label:Library.Folders.Opponents}}; możesz je przenieść w dowolne miejsce.
 
 Podczas edycji pliku na tablicy analizy:
-- Zapisz zmiany przyciskiem zapisu na górnym pasku szachownicy (widocznym, gdy automatyczny zapis jest wyłączony, niedostępny lub nie powiódł się), przez {{label:Menu.File}} -> {{label:Common.Save}} lub skrótem {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
+- Zapisz zmiany przyciskiem zapisu na górnym pasku szachownicy (widocznym, gdy automatyczny zapis jest wyłączony, niedostępny lub nie powiódł się), przez {{label:Common.Save}} w menu aplikacji lub skrótem {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
 - Włącz [[setting:auto-save]] ({{label:Settings.AutoSave}}), aby automatycznie zapisywać zmiany w otwartych plikach.
-- Użyj {{label:Menu.File}} -> {{label:Board.Database.Save}} (lub {{label:Board.Action.More}} -> {{label:Board.Database.Save}} na górnym pasku szachownicy), aby zapisać bieżącą partię w innym pliku biblioteki lub bazie danych.
+- Użyj {{label:Board.Database.Save}} w menu aplikacji (lub {{label:Board.Action.More}} -> {{label:Board.Database.Save}} na górnym pasku szachownicy), aby zapisać bieżącą partię w innym pliku biblioteki lub bazie danych.
 
 Przeniesienie pliku do {{label:Files.Trash}} nie usuwa go od razu na stałe. Możesz od razu kliknąć {{label:Common.Undo}} w powiadomieniu albo przewinąć do sekcji {{label:Files.Trash}} w [[page:library]], aby użyć {{label:Files.Restore}}, {{label:Files.DeletePermanently}} lub {{label:Files.EmptyTrash}}.
 

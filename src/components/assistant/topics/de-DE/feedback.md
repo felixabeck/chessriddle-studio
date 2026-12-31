@@ -2,7 +2,7 @@
 id: feedback
 title: Feedback, Protokolle, gespeicherte Daten löschen und Updates
 summary: Feedback senden, Anwendungsprotokolle öffnen, App neu laden oder gespeicherte Daten löschen, App-Version prüfen und Updates installieren.
-source: 18ee9cd7ae1c0b50
+source: d54fc43e08ba6e57
 ---
 
 Nutze [[feedback]] ({{label:Menu.Help.SendFeedback}}), um Fehler zu melden, Funktionen vorzuschlagen, Lob auszusprechen oder sonstiges Feedback direkt an den Entwickler zu senden.
@@ -19,5 +19,5 @@ Werkzeuge zur Fehlerbehebung findest du unter [[settings-category:advanced]] ({{
 - **Gespeicherte Daten löschen**: Öffne [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}), um nach einer Bestätigung deine Einstellungen, die Listen der Konten und Engines, Brett-Layouts, Gegnervorbereitungen und offene Tabs zu löschen. Partien mit ungespeicherten Änderungen gehen verloren; die Rückfrage nennt ihre Anzahl. PGN-Dateien, Datenbanken und Trainingsfortschritt bleiben erhalten.
 
 **App-Version und Updates**:
-- Prüfe die installierte Version, die Tauri-Version und das Betriebssystem über {{label:Menu.Help}} -> {{label:Menu.Help.About}} (unter macOS im Anwendungsmenü) oder ganz unten unter [[page:settings]].
+- Prüfe die installierte Version, die Tauri-Version und das Betriebssystem über {{label:Menu.Help}} -> {{label:Menu.Help.About}} im Anwendungsmenü. Die installierte Version steht auch ganz unten unter [[page:settings]].
 - Studio sucht nach dem Start automatisch nach Updates. Sobald ein Update verfügbar ist, fragt ein Bestätigungsdialog, ob es heruntergeladen werden soll. Danach zeigt ein Hinweis den Fortschritt und, sobald das Update bereit ist, die Schaltfläche {{label:Updater.RestartNow}}. Studio startet nie von selbst neu. Wenn ein Tab ungespeicherte Änderungen haben könnte, startet die Schaltfläche Studio nicht neu: Speichere deine Änderungen und klicke sie dann erneut an. Ohne die Schaltfläche startet unter Linux und macOS die neue Version, wenn du Studio das nächste Mal öffnest. Unter Windows ist sie dann noch nicht installiert, und Studio bietet sie wieder an.

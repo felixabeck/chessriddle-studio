@@ -2032,7 +2032,7 @@
     "Common.PreferenceReadFailed": "Could not read saved preferences. Using default values. Details: {{cause}}",
     "Common.PreferenceRepairFailed": "Could not repair saved preferences. Existing data was kept. Details: {{cause}}",
     "Common.PreferenceSaveFailed": "Could not save your preferences. Changes may not survive reload. Details: {{cause}}",
-    "Common.QuitListenerFailed": "Closing the window will not ask about unsaved changes this session. File → Exit (Cmd+Q on macOS) still will.",
+    "Common.QuitListenerFailed": "Closing the window will not ask about unsaved changes this session. Exit in the application menu (Cmd+Q on macOS) still will.",
     "Common.Reason": "Reason",
     "Common.RecordsPerPage": "Records per page",
     "Common.Reload": "Reload",

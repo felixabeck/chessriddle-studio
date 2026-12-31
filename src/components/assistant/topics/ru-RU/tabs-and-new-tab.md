@@ -2,12 +2,12 @@
 id: tabs-and-new-tab
 title: Вкладки и страница новой вкладки
 summary: Открытие, переключение, изменение порядка, переименование, дублирование и закрытие вкладок, а также начало работы со страницы новой вкладки.
-source: abaa32e7baa055ac
+source: e3477a5265f4c03a
 ---
 
-Верхняя панель навигации содержит меню приложения, закреплённую ссылку на [[page:library]] ({{label:SideBar.Library}}), открытые вкладки страниц ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки досок, а также кнопки {{label:Navigation.Feedback}} и {{label:Navigation.AskCoach}}.
+Верхняя панель навигации содержит меню приложения (кнопка с логотипом Studio), закреплённые ссылки на [[page:library]] ({{label:SideBar.Library}}) и [[page:coach]] ({{label:SideBar.Coach}}), открытые вкладки страниц ([[page:accounts]], [[page:engines]], [[page:settings]], {{label:Guide.Title}}), открытые базы данных, вкладки досок, кнопку {{label:Navigation.Feedback}} и, когда Coach настроен, кнопку {{label:Navigation.AskCoach}}. В macOS команды для файлов из меню приложения есть и в меню {{label:Menu.File}} в строке меню.
 
-Чтобы открыть новую вкладку, нажмите {{label:Tab.NewTab}} (кнопку с плюсом на панели вкладок), выберите {{label:Menu.File}} -> {{label:Menu.File.NewTab}} или нажмите горячую клавишу {{label:Settings.Keybinds.Actions.NEW_TAB}}. Вы также можете перейти на [[page:new-tab]].
+Чтобы открыть новую вкладку, нажмите {{label:Tab.NewTab}} (кнопку с плюсом на панели вкладок), выберите {{label:Menu.File.NewTab}} в меню приложения или нажмите горячую клавишу {{label:Settings.Keybinds.Actions.NEW_TAB}}. Вы также можете перейти на [[page:new-tab]].
 
 На странице [[page:new-tab]] кнопки действий запускают рабочий процесс в текущей вкладке:
 - {{label:Home.Card.PlayChess.Button}}: игра против движка или другого человека.
@@ -17,13 +17,14 @@ source: abaa32e7baa055ac
 - {{label:Coordinates.Title}}: Выучите названия полей.
 - {{label:Home.Card.TrainOpenings.Title}}: тренируйте ходы репертуаров в течение заданного времени. Там же выберите, что тренировать: все репертуары, одну папку или один репертуар. Через {{label:Home.Prepare.Title}} вы вводите там имя и тренируете варианты, которые этот соперник, вероятно, сыграет. В разделе {{label:Home.Prepare.Saved}} вы продолжаете прежнюю подготовку.
 - {{label:Home.Card.NewRepertoire.Title}}: создание нового файла дебютного репертуара.
+- {{label:Home.Card.OpenBook.Button}}: открыть шахматную книгу (PDF) рядом с доской анализа.
 - {{label:Home.Card.ImportGame.Button}}: импорт PGN-файла, вставленного текста PGN, ссылки на онлайн-партию или позиции FEN.
 
-Под кнопками действий на [[page:new-tab]] отображаются ваша библиотека и недавние партии. Используйте поле {{label:Home.Library.Search}} и фильтры {{label:Home.Library.All}}, {{label:Home.Library.Repertoires}}, {{label:Home.Library.Games}} и {{label:Home.Library.Due}} для поиска элементов или нажмите {{label:Home.Library.OpenLibrary}}, чтобы перейти в [[page:library]].
+Под кнопками действий на [[page:new-tab]] отображаются ваша библиотека и недавние партии. Используйте поле {{label:Home.Library.Search}} и фильтры {{label:Home.Library.All}}, {{label:Home.Library.Repertoires}}, {{label:Home.Library.Games}} и {{label:Home.Library.Due}} (фильтр {{label:Home.Library.Books}} появляется, когда вы открыли книгу) для поиска элементов или нажмите {{label:Home.Library.OpenLibrary}}, чтобы перейти в [[page:library]].
 
 Управление вкладками досок на панели вкладок:
 - Перетащите вкладку, чтобы изменить её порядок.
 - Щёлкните правой кнопкой мыши по вкладке (или нажмите Shift+F10, когда фокус на вкладке), чтобы выбрать {{label:Tab.Duplicate}}, {{label:Tab.Rename}} или {{label:Tab.Close}}. Также можно нажать F2 на выбранной вкладке для переименования.
 - Если открыто много вкладок, нажмите {{label:Tab.AllTabs}}, чтобы выбрать нужную вкладку из списка.
 - Щёлкните колёсиком мыши по партии, файлу или ссылке в ответе тренера, чтобы открыть их в новой вкладке и остаться там, где вы находитесь. Новая вкладка ненадолго подсветится. Ctrl+щелчок (Cmd+щелчок на Mac) делает то же самое, кроме списков, где он выделяет строки.
-- Закройте вкладку страницы ([[page:accounts]], [[page:engines]], [[page:settings]]) с помощью её кнопки закрытия.
+- Закройте вкладку страницы ([[page:accounts]], [[page:engines]], [[page:settings]], {{label:Guide.Title}}) или вкладку базы данных с помощью её кнопки закрытия.

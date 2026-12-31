@@ -2114,7 +2114,7 @@
     "Common.PreferenceReadFailed": "Impossible de lire les préférences enregistrées. Les valeurs par défaut seront utilisées. Détails : {{cause}}",
     "Common.PreferenceRepairFailed": "Impossible de réparer les préférences enregistrées. Les données existantes ont été conservées. Détails : {{cause}}",
     "Common.PreferenceSaveFailed": "Impossible d'enregistrer vos préférences. Les modifications risquent de ne pas survivre au rechargement. Détails : {{cause}}",
-    "Common.QuitListenerFailed": "Fermer la fenêtre ne demandera pas les modifications non enregistrées pendant cette session. Fichier → Quitter (Cmd+Q sous macOS) le fera toujours.",
+    "Common.QuitListenerFailed": "Fermer la fenêtre ne demandera pas les modifications non enregistrées pendant cette session. « Quitter » dans le menu de l’application (Cmd+Q sous macOS) le fera toujours.",
     "Common.Reason": "Raison",
     "Common.RecordsPerPage": "Entrées par page",
     "Common.Reload": "Recharger",

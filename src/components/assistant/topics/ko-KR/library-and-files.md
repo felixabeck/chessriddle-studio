@@ -2,7 +2,7 @@
 id: library-and-files
 title: 파일 및 라이브러리
 summary: 작업 폴더 설정, PGN 파일 생성 및 정리, 대국 열기와 저장, 휴지통 관리.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}})에는 작업 공간의 PGN 파일(대국, 레퍼토리, 토너먼트, 퍼즐 및 기타 파일)과 기보 데이터베이스가 함께 모여 있습니다.
@@ -19,9 +19,9 @@ source: efa943208a38f2b3
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}}로 데이터베이스용 폴더를 만듭니다. 데이터베이스와 폴더를 끌어다 넣거나 {{label:Files.Move}}를 사용하세요. 이 폴더는 데이터베이스 폴더 안의 실제 폴더입니다. 내 온라인 대국을 새로 다운로드하면 {{label:Library.Folders.OnlineGames}}에, 상대의 대국은 {{label:Library.Folders.Opponents}}에 저장되며 원하는 곳으로 옮길 수 있습니다.
 
 분석 보드에서 파일을 편집할 때:
-- 보드 상단 표시줄의 저장 버튼(자동 저장이 꺼져 있거나, 사용할 수 없거나, 실패했을 때 표시), {{label:Menu.File}} -> {{label:Common.Save}}, 또는 {{label:Settings.Keybinds.Actions.SAVE_FILE}} 단축키로 변경 내용을 저장하세요.
+- 보드 상단 표시줄의 저장 버튼(자동 저장이 꺼져 있거나, 사용할 수 없거나, 실패했을 때 표시), 애플리케이션 메뉴의 {{label:Common.Save}}, 또는 {{label:Settings.Keybinds.Actions.SAVE_FILE}} 단축키로 변경 내용을 저장하세요.
 - 열려 있는 파일의 편집 내용을 자동으로 저장하려면 [[setting:auto-save]] ({{label:Settings.AutoSave}})을(를) 켜세요.
-- 현재 대국을 다른 라이브러리 파일이나 데이터베이스에 저장하려면 {{label:Menu.File}} -> {{label:Board.Database.Save}}(또는 보드 상단 표시줄의 {{label:Board.Action.More}} -> {{label:Board.Database.Save}})을(를) 사용하세요.
+- 현재 대국을 다른 라이브러리 파일이나 데이터베이스에 저장하려면 애플리케이션 메뉴의 {{label:Board.Database.Save}}(또는 보드 상단 표시줄의 {{label:Board.Action.More}} -> {{label:Board.Database.Save}})을(를) 사용하세요.
 
 파일을 {{label:Files.Trash}}로 옮겨도 즉시 영구 삭제되지는 않습니다. 알림에서 바로 {{label:Common.Undo}}을(를) 클릭하거나, [[page:library]]의 {{label:Files.Trash}} 섹션으로 스크롤하여 {{label:Files.Restore}}, {{label:Files.DeletePermanently}} 또는 {{label:Files.EmptyTrash}}을(를) 실행할 수 있습니다.
 

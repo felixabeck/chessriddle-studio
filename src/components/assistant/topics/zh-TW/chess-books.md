@@ -2,10 +2,10 @@
 id: chess-books
 title: 西洋棋書籍 (PDF)
 summary: 在棋盤旁開啟 PDF 格式的西洋棋書籍，點擊棋圖把局面放到棋盤上並進行分析。
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-要開啟西洋棋書籍，請選擇 {{label:Menu.File}} -> {{label:Menu.File.OpenBook}}，或在 [[page:new-tab]] 中點擊 {{label:Home.Card.OpenBook.Button}}，然後選擇一個 PDF 檔案。書籍會在分析分頁中開啟：左側是棋盤，右側的 {{label:Board.Tabs.Book}} 面板顯示書頁。Studio 會記住你看到的頁碼，重新啟動後也一樣。
+要開啟西洋棋書籍，請選擇應用程式選單中的 {{label:Menu.File.OpenBook}}，或在 [[page:new-tab]] 中點擊 {{label:Home.Card.OpenBook.Button}}，然後選擇一個 PDF 檔案。書籍會在分析分頁中開啟：左側是棋盤，右側的 {{label:Board.Tabs.Book}} 面板顯示書頁。Studio 會記住你看到的頁碼，重新啟動後也一樣。
 
 - {{label:Book.FitPage}}會顯示一整頁，捲動滾輪即可翻頁。{{label:Book.FitWidth}}會把所有頁面顯示為一個長列表。按住 Ctrl（Mac 上為 Cmd）並捲動滾輪可縮放，也可以使用帶放大鏡的按鈕。
 - 最近讀過的書會連同你讀到的頁碼顯示在 [[page:new-tab]] 的清單中，也在{{label:Home.Library.Books}}下。點擊一本書即可從那裡繼續閱讀。

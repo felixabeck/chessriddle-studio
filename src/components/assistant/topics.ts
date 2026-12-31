@@ -62,7 +62,7 @@ const defaultLoader: TopicBundleLoader = async (locale) => {
 };
 
 let bundleLoader: TopicBundleLoader = defaultLoader;
-// Bounded by the 16 entries of `SupportedLocale`.
+// Bounded by the entries of `SupportedLocale`.
 const cachedTopics = new Map<SupportedLocale, Promise<readonly RawHelpTopic[]>>();
 
 /**

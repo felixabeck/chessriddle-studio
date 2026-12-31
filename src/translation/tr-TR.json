@@ -2032,7 +2032,7 @@
     "Common.PreferenceReadFailed": "Kayıtlı tercihler okunamadı. Varsayılan değerler kullanılacak. Ayrıntılar: {{cause}}",
     "Common.PreferenceRepairFailed": "Kayıtlı tercihler onarılamadı. Mevcut veriler korundu. Ayrıntılar: {{cause}}",
     "Common.PreferenceSaveFailed": "Tercihleriniz kaydedilemedi. Değişiklikler yeniden yüklemeden sonra korunmayabilir. Ayrıntılar: {{cause}}",
-    "Common.QuitListenerFailed": "Pencereyi kapatmak bu oturumda kaydedilmemiş değişiklikleri sormaz. Dosya → Çıkış (macOS’te Cmd+Q) hâlâ sorar.",
+    "Common.QuitListenerFailed": "Pencereyi kapatmak bu oturumda kaydedilmemiş değişiklikleri sormaz. Uygulama menüsündeki “Çık” (macOS’te Cmd+Q) hâlâ sorar.",
     "Common.Reason": "Neden",
     "Common.RecordsPerPage": "Sayfa başına kayıt",
     "Common.Reload": "Yeniden yükle",

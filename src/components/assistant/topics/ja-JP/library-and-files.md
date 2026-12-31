@@ -2,7 +2,7 @@
 id: library-and-files
 title: ファイルとライブラリ
 summary: 作業フォルダーを設定し、PGN ファイルを作成・整理し、対局を開いて保存し、ごみ箱を管理します。
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]]（{{label:SideBar.Library}}）には、作業フォルダーの PGN ファイル（対局、レパートリー、大会、パズル、その他のファイル）と対局データベースがまとまっています。
@@ -19,9 +19,9 @@ source: efa943208a38f2b3
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} は、データベース用のフォルダーを作成します。データベースやフォルダーをその中にドラッグするか、「{{label:Files.Move}}」を使います。これらは、データベースフォルダーの中の実際のフォルダーです。自分のオンライン対局の新しいダウンロードは「{{label:Library.Folders.OnlineGames}}」に、対戦相手の対局は「{{label:Library.Folders.Opponents}}」に入ります。どこにでも移動できます。
 
 分析盤でファイルを編集しているときは、次のことができます。
-- 変更は、盤の上部バーの保存ボタン（自動保存がオフ、使用不可、または失敗したときに表示）、{{label:Menu.File}} -> {{label:Common.Save}}、または「{{label:Settings.Keybinds.Actions.SAVE_FILE}}」のショートカットで保存します。
+- 変更は、盤の上部バーの保存ボタン（自動保存がオフ、使用不可、または失敗したときに表示）、アプリケーションメニューの「{{label:Common.Save}}」、または「{{label:Settings.Keybinds.Actions.SAVE_FILE}}」のショートカットで保存します。
 - [[setting:auto-save]]（{{label:Settings.AutoSave}}）をオンにすると、開いたファイルの編集が自動で保存されます。
-- {{label:Menu.File}} -> {{label:Board.Database.Save}}（または盤の上部バーの {{label:Board.Action.More}} -> {{label:Board.Database.Save}}）で、現在の対局をライブラリの別のファイルやデータベースに保存します。
+- アプリケーションメニューの「{{label:Board.Database.Save}}」（または盤の上部バーの {{label:Board.Action.More}} -> {{label:Board.Database.Save}}）で、現在の対局をライブラリの別のファイルやデータベースに保存します。
 
 ファイルを「{{label:Files.Trash}}」に移動しても、すぐに完全には削除されません。通知の「{{label:Common.Undo}}」をすぐにクリックするか、[[page:library]] の「{{label:Files.Trash}}」までスクロールして、ファイルの「{{label:Files.Restore}}」「{{label:Files.DeletePermanently}}」「{{label:Files.EmptyTrash}}」を選べます。
 

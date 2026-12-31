@@ -2,7 +2,7 @@
 id: library-and-files
 title: Berkas dan Pustaka
 summary: Siapkan folder ruang kerja, buat dan atur berkas PGN, buka dan simpan partai, serta kelola tempat sampah.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) menyatukan berkas PGN di ruang kerja Anda (partai, repertoar, turnamen, teka-teki, dan berkas lain) dan basis data partai Anda.
@@ -19,9 +19,9 @@ Di [[page:library]]:
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} membuat folder untuk basis data Anda. Seret basis data dan folder ke dalamnya, atau gunakan {{label:Files.Move}}. Folder itu adalah folder sungguhan di folder Basis data Anda. Unduhan baru partai daring Anda sendiri masuk ke {{label:Library.Folders.OnlineGames}}, partai lawan ke {{label:Library.Folders.Opponents}}; Anda dapat memindahkannya ke mana saja.
 
 Saat mengedit berkas di papan analisis:
-- Simpan perubahan dengan tombol simpan di bilah atas papan (tampil jika simpan otomatis mati, tidak tersedia, atau gagal), {{label:Menu.File}} -> {{label:Common.Save}}, atau pintasan {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
+- Simpan perubahan dengan tombol simpan di bilah atas papan (tampil jika simpan otomatis mati, tidak tersedia, atau gagal), {{label:Common.Save}} di menu aplikasi, atau pintasan {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
 - Aktifkan [[setting:auto-save]] ({{label:Settings.AutoSave}}) untuk menyimpan perubahan pada berkas yang dibuka secara otomatis.
-- Gunakan {{label:Menu.File}} -> {{label:Board.Database.Save}} (atau {{label:Board.Action.More}} -> {{label:Board.Database.Save}} di bilah atas papan) untuk menyimpan partai saat ini ke berkas pustaka atau basis data lain.
+- Gunakan {{label:Board.Database.Save}} di menu aplikasi (atau {{label:Board.Action.More}} -> {{label:Board.Database.Save}} di bilah atas papan) untuk menyimpan partai saat ini ke berkas pustaka atau basis data lain.
 
 Memindahkan berkas ke {{label:Files.Trash}} tidak langsung menghapusnya secara permanen. Anda dapat segera mengeklik {{label:Common.Undo}} di pemberitahuan, atau menggulir ke bagian {{label:Files.Trash}} di [[page:library]] untuk memilih {{label:Files.Restore}} bagi sebuah berkas, {{label:Files.DeletePermanently}}, atau {{label:Files.EmptyTrash}}.
 

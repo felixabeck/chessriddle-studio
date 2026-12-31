@@ -2032,7 +2032,7 @@
     "Common.PreferenceReadFailed": "De opgeslagen voorkeuren konden niet worden gelezen. De standaardwaarden worden gebruikt. Details: {{cause}}",
     "Common.PreferenceRepairFailed": "De opgeslagen voorkeuren konden niet worden hersteld. De bestaande gegevens zijn bewaard. Details: {{cause}}",
     "Common.PreferenceSaveFailed": "Je voorkeuren konden niet worden opgeslagen. Wijzigingen gaan mogelijk verloren bij opnieuw laden. Details: {{cause}}",
-    "Common.QuitListenerFailed": "Bij het sluiten van het venster wordt in deze sessie niet naar niet-opgeslagen wijzigingen gevraagd. Bij Bestand → Afsluiten (Cmd+Q op macOS) nog wel.",
+    "Common.QuitListenerFailed": "Bij het sluiten van het venster wordt in deze sessie niet naar niet-opgeslagen wijzigingen gevraagd. Bij ‘Afsluiten’ in het applicatiemenu (Cmd+Q op macOS) nog wel.",
     "Common.Reason": "Reden",
     "Common.RecordsPerPage": "Items per pagina",
     "Common.Reload": "Opnieuw laden",

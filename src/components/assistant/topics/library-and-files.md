@@ -18,9 +18,9 @@ On [[page:library]]:
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} creates a folder for your databases. Drag databases and folders into it, or use {{label:Files.Move}}. Folders are real folders in your Databases folder. New downloads of your own online games go into {{label:Library.Folders.OnlineGames}}, an opponent's games into {{label:Library.Folders.Opponents}}; you can move them anywhere.
 
 While editing a file on the analysis board:
-- Save changes with the save button in the board's top bar (shown when auto-save is off, unavailable, or failed), {{label:Menu.File}} -> {{label:Common.Save}}, or the {{label:Settings.Keybinds.Actions.SAVE_FILE}} shortcut.
+- Save changes with the save button in the board's top bar (shown when auto-save is off, unavailable, or failed), {{label:Common.Save}} in the application menu, or the {{label:Settings.Keybinds.Actions.SAVE_FILE}} shortcut.
 - Turn on [[setting:auto-save]] ({{label:Settings.AutoSave}}) to save edits to opened files automatically.
-- Use {{label:Menu.File}} -> {{label:Board.Database.Save}} (or {{label:Board.Action.More}} -> {{label:Board.Database.Save}} in the board's top bar) to save the current game into another library file or database.
+- Use {{label:Board.Database.Save}} in the application menu (or {{label:Board.Action.More}} -> {{label:Board.Database.Save}} in the board's top bar) to save the current game into another library file or database.
 
 Moving a file to {{label:Files.Trash}} does not delete it permanently right away. You can immediately click {{label:Common.Undo}} in the notice, or scroll to the {{label:Files.Trash}} section in [[page:library]] to {{label:Files.Restore}} a file, {{label:Files.DeletePermanently}}, or {{label:Files.EmptyTrash}}.
 

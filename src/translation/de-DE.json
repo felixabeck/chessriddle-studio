@@ -2032,7 +2032,7 @@
     "Common.PreferenceReadFailed": "Gespeicherte Einstellungen konnten nicht gelesen werden. Standardwerte werden verwendet. Details: {{cause}}",
     "Common.PreferenceRepairFailed": "Gespeicherte Einstellungen konnten nicht repariert werden. Vorhandene Daten wurden beibehalten. Details: {{cause}}",
     "Common.PreferenceSaveFailed": "Deine Einstellungen konnten nicht gespeichert werden. Änderungen überleben möglicherweise keinen Neustart. Details: {{cause}}",
-    "Common.QuitListenerFailed": "Das Schließen des Fensters fragt in dieser Sitzung nicht nach ungespeicherten Änderungen. Datei → Beenden (Cmd+Q unter macOS) tut es weiterhin.",
+    "Common.QuitListenerFailed": "Das Schließen des Fensters fragt in dieser Sitzung nicht nach ungespeicherten Änderungen. „Beenden“ im Anwendungsmenü (Cmd+Q unter macOS) tut es weiterhin.",
     "Common.Reason": "Wähle Grund",
     "Common.RecordsPerPage": "Einträge pro Seite",
     "Common.Reload": "Neu laden",

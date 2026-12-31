@@ -1950,7 +1950,7 @@
     "Common.PreferenceReadFailed": "無法讀取已儲存的偏好設定。將使用預設值。詳細資訊：{{cause}}",
     "Common.PreferenceRepairFailed": "無法修復已儲存的偏好設定。現有資料已保留。詳細資訊：{{cause}}",
     "Common.PreferenceSaveFailed": "無法儲存你的偏好設定。重新載入後可能無法保留變更。詳細資訊：{{cause}}",
-    "Common.QuitListenerFailed": "本次工作階段關閉視窗時不會詢問未儲存的變更。檔案 → 結束（macOS 上的 Cmd+Q）仍會詢問。",
+    "Common.QuitListenerFailed": "本次工作階段關閉視窗時不會詢問未儲存的變更。應用程式選單中的「離開」（macOS 上的 Cmd+Q）仍會詢問。",
     "Common.Reason": "原因",
     "Common.RecordsPerPage": "每頁記錄數",
     "Common.Reload": "重新載入",

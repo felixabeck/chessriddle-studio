@@ -2032,7 +2032,7 @@
     "Common.PreferenceReadFailed": "Kunne ikke lese lagrede innstillinger. Standardverdier brukes. Detaljer: {{cause}}",
     "Common.PreferenceRepairFailed": "Kunne ikke reparere lagrede innstillinger. Eksisterende data ble beholdt. Detaljer: {{cause}}",
     "Common.PreferenceSaveFailed": "Kunne ikke lagre innstillingene dine. Endringer overlever kanskje ikke en omlasting. Detaljer: {{cause}}",
-    "Common.QuitListenerFailed": "Å lukke vinduet spør ikke om ulagrede endringer i denne økten. Fil → Avslutt (Cmd+Q på macOS) gjør det fortsatt.",
+    "Common.QuitListenerFailed": "Å lukke vinduet spør ikke om ulagrede endringer i denne økten. «Avslutt» i programmenyen (Cmd+Q på macOS) gjør det fortsatt.",
     "Common.Reason": "Årsak",
     "Common.RecordsPerPage": "Oppføringer per side",
     "Common.Reload": "Last inn på nytt",

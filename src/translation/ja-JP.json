@@ -1950,7 +1950,7 @@
     "Common.PreferenceReadFailed": "保存された設定を読み込めなかったため、既定値を使用しています。詳細：{{cause}}",
     "Common.PreferenceRepairFailed": "保存された設定を修復できませんでした。既存のデータはそのまま残っています。詳細：{{cause}}",
     "Common.PreferenceSaveFailed": "設定を保存できませんでした。再読み込みすると変更が失われることがあります。詳細：{{cause}}",
-    "Common.QuitListenerFailed": "このセッションでは、ウィンドウを閉じるときに未保存の変更を確認しません。「ファイル」→「終了」（macOS では Cmd+Q）では確認します。",
+    "Common.QuitListenerFailed": "このセッションでは、ウィンドウを閉じるときに未保存の変更を確認しません。アプリメニューの「終了」（macOS では Cmd+Q）では確認します。",
     "Common.Reason": "理由",
     "Common.RecordsPerPage": "1 ページの件数",
     "Common.Reload": "再読み込み",

@@ -2,10 +2,10 @@
 id: chess-books
 title: Schachbücher (PDF)
 summary: Öffne ein Schachbuch als PDF neben dem Brett, klicke auf ein Diagramm, um seine Stellung aufs Brett zu bringen, und analysiere sie.
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-Um ein Schachbuch zu öffnen, wähle {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} oder klicke in [[page:new-tab]] auf {{label:Home.Card.OpenBook.Button}} und wähle eine PDF-Datei. Das Buch öffnet sich in einem Analyse-Tab: links das Brett, rechts die Seiten im Bereich {{label:Board.Tabs.Book}}. Studio merkt sich die Seite, auf der du warst, auch nach einem Neustart.
+Um ein Schachbuch zu öffnen, wähle {{label:Menu.File.OpenBook}} im Anwendungsmenü oder klicke in [[page:new-tab]] auf {{label:Home.Card.OpenBook.Button}} und wähle eine PDF-Datei. Das Buch öffnet sich in einem Analyse-Tab: links das Brett, rechts die Seiten im Bereich {{label:Board.Tabs.Book}}. Studio merkt sich die Seite, auf der du warst, auch nach einem Neustart.
 
 - {{label:Book.FitPage}} zeigt eine ganze Seite, und das Mausrad blättert um. {{label:Book.FitWidth}} zeigt alle Seiten als eine lange Liste. Halte Strg (am Mac Cmd) gedrückt und drehe das Mausrad, um zu zoomen, oder nimm die Schaltflächen mit der Lupe.
 - Deine letzten Bücher stehen in der Liste auf [[page:new-tab]] mit der Seite, auf der du warst, auch unter {{label:Home.Library.Books}}. Klicke auf eines, um dort weiterzulesen.

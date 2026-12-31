@@ -2,7 +2,7 @@
 id: feedback
 title: 意見回饋、日誌、清除已儲存資料與更新
 summary: 傳送回饋、開啟應用程式日誌、重新載入或清除已儲存資料、檢查應用程式版本資訊與安裝更新。
-source: 18ee9cd7ae1c0b50
+source: d54fc43e08ba6e57
 ---
 
 使用 [[feedback]] ({{label:Menu.Help.SendFeedback}}) 直接向開發者回報問題、提出功能建議、給予讚賞或分享其他回饋。
@@ -19,5 +19,5 @@ source: 18ee9cd7ae1c0b50
 - **清除已儲存資料**：開啟 [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}})，確認後即可刪除設定、帳戶和引擎清單、棋盤版面配置、對手備戰以及開啟的分頁。包含未儲存變更的對局將會遺失，確認提示會顯示其數量。PGN 檔案、資料庫和練習進度會保留。
 
 **應用程式版本與更新**：
-- 透過 {{label:Menu.Help}} -> {{label:Menu.Help.About}}（在 macOS 上位於應用程式選單下），或在 [[page:settings]] 最底部查看已安裝版本、Tauri 版本與作業系統。
+- 透過應用程式選單中的 {{label:Menu.Help}} -> {{label:Menu.Help.About}} 查看已安裝版本、Tauri 版本與作業系統。已安裝版本也顯示在 [[page:settings]] 最底部。
 - Studio 會在啟動後自動檢查更新。有可用更新時，確認對話方塊會詢問是否下載。隨後會有通知顯示進度，更新準備就緒後顯示 {{label:Updater.RestartNow}} 按鈕。Studio 絕不會自行重新啟動。若某個分頁可能有未儲存的變更，該按鈕不會重新啟動 Studio：請先儲存變更，然後再次點按。若不使用該按鈕，在 Linux 和 macOS 上，下次開啟 Studio 時會啟動新版本。在 Windows 上，新版本此時尚未安裝，Studio 會再次提示。

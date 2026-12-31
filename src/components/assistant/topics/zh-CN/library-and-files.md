@@ -2,7 +2,7 @@
 id: library-and-files
 title: 文件与资料库
 summary: 设置工作区文件夹、创建和整理 PGN 文件、打开和保存对局，以及管理回收站。
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) 将您的工作区 PGN 文件（对局、开局库、赛事、谜题和其他文件）以及棋局数据库集中在一起。
@@ -19,9 +19,9 @@ source: efa943208a38f2b3
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} 会为你的数据库创建一个文件夹。将数据库和文件夹拖入其中，或使用 {{label:Files.Move}}。这些文件夹是你的数据库文件夹中的真实文件夹。你自己的在线对局的新下载会放入 {{label:Library.Folders.OnlineGames}}，对手的对局放入 {{label:Library.Folders.Opponents}}；你可以把它们移到任意位置。
 
 在分析棋盘上编辑文件时：
-- 通过棋盘顶部栏中的保存按钮（在自动保存关闭、不可用或失败时显示）、{{label:Menu.File}} -> {{label:Common.Save}}，或 {{label:Settings.Keybinds.Actions.SAVE_FILE}} 快捷键保存更改。
+- 通过棋盘顶部栏中的保存按钮（在自动保存关闭、不可用或失败时显示）、应用程序菜单中的 {{label:Common.Save}}，或 {{label:Settings.Keybinds.Actions.SAVE_FILE}} 快捷键保存更改。
 - 开启 [[setting:auto-save]] ({{label:Settings.AutoSave}}) 以自动保存已打开文件的修改。
-- 使用 {{label:Menu.File}} -> {{label:Board.Database.Save}}（或棋盘顶部栏中的 {{label:Board.Action.More}} -> {{label:Board.Database.Save}}）将当前对局保存到另一个资料库文件或数据库中。
+- 使用应用程序菜单中的 {{label:Board.Database.Save}}（或棋盘顶部栏中的 {{label:Board.Action.More}} -> {{label:Board.Database.Save}}）将当前对局保存到另一个资料库文件或数据库中。
 
 将文件移至 {{label:Files.Trash}} 不会立即永久删除。您可以立即点击提示中的 {{label:Common.Undo}}，或滚动到 [[page:library]] 中的 {{label:Files.Trash}} 区域以执行 {{label:Files.Restore}}、{{label:Files.DeletePermanently}} 或 {{label:Files.EmptyTrash}}。
 

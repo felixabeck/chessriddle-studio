@@ -2,10 +2,10 @@
 id: chess-books
 title: Buku catur (PDF)
 summary: Buka buku catur PDF di samping papan, klik diagram untuk meletakkan posisinya di papan, dan analisis posisi itu.
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-Untuk membuka buku catur, pilih {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} atau klik {{label:Home.Card.OpenBook.Button}} di [[page:new-tab]], lalu pilih berkas PDF. Buku terbuka di tab analisis: papan di kiri, halaman di panel {{label:Board.Tabs.Book}} di kanan. Studio mengingat halaman terakhir Anda, juga setelah dimulai ulang.
+Untuk membuka buku catur, pilih {{label:Menu.File.OpenBook}} di menu aplikasi atau klik {{label:Home.Card.OpenBook.Button}} di [[page:new-tab]], lalu pilih berkas PDF. Buku terbuka di tab analisis: papan di kiri, halaman di panel {{label:Board.Tabs.Book}} di kanan. Studio mengingat halaman terakhir Anda, juga setelah dimulai ulang.
 
 - {{label:Book.FitPage}} menampilkan satu halaman utuh, dan roda tetikus membalik halaman. {{label:Book.FitWidth}} menampilkan semua halaman sebagai satu daftar panjang. Tahan Ctrl (Cmd di Mac) dan putar roda untuk memperbesar atau memperkecil, atau gunakan tombol bergambar kaca pembesar.
 - Buku-buku terakhir Anda ada di daftar pada [[page:new-tab]] beserta halaman terakhirnya, juga di bawah {{label:Home.Library.Books}}. Klik salah satu untuk melanjutkan membaca.

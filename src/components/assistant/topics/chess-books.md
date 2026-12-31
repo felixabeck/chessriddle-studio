@@ -4,7 +4,7 @@ title: Chess books (PDF)
 summary: Open a chess book as a PDF beside the board, click a diagram to put its position on the board, and analyze it.
 ---
 
-To open a chess book, choose {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} or click {{label:Home.Card.OpenBook.Button}} on [[page:new-tab]], then pick a PDF file. The book opens in an analysis tab: the board on the left, the pages in the {{label:Board.Tabs.Book}} panel on the right. Studio remembers the page you were on, also after a restart.
+To open a chess book, choose {{label:Menu.File.OpenBook}} in the application menu or click {{label:Home.Card.OpenBook.Button}} on [[page:new-tab]], then pick a PDF file. The book opens in an analysis tab: the board on the left, the pages in the {{label:Board.Tabs.Book}} panel on the right. Studio remembers the page you were on, also after a restart.
 
 - {{label:Book.FitPage}} shows one whole page, and the wheel turns the pages. {{label:Book.FitWidth}} shows all pages as one long list. Hold Ctrl (Cmd on a Mac) and turn the wheel to zoom, or use the buttons with the magnifying glass.
 - Your last books stand in the list on [[page:new-tab]] with the page you were on, also under {{label:Home.Library.Books}}. Click one to read on there.

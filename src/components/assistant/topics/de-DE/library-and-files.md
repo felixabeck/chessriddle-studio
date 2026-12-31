@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dateien und die Bibliothek
 summary: Workspace-Ordner einrichten, PGN-Dateien erstellen und ordnen, Partien öffnen und speichern sowie den Papierkorb verwalten.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) führt deine Workspace-PGN-Dateien (Partien, Repertoires, Turniere, Puzzles und sonstige Dateien) mit deinen Partiedatenbanken zusammen.
@@ -19,9 +19,9 @@ In [[page:library]]:
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} legt einen Ordner für deine Datenbanken an. Ziehe Datenbanken und Ordner hinein oder nutze {{label:Files.Move}}. Die Ordner sind echte Ordner in deinem Datenbank-Ordner. Neue Downloads deiner eigenen Online-Partien landen in {{label:Library.Folders.OnlineGames}}, die Partien eines Gegners in {{label:Library.Folders.Opponents}}; du kannst sie beliebig verschieben.
 
 Während du eine Datei auf dem Analysebrett bearbeitest:
-- Speichere Änderungen über die Speichern-Schaltfläche in der oberen Leiste des Bretts (sichtbar, wenn automatisches Speichern ausgeschaltet, nicht verfügbar oder fehlgeschlagen ist), über {{label:Menu.File}} -> {{label:Common.Save}} oder mit dem Tastenkürzel {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
+- Speichere Änderungen über die Speichern-Schaltfläche in der oberen Leiste des Bretts (sichtbar, wenn automatisches Speichern ausgeschaltet, nicht verfügbar oder fehlgeschlagen ist), über {{label:Common.Save}} im Anwendungsmenü oder mit dem Tastenkürzel {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
 - Aktiviere [[setting:auto-save]] ({{label:Settings.AutoSave}}), um Änderungen an geöffneten Dateien automatisch zu sichern.
-- Nutze {{label:Menu.File}} -> {{label:Board.Database.Save}} (oder {{label:Board.Action.More}} -> {{label:Board.Database.Save}} in der oberen Leiste des Bretts), um die aktuelle Partie in einer anderen Bibliotheksdatei oder Datenbank zu speichern.
+- Nutze {{label:Board.Database.Save}} im Anwendungsmenü (oder {{label:Board.Action.More}} -> {{label:Board.Database.Save}} in der oberen Leiste des Bretts), um die aktuelle Partie in einer anderen Bibliotheksdatei oder Datenbank zu speichern.
 
 Das Verschieben einer Datei in {{label:Files.Trash}} löscht sie nicht sofort endgültig. Du kannst im Hinweis direkt auf {{label:Common.Undo}} klicken oder in [[page:library]] zum Bereich {{label:Files.Trash}} scrollen, um eine Datei mit {{label:Files.Restore}} wiederherzustellen, sie mit {{label:Files.DeletePermanently}} zu entfernen oder {{label:Files.EmptyTrash}} auszuführen.
 

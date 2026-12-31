@@ -2,10 +2,10 @@
 id: chess-books
 title: チェスの本（PDF）
 summary: チェスの本の PDF を盤の横に開き、ダイアグラムをクリックしてその局面を盤に並べ、分析します。
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-チェスの本を開くには、{{label:Menu.File}} -> {{label:Menu.File.OpenBook}} を選ぶか、[[page:new-tab]] で「{{label:Home.Card.OpenBook.Button}}」をクリックし、PDF ファイルを選びます。本は分析タブで開きます。左に盤、右の「{{label:Board.Tabs.Book}}」パネルにページが表示されます。Studio は読んでいたページを、再起動後も覚えています。
+チェスの本を開くには、アプリケーションメニューの「{{label:Menu.File.OpenBook}}」を選ぶか、[[page:new-tab]] で「{{label:Home.Card.OpenBook.Button}}」をクリックし、PDF ファイルを選びます。本は分析タブで開きます。左に盤、右の「{{label:Board.Tabs.Book}}」パネルにページが表示されます。Studio は読んでいたページを、再起動後も覚えています。
 
 - 「{{label:Book.FitPage}}」は 1 ページ全体を表示し、ホイールでページをめくります。「{{label:Book.FitWidth}}」はすべてのページを 1 つの長い一覧で表示します。Ctrl（Mac では Cmd）を押しながらホイールを回すか、虫めがねのボタンを使うと、拡大・縮小できます。
 - 最近の本は、読んでいたページと一緒に [[page:new-tab]] の一覧に表示されます。「{{label:Home.Library.Books}}」でも見られます。クリックすると続きから読めます。

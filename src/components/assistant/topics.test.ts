@@ -604,6 +604,37 @@ describe("help topics", () => {
         );
     });
 
+    test("no text sends a player to a File menu, which only the macOS menu bar has (f-20261230-57)", () => {
+        const topics = { ...englishTopicSources, ...localizedTopicSources };
+        const wrongLines = Object.entries(topics).flatMap(([path, source]) =>
+            source
+                .split("\n")
+                .filter(
+                    (line) =>
+                        line.includes("{{label:Menu.File}}") &&
+                        (!line.includes("macOS") || /\{\{label:Menu\.File\}\}\s*(->|→)/.test(line)),
+                )
+                .map((line) => `${path}: ${line}`),
+        );
+        expect(wrongLines).toEqual([]);
+
+        const catalogues = Object.entries(
+            import.meta.glob<{ translation: Record<string, string> }>("@/translation/*.json", {
+                eager: true,
+                import: "default",
+            }),
+        );
+        expect(catalogues).toHaveLength(supportedLocales.length);
+        const wrong = catalogues.filter(([, { translation }]) => {
+            const message = translation["Common.QuitListenerFailed"].toLowerCase();
+            const namesBoth = ["Menu.File.Exit", "Menu.Application.Menu"].every((key) =>
+                message.includes(translation[key].toLowerCase()),
+            );
+            return !namesBoth || /→|->/.test(message);
+        });
+        expect(wrong.map(([path]) => path)).toEqual([]);
+    });
+
     describe("localized topic translations", () => {
         test("every required non-English locale translates every English topic with matching refs and source hash", async () => {
             expect(REQUIRED_TRANSLATED_LOCALES.length).toBe(supportedLocales.length - 2);

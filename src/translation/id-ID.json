@@ -1950,7 +1950,7 @@
     "Common.PreferenceReadFailed": "Preferensi tersimpan tidak dapat dibaca. Nilai bawaan dipakai. Detail: {{cause}}",
     "Common.PreferenceRepairFailed": "Preferensi tersimpan tidak dapat diperbaiki. Data yang ada dipertahankan. Detail: {{cause}}",
     "Common.PreferenceSaveFailed": "Preferensi Anda tidak dapat disimpan. Perubahan mungkin hilang setelah dimuat ulang. Detail: {{cause}}",
-    "Common.QuitListenerFailed": "Menutup jendela tidak akan menanyakan perubahan yang belum disimpan selama sesi ini. Berkas → Keluar (Cmd+Q di macOS) tetap menanyakannya.",
+    "Common.QuitListenerFailed": "Menutup jendela tidak akan menanyakan perubahan yang belum disimpan selama sesi ini. “Keluar” di menu aplikasi (Cmd+Q di macOS) tetap menanyakannya.",
     "Common.Reason": "Alasan",
     "Common.RecordsPerPage": "Data per halaman",
     "Common.Reload": "Muat ulang",

@@ -2,7 +2,7 @@
 id: library-and-files
 title: Ficheiros e Biblioteca
 summary: Configure uma pasta de trabalho, crie e organize ficheiros PGN, abra e guarde partidas e faça a gestão do lixo.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) reúne os ficheiros PGN da sua área de trabalho (partidas, repertórios, torneios, problemas e outros ficheiros) e as suas bases de dados de partidas.
@@ -19,9 +19,9 @@ Em [[page:library]]:
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} cria uma pasta para as suas bases de dados. Arraste bases de dados e pastas para ela ou use {{label:Files.Move}}. As pastas são pastas reais dentro da sua pasta de bases de dados. As novas transferências das suas próprias partidas em linha vão para {{label:Library.Folders.OnlineGames}} e as partidas de um adversário para {{label:Library.Folders.Opponents}}; pode movê-las para onde quiser.
 
 Enquanto edita um ficheiro no tabuleiro de análise:
-- Guarde as alterações com o botão guardar na barra superior do tabuleiro (apresentado quando a gravação automática está desativada, indisponível ou falhou), {{label:Menu.File}} -> {{label:Common.Save}}, ou o atalho {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
+- Guarde as alterações com o botão guardar na barra superior do tabuleiro (apresentado quando a gravação automática está desativada, indisponível ou falhou), {{label:Common.Save}} no menu da aplicação, ou o atalho {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
 - Ative [[setting:auto-save]] ({{label:Settings.AutoSave}}) para gravar automaticamente as alterações nos ficheiros abertos.
-- Utilize {{label:Menu.File}} -> {{label:Board.Database.Save}} (ou {{label:Board.Action.More}} -> {{label:Board.Database.Save}} na barra superior do tabuleiro) para guardar a partida atual noutro ficheiro da biblioteca ou base de dados.
+- Utilize {{label:Board.Database.Save}} no menu da aplicação (ou {{label:Board.Action.More}} -> {{label:Board.Database.Save}} na barra superior do tabuleiro) para guardar a partida atual noutro ficheiro da biblioteca ou base de dados.
 
 Mover um ficheiro para {{label:Files.Trash}} não o elimina permanentemente de imediato. Pode clicar logo em {{label:Common.Undo}} no aviso, ou deslocar-se até à secção {{label:Files.Trash}} em [[page:library]] para {{label:Files.Restore}} um ficheiro, usar {{label:Files.DeletePermanently}} ou {{label:Files.EmptyTrash}}.
 

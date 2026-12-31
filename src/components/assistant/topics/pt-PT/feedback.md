@@ -2,7 +2,7 @@
 id: feedback
 title: Comentários, registos, limpeza de dados guardados e atualizações
 summary: Envie comentários, abra os registos da aplicação, recarregue ou limpe os dados guardados, consulte a versão da aplicação e instale atualizações.
-source: 18ee9cd7ae1c0b50
+source: d54fc43e08ba6e57
 ---
 
 Utilize [[feedback]] ({{label:Menu.Help.SendFeedback}}) para comunicar um erro, sugerir uma funcionalidade, enviar um elogio ou partilhar outras observações diretamente com o programador.
@@ -19,5 +19,5 @@ As ferramentas de resolução de problemas encontram-se em [[settings-category:a
 - **Limpar dados guardados**: abra [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) para eliminar, após confirmação, as definições, as listas de contas e motores, os esquemas do tabuleiro, as preparações contra adversários e os separadores abertos. As partidas com alterações não guardadas perdem-se; a pergunta indica quantas são. Os ficheiros PGN, as bases de dados e o progresso de treino mantêm-se.
 
 **Versão da aplicação e atualizações**:
-- Consulte a versão instalada, a versão do Tauri e o sistema operativo em {{label:Menu.Help}} -> {{label:Menu.Help.About}} (no macOS, no menu da aplicação), ou no fundo de [[page:settings]].
+- Consulte a versão instalada, a versão do Tauri e o sistema operativo em {{label:Menu.Help}} -> {{label:Menu.Help.About}} no menu da aplicação. A versão instalada também aparece no fundo de [[page:settings]].
 - O Studio procura atualizações automaticamente após o arranque. Quando houver uma atualização disponível, uma caixa de confirmação pergunta se pretende transferi-la. Depois, um aviso mostra o progresso e, quando a atualização estiver pronta, o botão {{label:Updater.RestartNow}}. O Studio nunca reinicia sozinho. Se um separador puder ter alterações por guardar, o botão não reinicia o Studio: guarde as alterações e prima-o novamente. Sem o botão, no Linux e no macOS a nova versão arranca da próxima vez que abrir o Studio. No Windows ainda não está instalada, e o Studio volta então a propô-la.

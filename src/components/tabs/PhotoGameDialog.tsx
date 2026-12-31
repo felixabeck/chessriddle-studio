@@ -13,7 +13,7 @@ import type { ImportPhotoPaneProps } from "./ImportPhotoPane";
 
 /**
  * "Game from photo": the scoresheet reader on its own, opened from a database's Actions row or the
- * File menu. The read game opens in a new analysis tab whose Save goes to the collection the dialog
+ * application menu. The read game opens in a new analysis tab whose Save goes to the collection the dialog
  * was opened for (an unsaved game when opened from the menu).
  */
 export default function PhotoGameDialog() {

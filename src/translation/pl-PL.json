@@ -2196,7 +2196,7 @@
     "Common.PreferenceReadFailed": "Nie można odczytać zapisanych ustawień. Zostaną użyte wartości domyślne. Szczegóły: {{cause}}",
     "Common.PreferenceRepairFailed": "Nie można naprawić zapisanych ustawień. Zachowano istniejące dane. Szczegóły: {{cause}}",
     "Common.PreferenceSaveFailed": "Nie można zapisać ustawień. Zmiany mogą nie przetrwać ponownego wczytania. Szczegóły: {{cause}}",
-    "Common.QuitListenerFailed": "Zamknięcie okna nie zapyta o niezapisane zmiany w tej sesji. Plik → Zakończ (Cmd+Q w systemie macOS) nadal to zrobi.",
+    "Common.QuitListenerFailed": "Zamknięcie okna nie zapyta o niezapisane zmiany w tej sesji. Polecenie „Zamknij” w menu aplikacji (Cmd+Q w systemie macOS) nadal to zrobi.",
     "Common.Reason": "Powód",
     "Common.RecordsPerPage": "Liczba wpisów na stronie",
     "Common.Reload": "Przeładuj",

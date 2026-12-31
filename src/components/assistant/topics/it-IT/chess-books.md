@@ -2,10 +2,10 @@
 id: chess-books
 title: Libri di scacchi (PDF)
 summary: Apri un libro di scacchi in PDF accanto alla scacchiera, fai clic su un diagramma per portarne la posizione sulla scacchiera e analizzala.
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-Per aprire un libro di scacchi, scegli {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} oppure fai clic su {{label:Home.Card.OpenBook.Button}} in [[page:new-tab]] e scegli un file PDF. Il libro si apre in una scheda di analisi: la scacchiera a sinistra, le pagine nel pannello {{label:Board.Tabs.Book}} a destra. Studio ricorda la pagina in cui eri, anche dopo un riavvio.
+Per aprire un libro di scacchi, scegli {{label:Menu.File.OpenBook}} nel menu dell’applicazione oppure fai clic su {{label:Home.Card.OpenBook.Button}} in [[page:new-tab]] e scegli un file PDF. Il libro si apre in una scheda di analisi: la scacchiera a sinistra, le pagine nel pannello {{label:Board.Tabs.Book}} a destra. Studio ricorda la pagina in cui eri, anche dopo un riavvio.
 
 - {{label:Book.FitPage}} mostra una pagina intera e la rotellina volta le pagine. {{label:Book.FitWidth}} mostra tutte le pagine in un lungo elenco. Tieni premuto Ctrl (Cmd su Mac) e gira la rotellina per lo zoom, oppure usa i pulsanti con la lente.
 - I tuoi ultimi libri sono nell'elenco di [[page:new-tab]] con la pagina in cui eri, anche sotto {{label:Home.Library.Books}}. Fai clic su uno per riprendere la lettura.

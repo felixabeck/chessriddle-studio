@@ -2,10 +2,10 @@
 id: chess-books
 title: Livros de xadrez (PDF)
 summary: Abre um livro de xadrez em PDF ao lado do tabuleiro, clica num diagrama para colocar a sua posição no tabuleiro e analisa-a.
-source: d92cada682162fe9
+source: dcd55e9c0a89c5ae
 ---
 
-Para abrir um livro de xadrez, escolhe {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} ou clica em {{label:Home.Card.OpenBook.Button}} em [[page:new-tab]] e escolhe um ficheiro PDF. O livro abre num separador de análise: o tabuleiro à esquerda, as páginas no painel {{label:Board.Tabs.Book}} à direita. O Studio lembra-se da página onde estavas, também depois de reiniciar.
+Para abrir um livro de xadrez, escolhe {{label:Menu.File.OpenBook}} no menu da aplicação ou clica em {{label:Home.Card.OpenBook.Button}} em [[page:new-tab]] e escolhe um ficheiro PDF. O livro abre num separador de análise: o tabuleiro à esquerda, as páginas no painel {{label:Board.Tabs.Book}} à direita. O Studio lembra-se da página onde estavas, também depois de reiniciar.
 
 - {{label:Book.FitPage}} mostra uma página inteira e a roda do rato vira as páginas. {{label:Book.FitWidth}} mostra todas as páginas numa lista longa. Mantém Ctrl (Cmd no Mac) premida e roda a roda para ampliar ou reduzir, ou usa os botões com a lupa.
 - Os teus últimos livros estão na lista de [[page:new-tab]] com a página onde estavas, também em {{label:Home.Library.Books}}. Clica num para continuares a ler aí.

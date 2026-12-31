@@ -2,7 +2,7 @@
 id: library-and-files
 title: File e Biblioteca
 summary: Configura una cartella di lavoro, crea e organizza file PGN, apri e salva partite e gestisci il cestino.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) riunisce i file PGN del tuo spazio di lavoro (partite, repertori, tornei, puzzle e altri file) e i tuoi database di partite.
@@ -19,9 +19,9 @@ Su [[page:library]]:
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} crea una cartella per i tuoi database. Trascina al suo interno database e cartelle oppure usa {{label:Files.Move}}. Le cartelle sono vere cartelle nella tua cartella dei database. I nuovi download delle tue partite online finiscono in {{label:Library.Folders.OnlineGames}}, le partite di un avversario in {{label:Library.Folders.Opponents}}; puoi spostarle dove vuoi.
 
 Mentre modifichi un file sulla scacchiera di analisi:
-- Salva le modifiche con il pulsante di salvataggio nella barra superiore della scacchiera (visibile quando il salvataggio automatico è disattivato, non disponibile o non è riuscito), {{label:Menu.File}} -> {{label:Common.Save}}, oppure con la scorciatoia {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
+- Salva le modifiche con il pulsante di salvataggio nella barra superiore della scacchiera (visibile quando il salvataggio automatico è disattivato, non disponibile o non è riuscito), {{label:Common.Save}} nel menu dell’applicazione, oppure con la scorciatoia {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
 - Attiva [[setting:auto-save]] ({{label:Settings.AutoSave}}) per salvare automaticamente le modifiche ai file aperti.
-- Usa {{label:Menu.File}} -> {{label:Board.Database.Save}} (o {{label:Board.Action.More}} -> {{label:Board.Database.Save}} nella barra superiore della scacchiera) per salvare la partita corrente in un altro file della libreria o database.
+- Usa {{label:Board.Database.Save}} nel menu dell’applicazione (o {{label:Board.Action.More}} -> {{label:Board.Database.Save}} nella barra superiore della scacchiera) per salvare la partita corrente in un altro file della libreria o database.
 
 Spostare un file in {{label:Files.Trash}} non lo elimina subito in modo definitivo. Puoi fare subito clic su {{label:Common.Undo}} nell’avviso, oppure scorrere fino alla sezione {{label:Files.Trash}} in [[page:library]] per usare {{label:Files.Restore}}, {{label:Files.DeletePermanently}} o {{label:Files.EmptyTrash}}.
 

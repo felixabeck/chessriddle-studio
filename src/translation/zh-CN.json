@@ -1950,7 +1950,7 @@
     "Common.PreferenceReadFailed": "无法读取已保存的偏好设置。将使用默认值。详情：{{cause}}",
     "Common.PreferenceRepairFailed": "无法修复已保存的偏好设置。已保留现有数据。详情：{{cause}}",
     "Common.PreferenceSaveFailed": "无法保存你的偏好设置。重新加载后可能无法保留更改。详情：{{cause}}",
-    "Common.QuitListenerFailed": "本次会话中关闭窗口不会询问未保存的更改。文件 → 退出（macOS 上的 Cmd+Q）仍会询问。",
+    "Common.QuitListenerFailed": "本次会话中关闭窗口不会询问未保存的更改。应用程序菜单中的“退出”（macOS 上的 Cmd+Q）仍会询问。",
     "Common.Reason": "原因",
     "Common.RecordsPerPage": "每页记录数",
     "Common.Reload": "重新加载",

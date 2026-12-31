@@ -2114,7 +2114,7 @@
     "Common.PreferenceReadFailed": "Impossibile leggere le preferenze salvate. Verranno usati i valori predefiniti. Dettagli: {{cause}}",
     "Common.PreferenceRepairFailed": "Impossibile riparare le preferenze salvate. I dati esistenti sono stati conservati. Dettagli: {{cause}}",
     "Common.PreferenceSaveFailed": "Impossibile salvare le preferenze. Le modifiche potrebbero non sopravvivere al ricaricamento. Dettagli: {{cause}}",
-    "Common.QuitListenerFailed": "Chiudere la finestra non chiederà le modifiche non salvate in questa sessione. File → Esci (Cmd+Q su macOS) lo farà comunque.",
+    "Common.QuitListenerFailed": "Chiudere la finestra non chiederà le modifiche non salvate in questa sessione. «Esci» nel menu dell’applicazione (Cmd+Q su macOS) lo farà comunque.",
     "Common.Reason": "Motivo",
     "Common.RecordsPerPage": "Record per pagina",
     "Common.Reload": "Ricarica",

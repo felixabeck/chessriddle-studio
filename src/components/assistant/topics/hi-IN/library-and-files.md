@@ -2,7 +2,7 @@
 id: library-and-files
 title: फ़ाइलें और लाइब्रेरी
 summary: कार्य फ़ोल्डर तय करें, PGN फ़ाइलें बनाएँ और व्यवस्थित करें, बाजियाँ खोलें और सहेजें, और ट्रैश प्रबंधित करें।
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) आपके कार्य फ़ोल्डर की PGN फ़ाइलें (बाजियाँ, रेपर्टोयर, टूर्नामेंट, पहेलियाँ और दूसरी फ़ाइलें) और बाजियों के आपके डेटाबेस एक जगह लाती है।
@@ -19,9 +19,9 @@ source: efa943208a38f2b3
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} आपके डेटाबेस के लिए फ़ोल्डर बनाता है। डेटाबेस और फ़ोल्डर उसमें खींचें, या {{label:Files.Move}} का उपयोग करें। ये आपके डेटाबेस फ़ोल्डर के भीतर असली फ़ोल्डर हैं। आपकी अपनी ऑनलाइन बाजियों के नए डाउनलोड {{label:Library.Folders.OnlineGames}} में जाते हैं, प्रतिद्वंद्वी की बाजियाँ {{label:Library.Folders.Opponents}} में; आप उन्हें कहीं भी ले जा सकते हैं।
 
 विश्लेषण बोर्ड पर फ़ाइल संपादित करते समय:
-- बदलाव बोर्ड की ऊपरी पट्टी के सहेजने वाले बटन से (जो स्वतः सहेजना बंद, अनुपलब्ध या विफल होने पर दिखता है), {{label:Menu.File}} -> {{label:Common.Save}} से, या {{label:Settings.Keybinds.Actions.SAVE_FILE}} शॉर्टकट से सहेजें।
+- बदलाव बोर्ड की ऊपरी पट्टी के सहेजने वाले बटन से (जो स्वतः सहेजना बंद, अनुपलब्ध या विफल होने पर दिखता है), ऐप के मेनू में {{label:Common.Save}} से, या {{label:Settings.Keybinds.Actions.SAVE_FILE}} शॉर्टकट से सहेजें।
 - खोली हुई फ़ाइलों के बदलाव अपने आप सहेजने के लिए [[setting:auto-save]] ({{label:Settings.AutoSave}}) चालू करें।
-- मौजूदा बाजी को लाइब्रेरी की किसी दूसरी फ़ाइल या डेटाबेस में सहेजने के लिए {{label:Menu.File}} -> {{label:Board.Database.Save}} (या बोर्ड की ऊपरी पट्टी में {{label:Board.Action.More}} -> {{label:Board.Database.Save}}) का उपयोग करें।
+- मौजूदा बाजी को लाइब्रेरी की किसी दूसरी फ़ाइल या डेटाबेस में सहेजने के लिए ऐप के मेनू में {{label:Board.Database.Save}} (या बोर्ड की ऊपरी पट्टी में {{label:Board.Action.More}} -> {{label:Board.Database.Save}}) का उपयोग करें।
 
 फ़ाइल को {{label:Files.Trash}} में ले जाने से वह तुरंत हमेशा के लिए नहीं हटती। आप सूचना में तुरंत {{label:Common.Undo}} पर क्लिक कर सकते हैं, या [[page:library]] में {{label:Files.Trash}} भाग तक स्क्रॉल करके फ़ाइल के लिए {{label:Files.Restore}}, {{label:Files.DeletePermanently}} या {{label:Files.EmptyTrash}} चुन सकते हैं।
 

@@ -2,7 +2,7 @@
 id: library-and-files
 title: Filer og biblioteket
 summary: Sett opp en arbeidsmappe, opprett og organiser PGN-filer, åpne og lagre partier og administrer papirkurven.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) samler PGN-filene i arbeidsområdet ditt (partier, repertoarer, turneringer, oppgaver og andre filer) sammen med partidatabasene dine.
@@ -19,9 +19,9 @@ På [[page:library]]:
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} oppretter en mappe for databasene dine. Dra databaser og mapper inn i den, eller bruk {{label:Files.Move}}. Mappene er ekte mapper i databasemappen din. Nye nedlastinger av dine egne nettpartier havner i {{label:Library.Folders.OnlineGames}}, partiene til en motstander i {{label:Library.Folders.Opponents}}; du kan flytte dem hvor du vil.
 
 Mens du redigerer en fil på analysebrettet:
-- Lagre endringer med lagreknappen i brettets topplinje (vises når automatisk lagring er slått av, utilgjengelig eller mislyktes), {{label:Menu.File}} -> {{label:Common.Save}}, eller hurtigtasten {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
+- Lagre endringer med lagreknappen i brettets topplinje (vises når automatisk lagring er slått av, utilgjengelig eller mislyktes), {{label:Common.Save}} i programmenyen, eller hurtigtasten {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
 - Slå på [[setting:auto-save]] ({{label:Settings.AutoSave}}) for å lagre endringer i åpnede filer automatisk.
-- Bruk {{label:Menu.File}} -> {{label:Board.Database.Save}} (eller {{label:Board.Action.More}} -> {{label:Board.Database.Save}} i brettets topplinje) for å lagre det gjeldende partiet i en annen biblioteksfil eller database.
+- Bruk {{label:Board.Database.Save}} i programmenyen (eller {{label:Board.Action.More}} -> {{label:Board.Database.Save}} i brettets topplinje) for å lagre det gjeldende partiet i en annen biblioteksfil eller database.
 
 Å flytte en fil til {{label:Files.Trash}} sletter den ikke permanent med én gang. Du kan klikke {{label:Common.Undo}} direkte i varselet, eller bla ned til delen {{label:Files.Trash}} i [[page:library]] for å bruke {{label:Files.Restore}}, {{label:Files.DeletePermanently}} eller {{label:Files.EmptyTrash}}.
 

@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dosyalar ve Kütüphane
 summary: Çalışma alanı klasörü belirleme, PGN dosyaları oluşturup düzenleme, oyun açıp kaydetme ve çöp kutusunu yönetme.
-source: efa943208a38f2b3
+source: 94a714b80b5d7607
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) sayfası çalışma alanı PGN dosyalarınızı (oyunlar, repertuvarlar, turnuvalar, bulmacalar ve diğer dosyalar) ve oyun veritabanlarınızı bir araya getirir.
@@ -19,9 +19,9 @@ Dosya oluşturmadan önce bir çalışma alanı klasörü seçin. Henüz bir kla
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} veritabanlarınız için bir klasör oluşturur. Veritabanlarını ve klasörleri içine sürükleyin ya da {{label:Files.Move}} kullanın. Klasörler, veritabanı klasörünüzdeki gerçek klasörlerdir. Kendi çevrimiçi oyunlarınızın yeni indirmeleri {{label:Library.Folders.OnlineGames}} klasörüne, bir rakibin oyunları {{label:Library.Folders.Opponents}} klasörüne gider; onları istediğiniz yere taşıyabilirsiniz.
 
 Bir dosyayı analiz tahtasında düzenlerken:
-- Değişiklikleri tahtanın üst çubuğundaki kaydet düğmesiyle (otomatik kaydetme kapalıyken, kullanılamıyorken veya başarısız olduğunda gösterilir), {{label:Menu.File}} -> {{label:Common.Save}} yoluyla veya {{label:Settings.Keybinds.Actions.SAVE_FILE}} kısayoluyla kaydedin.
+- Değişiklikleri tahtanın üst çubuğundaki kaydet düğmesiyle (otomatik kaydetme kapalıyken, kullanılamıyorken veya başarısız olduğunda gösterilir), uygulama menüsündeki {{label:Common.Save}} seçeneğiyle veya {{label:Settings.Keybinds.Actions.SAVE_FILE}} kısayoluyla kaydedin.
 - Açık dosyalardaki düzenlemelerin otomatik olarak kaydedilmesi için [[setting:auto-save]] ({{label:Settings.AutoSave}}) ayarını açın.
-- Geçerli oyunu başka bir kütüphane dosyasına veya veritabanına kaydetmek için {{label:Menu.File}} -> {{label:Board.Database.Save}} (veya tahtanın üst çubuğundaki {{label:Board.Action.More}} -> {{label:Board.Database.Save}}) yolunu kullanın.
+- Geçerli oyunu başka bir kütüphane dosyasına veya veritabanına kaydetmek için uygulama menüsündeki {{label:Board.Database.Save}} (veya tahtanın üst çubuğundaki {{label:Board.Action.More}} -> {{label:Board.Database.Save}}) yolunu kullanın.
 
 Bir dosyayı {{label:Files.Trash}} bölümüne taşımak onu hemen kalıcı olarak silmez. Bildirimdeki {{label:Common.Undo}} düğmesine hemen tıklayabilir veya bir dosyayı {{label:Files.Restore}}, {{label:Files.DeletePermanently}} ya da {{label:Files.EmptyTrash}} işlemleriyle yönetmek için [[page:library]] içindeki {{label:Files.Trash}} bölümüne kaydırabilirsiniz.
 
