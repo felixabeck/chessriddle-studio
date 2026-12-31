@@ -45789,7 +45789,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The Coach cannot edit anything inside one of two variations that start with the same move
 
-* **ID:** f-20261231-14 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261231-14 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Where:** `src-tauri/src/db/game_comment_edit.rs` (`locate`, `add_line`, `fork_matches`); `src-tauri/src/coach/game_comment_tools.rs` (`move_properties`); `src/utils/coach/trainOneMoveTool.ts` (`moveReference`)
 * **Defect:** A move inside a variation is named by its SAN moves alone. When two lines of one fork start with the same move, every step through that fork is refused as ambiguous, also with a longer line, and the refusal offers no other way to name the line. Comments, symbols, pauses, continuing and deleting are all out of reach in both lines. `write_repertoire` (`add_lines`) and `train_one_move` meet the same refusal, and there it costs the whole chapter's write.
 * **Failure scenario:** Felix's translation job over 124 games, Studio 1.21.0: at 17.bxa3 one game holds 17.Nxb5! Nc4 18.Nxa7 and (Vorgänger: 17.Nxb5 Nc4 18.Nxa7 Ra8). The label before the second line could not be translated and the job reports the game as an exception.
@@ -45797,3 +45797,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Proof:** `cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- db::game_comment_edit:: coach::game_comments::`
 * **Found by:** the Coach's feedback report, sent by Felix (2026-12-31), traced in the code
 * **Impact class:** behaviour
+* **Handled 2026-12-31:** a step of a line carries its number among the equal moves of its fork (`Nxb5[2]`), under the decision that governs this finding. `locate` and `add_line` choose through one helper, a bare ambiguous step is refused with the numbered lines, and `train_one_move` numbers its lines the same way.
+* **Proof:** `a_label_before_the_second_of_two_same_variations_is_translated` (the reported case through the tool), five tests in `db::game_comment_edit`, two in `trainOneMoveTool.test.ts`, each red with the numbering broken. Review: eight agy lenses, three for the repairs, all approved. Felix's own game is not changed yet: the Coach retries it after the install.
+* **Commit:** "fix(coach): reach each of several variations that start with the same move".
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"cb88b154de84b2e87c1d77498f0715663f0ca0284412c45dc9139935880378e2","header_sha256":"147a553c9ba2fc2721ba39116a8e146476ff1626069ac5a89aaea45a2103d283","header_status":"handled","input_sha256":"83d3a3e45a0dc2ef9194436af687e0adaf4f86819375ee28f45c8e9e60cc4bfe","kind":"mutation-receipt","operation":"1c88bf3336ecc2235addd145f96eb48c94719439b5ade292a96516b6c6fe5766","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-14"],"target":"f-20261231-14","v":1} -->
