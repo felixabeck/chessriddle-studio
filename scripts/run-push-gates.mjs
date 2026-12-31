@@ -418,6 +418,7 @@ const GUIDE_TOPIC_MODULE = "src/components/assistant/topics/bundle.ts";
 // (f-20261230-22). A test that is missing here is found in CI.
 export const TEXT_READING_VITEST_FILES = [
   "src/components/assistant/topics.test.ts",
+  "src/components/home/ratingSystems/fideFederations.test.ts",
   "src/components/tabs/FileFreshnessPublication.test.tsx",
   "src/i18n.test.ts",
   "src/platform/fork-updater.test.ts",

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getFidePlayerById: vi.fn(),
   getFideRatingHistory: vi.fn(),
 }));
+const translation = vi.hoisted(() => ({ language: "en-US" }));
 
 type FideInfoProps = {
   opened: boolean;
@@ -74,6 +75,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { year?: number }) =>
       key === "Databases.FIDE.Born" ? `Born ${options?.year}` : key,
+    i18n: translation,
   }),
 }));
 
@@ -124,6 +126,7 @@ let store: ReturnType<typeof createStore>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  translation.language = "en-US";
   // The links atom is backed by localStorage; every case starts without links.
   localStorage.clear();
   mocks.getFideRatingHistory.mockResolvedValue(EMPTY_HISTORY);
@@ -190,6 +193,10 @@ function chartPoints() {
   return container.querySelector("[data-chart-points]")?.getAttribute("data-chart-points");
 }
 
+function federationLine() {
+  return container.querySelector("[data-player-federation]");
+}
+
 function flagSvgs() {
   return container.querySelectorAll('svg[viewBox="0 0 32 24"]');
 }
@@ -207,6 +214,58 @@ test("a linked player opens by ID with the real federation flag, without a name 
   expect(mocks.searchFidePlayers).not.toHaveBeenCalled();
   expect(modalText()).toContain("Magnus");
   expect(modalText()).toContain("1500");
+});
+
+test.each([
+  { federation: "NOR", language: "de-DE", name: "Norwegen", flags: 1 },
+  { federation: "MNE", language: "en-US", name: "Montenegro", flags: 1 },
+  { federation: "SGP", language: "en-US", name: "Singapore", flags: 1 },
+  // The flag pack has no flag for Malta; England and an unknown code are no regions to look up.
+  { federation: "MLT", language: "en-US", name: "Malta", flags: 0 },
+  { federation: "ENG", language: "en-US", name: "Databases.FIDE.Federation.England", flags: 0 },
+  { federation: "XYZ", language: "en-US", name: "XYZ", flags: 0 },
+])(
+  "the card names $federation in $language as $name, with $flags flags",
+  async ({ federation, language, name, flags }) => {
+    translation.language = language;
+    const { FideInfo, SWRConfig, loadFlagpack, links } = await importFideInfo();
+    linkPlayer(links, "Test Player", "1");
+    mocks.getFidePlayerById.mockResolvedValue({ ...player("Test Player"), federation });
+
+    await renderFideInfo(FideInfo, SWRConfig, {
+      opened: true,
+      setOpened: vi.fn(),
+      name: "Test Player",
+    });
+
+    await vi.waitFor(() => expect(federationLine()?.textContent).toBe(name), {
+      timeout: FLAG_WAIT_MS,
+    });
+    await act(async () => {
+      await loadFlagpack.mock.results[0].value;
+    });
+    await vi.waitFor(() => expect(flagSvgs()).toHaveLength(flags), { timeout: FLAG_WAIT_MS });
+  },
+);
+
+test("a player under the FIDE flag has no country line", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Magnus", "1");
+  linkPlayer(links, "Neutral", "2");
+  mocks.getFidePlayerById.mockImplementation(async (id) =>
+    id === "1" ? player("Magnus") : { ...player("Neutral", 2), federation: "FID" },
+  );
+  const swrValue = { provider: () => new Map() };
+  const props = { opened: true, setOpened: vi.fn() };
+
+  // The first card proves that the names have loaded before the second one is judged.
+  await renderFideInfo(FideInfo, SWRConfig, { ...props, name: "Magnus" }, swrValue);
+  await vi.waitFor(() => expect(federationLine()?.textContent).toBe("Norway"));
+  await renderFideInfo(FideInfo, SWRConfig, { ...props, name: "Neutral" }, swrValue);
+  await vi.waitFor(() => expect(modalText()).toContain("Neutral"));
+
+  expect(modalText()).toContain("1500");
+  expect(federationLine()).toBeNull();
 });
 
 test("the open-profile action is one link, not a button nested in a link", async () => {
@@ -524,6 +583,7 @@ test("a rejected flag import is silent and does not retry", async () => {
 
   expect(loadFlagpack).toHaveBeenCalledOnce();
   expect(modalText()).toContain("GM");
+  expect(federationLine()?.textContent).toBe("Norway");
   expect(modalText()).toContain("1500");
   expect(modalText()).toContain("1600");
   expect(modalText()).not.toMatch(/error/i);

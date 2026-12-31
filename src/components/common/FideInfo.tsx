@@ -80,21 +80,28 @@ function UseForGameButton({ action, player }: { action: GameAction; player: Chos
   );
 }
 
-// Called only while the dialog is open: closed, it renders no player.
-function useFlag(federation: string | null | undefined) {
-  const { data: flagpack } = useSWR(["fide-flagpack"], loadFlagpack, {
-    shouldRetryOnError: false,
-  });
-  const country = flagpack?.countries.find((c) => c.ioc === federation);
-  const Flag = federation
-    ? flagpack?.flags.find((f) => f.key === country?.a2)?.component
-    : undefined;
-  return { Flag, countryName: country?.name };
+// The names and the flags load with the first player shown, not with the board route.
+const loadFederations = () => import("@/components/home/ratingSystems/fideFederations");
+const LOAD_ONCE = { shouldRetryOnError: false };
+
+/**
+ * The name of a player's federation in the app's language, and its flag when the flag pack has one.
+ * The name does not wait for the flag, and one that fails to load is left out. Called only while the dialog is open: closed, it renders no
+ * player.
+ */
+function useFederation(code: string | null | undefined) {
+  const { t, i18n } = useTranslation();
+  const { data: federations } = useSWR(["fide-federations"], loadFederations, LOAD_ONCE);
+  const { data: flags } = useSWR(["fide-flagpack"], loadFlagpack, LOAD_ONCE);
+  const name = federations?.federationName(t, code, i18n.language);
+  const region = code ? federations?.FEDERATION_REGIONS[code] : undefined;
+  const Flag = region ? flags?.find((flag) => flag.region === region)?.component : undefined;
+  return { name, Flag };
 }
 
 function PlayerHeader({ player, name }: { player: RatedPlayer; name: string }) {
   const { t } = useTranslation();
-  const { Flag, countryName } = useFlag(player.federation);
+  const { name: federation, Flag } = useFederation(player.federation);
   return (
     <Group wrap="nowrap" align="flex-start">
       {player.photo && <Avatar src={player.photo} size={80} radius="sm" />}
@@ -105,10 +112,10 @@ function PlayerHeader({ player, name }: { player: RatedPlayer; name: string }) {
           </Text>
           {player.title && <Badge>{player.title}</Badge>}
         </Group>
-        {Flag && countryName && (
-          <Group gap="xs">
-            <Flag w={30} />
-            <Text c="dimmed">{countryName}</Text>
+        {federation && (
+          <Group gap="xs" data-player-federation>
+            {Flag && <Flag w={30} />}
+            <Text c="dimmed">{federation}</Text>
           </Group>
         )}
         {player.birthYear && (
