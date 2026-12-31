@@ -45580,3 +45580,20 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** The `rust` job is red, so every code push from every session is refused until it is green.
 * **Fix direction:** Find out whether the restore or the test's setup depends on timing or on the file system of the runner, and repair that cause.
 * **Proof:** The test passes repeatedly, also under load, and the `rust` job is green.
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### The Windows test of a restored Coach job fails, and the `rust-windows-test` job is red
+
+* **ID:** f-20261231-06 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 52949262877
+* **Repair owner:** 95b5bdd4-1d9d-40d7-921f-82a9df5ebf78 on tuxedo-atlas, 2026-12-31T11:09:55Z
+* **Found by:** Claude Code (Opus 5.6), build run of the Coach's jobs, waiting for CI after its own push, 2026-12-31.
+* **Where:** `src-tauri/src/coach/notebook/jobs.rs`, `a_running_job_of_a_restored_backup_waits_for_the_player`, added by 0a035730a.
+* **Defect:** The test keeps its first store open while a second one restores the backup. Windows does not move a file that is open, so the restore answers `Storage`. The other 5494 tests of the run passed, among them `restore_picks_newest_valid_backup_skipping_broken_and_preserves_damaged_with_side_files`, which shuts its first store down before.
+* **Failure scenario:** The `rust-windows-test` job is red, so every code push from every session is refused until it is green. The application is not affected: it has one store, which closes its own handles before it moves the file.
+* **Fix direction:** Shut the first store down before the damaged file is written, as the other restore tests do.
+* **Proof:** `rust-windows-test` green on the pushed commit.
