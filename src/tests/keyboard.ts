@@ -54,3 +54,22 @@ export function press(
     });
     return keydown;
 }
+
+/** Presses a binding as the keymap stores it, e.g. "mod+shift+tab" or "ctrl+9". */
+export function pressShortcut(keys: string, target: EventTarget = document.body): KeyboardEvent {
+    const parts = keys.toLowerCase().split("+");
+    const key = parts[parts.length - 1];
+    const event = new KeyboardEvent("keydown", {
+        key: key.length === 1 ? key : `${key[0].toUpperCase()}${key.slice(1)}`,
+        ctrlKey: parts.includes("ctrl") || parts.includes("mod"),
+        altKey: parts.includes("alt"),
+        shiftKey: parts.includes("shift"),
+        metaKey: parts.includes("meta"),
+        bubbles: true,
+        cancelable: true,
+    });
+    act(() => {
+        target.dispatchEvent(event);
+    });
+    return event;
+}

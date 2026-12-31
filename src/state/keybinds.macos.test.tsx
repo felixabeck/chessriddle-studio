@@ -8,6 +8,7 @@ import { createStore } from "jotai";
 import {
   createKeybindStorage,
   firedByNativeMenu,
+  hasCommandModifier,
   keyMapAtom,
   nativeMenuAccelerator,
   shortcutConflicts,
@@ -114,4 +115,11 @@ test("on macOS Command and Control are different shortcuts, whatever Command is 
   expect(shortcutConflicts(map, "OTHER", "cmd+z")).toEqual(["COMMAND"]);
   expect(shortcutConflicts(map, "OTHER", "mod+z")).toEqual(["COMMAND"]);
   expect(shortcutConflicts(map, "OTHER", "control+z")).toEqual(["CONTROL"]);
+});
+
+test("Option alone types a character on macOS, so it is no command while typing", () => {
+  expect(hasCommandModifier("alt+h")).toBe(false);
+  expect(hasCommandModifier("option+shift+h")).toBe(false);
+  expect(hasCommandModifier("alt+meta+h")).toBe(true);
+  expect(hasCommandModifier("ctrl+tab")).toBe(true);
 });

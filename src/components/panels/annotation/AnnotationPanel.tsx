@@ -15,6 +15,7 @@ import { atom, useAtom } from "jotai";
 import { memo, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { useFocusedFieldCommit } from "@/hooks/useFocusedFieldCommit";
 import Comment from "@/components/common/Comment";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { useFocusedNavigation } from "@/components/boards/useNotationFocus";
@@ -181,6 +182,8 @@ function ClockInput() {
     setError(false);
     return true;
   };
+
+  useFocusedFieldCommit(inputRef, () => void commitDraft());
 
   const commitAndNavigate = (direction: "forward" | "backward") => {
     if (!commitDraft()) return;

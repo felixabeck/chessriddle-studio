@@ -712,7 +712,7 @@ describe("BoardControls", () => {
     expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", failure);
   });
 
-  test("new shortcuts invoke their actions, respect game-screen setup gating, and stay silent in inputs and dialogs", async () => {
+  test("new shortcuts invoke their actions, respect game-screen setup gating, and leave inputs and dialogs their keys", async () => {
     const toggleEditingMode = vi.fn();
     const saveTo = vi.fn();
     const snapshotTarget = document.createElement("div");
@@ -736,7 +736,7 @@ describe("BoardControls", () => {
     });
     expect(domtoimage.toBlob).toHaveBeenCalledTimes(1);
 
-    // Focused input ignores all three shortcuts.
+    // A focused input keeps the plain key and Take snapshot, but Save a copy cannot be typing.
     const input = document.createElement("input");
     container.append(input);
     act(() => input.focus());
@@ -744,7 +744,7 @@ describe("BoardControls", () => {
     press("d", { ctrlKey: true, shiftKey: true, target: input });
     press("s", { ctrlKey: true, shiftKey: true, target: input });
     expect(toggleEditingMode).toHaveBeenCalledTimes(1);
-    expect(saveTo).toHaveBeenCalledTimes(1);
+    expect(saveTo).toHaveBeenCalledTimes(2);
     expect(domtoimage.toBlob).toHaveBeenCalledTimes(1);
 
     // Focused blocking dialog ignores all three shortcuts.
@@ -753,7 +753,7 @@ describe("BoardControls", () => {
     press("d", { ctrlKey: true, shiftKey: true, target: button });
     press("s", { ctrlKey: true, shiftKey: true, target: button });
     expect(toggleEditingMode).toHaveBeenCalledTimes(1);
-    expect(saveTo).toHaveBeenCalledTimes(1);
+    expect(saveTo).toHaveBeenCalledTimes(2);
     expect(domtoimage.toBlob).toHaveBeenCalledTimes(1);
     dialog.remove();
     input.remove();
@@ -768,7 +768,7 @@ describe("BoardControls", () => {
     press("e");
     press("d", { ctrlKey: true, shiftKey: true });
     expect(toggleEditingMode).toHaveBeenCalledTimes(1);
-    expect(saveTo).toHaveBeenCalledTimes(1);
+    expect(saveTo).toHaveBeenCalledTimes(2);
     await act(async () => {
       press("s", { ctrlKey: true, shiftKey: true });
     });

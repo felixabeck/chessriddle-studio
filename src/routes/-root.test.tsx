@@ -320,6 +320,45 @@ test.each([{ name: "OPEN_FILE", key: "o", action: mocks.pickPgnFile }])(
   },
 );
 
+test("Open file and Game from photo act from a text field and a rich-text editor", async () => {
+  const store = getDefaultStore();
+  store.set(photoGameDialogAtom, null);
+  const host = document.createElement("div");
+  const input = document.createElement("input");
+  const editor = document.createElement("div");
+  // jsdom does not implement isContentEditable, which useHotkeys reads.
+  Object.defineProperty(editor, "isContentEditable", { value: true });
+  document.body.append(host, input, editor);
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  await act(async () => root.render(<RootLayout />));
+  try {
+    await act(async () => store.set(coachEnabledAtom as never, true as never));
+    for (const target of [input, editor]) {
+      mocks.pickPgnFile.mockClear();
+      await act(async () => {
+        expect(press("o", { target, ctrlKey: true }).defaultPrevented).toBe(true);
+      });
+      expect(mocks.pickPgnFile).toHaveBeenCalledOnce();
+
+      store.set(photoGameDialogAtom, null);
+      await act(async () => {
+        press("p", { target, ctrlKey: true, shiftKey: true });
+      });
+      expect(store.get(photoGameDialogAtom)).toEqual({ origin: null });
+    }
+  } finally {
+    store.set(photoGameDialogAtom, null);
+    await act(async () => {
+      store.set(coachEnabledAtom as never, false as never);
+      root.unmount();
+    });
+    input.remove();
+    editor.remove();
+    host.remove();
+  }
+});
+
 test("Game from photo follows AI features, the keymap and dialog keyboard ownership", async () => {
   const store = getDefaultStore();
   const keyMap = store.get(keyMapAtom);

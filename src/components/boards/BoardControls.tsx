@@ -30,6 +30,7 @@ import { tauri } from "@/platform/tauri";
 import domtoimage from "dom-to-image";
 import { useAtomValue } from "jotai";
 import { memo, useContext, useMemo, useRef } from "react";
+import { useCommandShortcut } from "@/hooks/useCommandShortcut";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -191,11 +192,7 @@ function BoardControls({
       preventDefault: true,
     },
   );
-  useHotkeys(keyMap.SAVE_TO_DATABASE.keys, () => saveTo?.(), {
-    ...backgroundHotkeyOptions,
-    enabled: Boolean(saveTo),
-    preventDefault: true,
-  });
+  useCommandShortcut(keyMap.SAVE_TO_DATABASE.keys, () => saveTo?.(), Boolean(saveTo));
 
   useBoardClipboardShortcuts({
     copyKeys: keyMap.COPY_PGN.keys,

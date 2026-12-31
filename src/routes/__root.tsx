@@ -12,6 +12,7 @@ import { logFailureSafely, warnSafely } from "@/platform/errors";
 import { tauri, tauriSubscriptions } from "@/platform/tauri";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCommandShortcut } from "@/hooks/useCommandShortcut";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import AboutModal from "@/components/About";
@@ -73,7 +74,6 @@ import { pickPgnFile } from "@/utils/files";
 import { openFile } from "@/utils/openFile";
 import { pickBookForTab } from "@/utils/openBook";
 import { installBoardFocusReturn } from "@/utils/boardFocus";
-import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { createQuitTabSaver } from "@/state/quitSave";
 import { destroyMainWindow } from "@/state/quitWindow";
 import type { WorkspaceSessionMirror } from "@/state/workspaceSession";
@@ -429,18 +429,16 @@ function RootShell() {
     ],
   );
 
-  useHotkeys(
+  useCommandShortcut(
     keyMap.OPEN_FILE.keys,
-    () => {
-      void menuCallbacks.openNewFile();
-    },
-    { ...backgroundHotkeyOptions, enabled: !firedByNativeMenu("OPEN_FILE") },
+    () => void menuCallbacks.openNewFile(),
+    !firedByNativeMenu("OPEN_FILE"),
   );
-
-  useHotkeys(keyMap.PHOTO_GAME.keys, () => menuCallbacks.openPhotoGame(), {
-    ...backgroundHotkeyOptions,
-    enabled: coachEnabled && !firedByNativeMenu("PHOTO_GAME"),
-  });
+  useCommandShortcut(
+    keyMap.PHOTO_GAME.keys,
+    () => menuCallbacks.openPhotoGame(),
+    coachEnabled && !firedByNativeMenu("PHOTO_GAME"),
+  );
 
   // A window command like F11, and a held key toggles once. It also acts from a text field or
   // editor, unless the user bound it to a key that could be typing.

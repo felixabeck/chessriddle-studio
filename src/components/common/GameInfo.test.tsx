@@ -6,6 +6,7 @@ import { getDefaultStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { commitFocusedField } from "@/hooks/useFocusedFieldCommit";
 import { useStore } from "zustand";
 import { supportedLocales } from "@/i18n";
 import { spellCheckAtom } from "@/state/atoms";
@@ -642,6 +643,15 @@ test.each([
     expect(dateField().value).toBe(after);
   },
 );
+
+test("Save stores a partly typed date and leaves the cursor in the field", async () => {
+  await renderDated("2020.02.03");
+  await typeKeys(dateField(), "1972");
+  expect(store.getState().headers.date).toBe("2020.02.03");
+  await act(async () => commitFocusedField());
+  expect(store.getState().headers.date).toBe("1972.??.??");
+  expect(document.activeElement).toBe(dateField());
+});
 
 test("clearing the date removes it", async () => {
   await renderDated("2024.05.12");

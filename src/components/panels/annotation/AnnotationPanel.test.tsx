@@ -3,6 +3,7 @@ import { Provider, createStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { commitFocusedField } from "@/hooks/useFocusedFieldCommit";
 import MoveControls from "@/components/common/MoveControls";
 import { TreeStateContext, VariationChooserContext } from "@/components/common/TreeStateContext";
 import {
@@ -394,6 +395,26 @@ test("Escape reverts without saving and blurs, blur saves valid or reverts inval
   });
   expect(tree.getState().currentNode().clock).toBeUndefined();
   expect(input.value).toBe("");
+});
+
+test("Save stores the time still being typed and leaves the cursor in the field", async () => {
+  tree = createTreeStore();
+  await act(async () => tree.getState().makeMove({ payload: "d4" }));
+  await renderPanel();
+  const input = clockInput();
+  await act(async () => input.focus());
+  await setDraft(input, "86");
+  await act(async () => commitFocusedField());
+  expect(tree.getState().currentNode().clock).toBe(5160);
+  expect(input.value).toBe("1:26:00");
+  expect(document.activeElement).toBe(input);
+
+  // Text that is no time is not stored; it stays with its error for the player to correct.
+  await setDraft(input, "soon");
+  await act(async () => commitFocusedField());
+  expect(tree.getState().currentNode().clock).toBe(5160);
+  expect(input.value).toBe("soon");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
 });
 
 test("a time still being typed is saved to its move when the position changes without a blur", async () => {

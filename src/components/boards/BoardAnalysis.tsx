@@ -84,6 +84,7 @@ import { coachEnabledAtom } from "@/state/coach";
 import { firedByNativeMenu, keyMapAtom } from "@/state/keybinds";
 import { PrintGameLoader } from "./print/PrintGameLoader";
 import { useCommandShortcut } from "@/hooks/useCommandShortcut";
+import { commitFocusedField } from "@/hooks/useFocusedFieldCommit";
 import { normalizeError, warnSafely } from "@/platform/errors";
 import type { Annotation } from "@/utils/annotation";
 import {
@@ -380,6 +381,7 @@ function BoardAnalysis() {
   // dialog and its confirmation writes; later saves write straight away.
   const [nameDialog, setNameDialog] = useState<"save" | "rename" | null>(null);
   const requestUserSave = useCallback(() => {
+    commitFocusedField();
     const tab = currentTab && getTab(currentTab.value);
     if (tab && isDraftGameOrigin(tab.gameOrigin)) {
       setNameDialog("save");
@@ -388,7 +390,10 @@ function BoardAnalysis() {
     void saveFile(true);
   }, [saveFile, currentTab, getTab]);
   // File and View menu commands: handled here so menus and in-board controls share one path.
-  const openSaveTo = useCallback(() => setSaveToModal(true), []);
+  const openSaveTo = useCallback(() => {
+    commitFocusedField();
+    setSaveToModal(true);
+  }, []);
   const openSaveLayoutAs = useCallback(() => {
     setLayoutModal({ mode: "save", kind: resolveBoardLayoutKind(atoms, tabId) });
   }, [atoms, tabId]);
@@ -410,6 +415,7 @@ function BoardAnalysis() {
   const [printSession, setPrintSession] = useState<number | null>(null);
   const printSessions = useRef(0);
   const openPrint = useCallback(() => {
+    commitFocusedField();
     setPrintSession((open) => open ?? ++printSessions.current);
   }, []);
   const closePrint = useCallback(() => setPrintSession(null), []);
@@ -586,11 +592,9 @@ function BoardAnalysis() {
     if (drilling || treeTab) toggleEditingMode(false);
   }, [drilling, treeTab, toggleEditingMode]);
 
+  useCommandShortcut(keyMap.SAVE_FILE.keys, requestUserSave, !firedByNativeMenu("SAVE_FILE"));
   useHotkeyList(
     withKeyboardOwnership([
-      ...(firedByNativeMenu("SAVE_FILE")
-        ? []
-        : [[keyMap.SAVE_FILE.keys, () => requestUserSave()] satisfies HotkeyItem]),
       [keyMap.UNDO.keys, () => store.getState().undo()],
       [keyMap.REDO.keys, () => store.getState().redo()],
     ]),
@@ -906,7 +910,7 @@ function BoardAnalysis() {
                 saveFile={requestUserSave}
                 autoSaveActive={autoSaveOn}
                 autoSaveFailed={autoSaveFailed}
-                saveTo={() => setSaveToModal(true)}
+                saveTo={openSaveTo}
                 onPrint={openPrint}
                 onAddLines={() => setAddLinesOpen(true)}
                 onSavePositionToNotebook={() => setNotebookLessonOpen(true)}

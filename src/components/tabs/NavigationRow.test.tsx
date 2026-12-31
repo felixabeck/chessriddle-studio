@@ -4,6 +4,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
 import { afterEach, beforeEach, expect, test, vi, onTestFinished } from "vitest";
+import { pressShortcut } from "@/tests/keyboard";
 import { MantineProvider } from "@mantine/core";
 import {
   createMemoryHistory,
@@ -13,7 +14,6 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { HotkeyItem } from "@/hooks/useHotkeys";
 import type { Tab } from "@/state/workspaceTypes";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -45,7 +45,6 @@ const fixtures = vi.hoisted(() => ({
   subscribe: vi.fn(() => vi.fn()),
   closeReceipt: true,
   commitReceipt: true,
-  hotkeyBindings: null as HotkeyItem[] | null,
   platform: vi.fn(() => "linux"),
   killEngines: vi.fn(),
   invalidateReportOwner: vi.fn(),
@@ -107,6 +106,7 @@ vi.mock("@/state/keybinds", async () => {
   const { atom } = await vi.importActual<typeof import("jotai")>("jotai");
   return {
     firedByNativeMenu: () => false,
+    hasCommandModifier: () => true,
     keyMapAtom: atom({
       NEW_TAB: { keys: "mod+t" },
       NEW_ANALYSIS: { keys: "mod+n" },
@@ -157,16 +157,6 @@ vi.mock("@/hooks/useDatabaseList", () => ({ useDatabaseList: () => ({ data: unde
 vi.mock("@/hooks/useScaledMaxWidth", () => ({
   useScaledMaxWidth: () => fixtures.compact,
 }));
-vi.mock("@/hooks/useHotkeys", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/hooks/useHotkeys")>();
-  return {
-    ...actual,
-    useHotkeyList: (bindings: HotkeyItem[]) => {
-      fixtures.hotkeyBindings = bindings;
-      actual.useHotkeyList(bindings);
-    },
-  };
-});
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { name?: string; defaultValue?: string }) =>
@@ -346,7 +336,6 @@ beforeEach(() => {
   fixtures.overflowing = false;
   fixtures.commitReceipt = true;
   fixtures.closeReceipt = true;
-  fixtures.hotkeyBindings = null;
   fixtures.createTab.mockResolvedValue("created");
   fixtures.killEngines.mockResolvedValue(undefined);
   fixtures.invalidateReportOwner.mockReturnValue({ previous: {}, invalidated: {} });
@@ -1024,10 +1013,8 @@ test("opening a page writes its tab to the session", async () => {
 
 test("CLOSE_TAB on a page tab returns home and does nothing on Library", async () => {
   const router = await renderRow({ path: "/settings" });
-  const binding = fixtures.hotkeyBindings?.find(([keys]) => keys === "mod+w");
-  expect(binding).toBeDefined();
   await act(async () => {
-    binding![1](new KeyboardEvent("keydown"));
+    pressShortcut("mod+w");
   });
   expect(router.state.location.pathname).toBe("/");
   expect(pageTabOrder()).toEqual([]);
@@ -1036,9 +1023,8 @@ test("CLOSE_TAB on a page tab returns home and does nothing on Library", async (
   await act(async () => {
     await router.navigate({ to: "/library" });
   });
-  const libraryBinding = fixtures.hotkeyBindings?.find(([keys]) => keys === "mod+w");
   await act(async () => {
-    libraryBinding![1](new KeyboardEvent("keydown"));
+    pressShortcut("mod+w");
   });
   expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
   expect(router.state.location.pathname).toBe("/library");
@@ -1266,9 +1252,8 @@ test("CLOSE_TAB on a shown database tab closes it, not a board tab", async () =>
   await act(async () => {
     await router.navigate({ to: "/database-tabs/$tabId", params: { tabId: TAB_A } });
   });
-  const binding = fixtures.hotkeyBindings?.find(([keys]) => keys === "mod+w");
   await act(async () => {
-    binding![1](new KeyboardEvent("keydown"));
+    pressShortcut("mod+w");
   });
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/library"));
   expect(readDatabaseTabs()).toEqual([]);

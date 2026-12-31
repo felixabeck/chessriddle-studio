@@ -93,6 +93,18 @@ test("a held key runs the command once", async () => {
   expect(run).toHaveBeenCalledOnce();
 });
 
+test("a command that may repeat runs again while its key is held", async () => {
+  const run = vi.fn();
+  function Repeating() {
+    useCommandShortcut("ctrl+p", run, true, { repeat: true });
+    return null;
+  }
+  await act(async () => root.render(<Repeating />));
+  press(document.body);
+  press(document.body, { repeat: true });
+  expect(run).toHaveBeenCalledTimes(2);
+});
+
 test("an open dialog keeps the key, and a disabled shortcut never acts", async () => {
   const run = await mount();
   const dialog = document.createElement("div");

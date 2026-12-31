@@ -3,9 +3,9 @@ import { act, useLayoutEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pressShortcut } from "@/tests/keyboard";
 import type { TabTreeStorageStatus } from "@/state/store/tabStorage";
 import type { Tab } from "@/state/workspaceTypes";
-import type { HotkeyItem } from "@/hooks/useHotkeys";
 import { TabCommandsProvider, useTabCommands, type TabCommands } from "./TabCommands";
 
 const fixtures = vi.hoisted(() => ({
@@ -40,7 +40,6 @@ const fixtures = vi.hoisted(() => ({
   dirty: false,
   closeReceipt: true,
   commitReceipt: true,
-  hotkeyBindings: null as HotkeyItem[] | null,
   platform: vi.fn(() => "linux"),
   killEngines: vi.fn(),
   invalidateReportOwner: vi.fn(),
@@ -130,6 +129,7 @@ vi.mock("@/state/keybinds", async () => {
   const { atom } = await vi.importActual<typeof import("jotai")>("jotai");
   return {
     firedByNativeMenu: () => false,
+    hasCommandModifier: () => true,
     keyMapAtom: atom({
       NEW_TAB: { keys: "mod+t" },
       NEW_ANALYSIS: { keys: "mod+n" },
@@ -201,16 +201,6 @@ vi.mock("@tanstack/react-router", async () => {
     },
   };
 });
-vi.mock("@/hooks/useHotkeys", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/hooks/useHotkeys")>();
-  return {
-    ...actual,
-    useHotkeyList: (bindings: HotkeyItem[]) => {
-      fixtures.hotkeyBindings = bindings;
-      actual.useHotkeyList(bindings);
-    },
-  };
-});
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@mantine/core", () => ({
   Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
@@ -265,12 +255,6 @@ function renderOwner() {
   });
 }
 
-function invokeHotkey(keys: string) {
-  const binding = fixtures.hotkeyBindings?.find(([shortcut]) => shortcut === keys);
-  if (!binding) throw new Error(`Missing hotkey binding: ${keys}`);
-  binding[1](new KeyboardEvent("keydown"));
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   fixtures.platform.mockReturnValue("linux");
@@ -301,7 +285,6 @@ beforeEach(() => {
   fixtures.replaceReceipt = true;
   fixtures.modalProps = null;
   fixtures.createTab.mockResolvedValue("created");
-  fixtures.hotkeyBindings = null;
   fixtures.pathname = "/";
   fixtures.href = null;
   fixtures.reactiveRouter = false;
@@ -514,20 +497,20 @@ test("selectTab and newTab navigate to the boards page from another route", asyn
 test("CLOSE_TAB closes a board tab, leaves a temporary page, and ignores the Library family", async () => {
   fixtures.pathname = "/";
   await renderOwner();
-  invokeHotkey("mod+w");
+  pressShortcut("mod+w");
   await vi.waitFor(() => expect(fixtures.closeWorkspaceTab).toHaveBeenCalledWith("current"));
 
   fixtures.closeWorkspaceTab.mockClear();
   fixtures.pathname = "/settings";
   await renderOwner();
-  invokeHotkey("mod+w");
+  pressShortcut("mod+w");
   expect(fixtures.navigate).toHaveBeenCalledWith({ to: "/" });
 
   fixtures.navigate.mockClear();
   fixtures.closeWorkspaceTab.mockClear();
   fixtures.pathname = "/library";
   await renderOwner();
-  invokeHotkey("mod+w");
+  pressShortcut("mod+w");
   expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
 });
 
@@ -545,6 +528,86 @@ test.each([
   await vi.waitFor(() => expect(fixtures.closeWorkspaceTab).toHaveBeenCalledWith("current"));
 });
 
+test("tab commands act from a text field, which stores its text first; Alt with a digit types", async () => {
+  await renderOwner();
+  const input = document.createElement("input");
+  const left = vi.fn();
+  input.addEventListener("blur", left);
+  container.append(input);
+  const pressInField = async (keys: string) => {
+    left.mockClear();
+    input.focus();
+    let event!: KeyboardEvent;
+    await act(async () => {
+      event = pressShortcut(keys, input);
+    });
+    return event.defaultPrevented;
+  };
+
+  expect(await pressInField("alt+2")).toBe(false);
+  expect(store.get(activeTabAtom)).toBe("current");
+  expect(left).not.toHaveBeenCalled();
+
+  for (const [keys, active] of [
+    ["ctrl+2", "next"],
+    ["ctrl+1", "current"],
+    ["ctrl+9", "next"],
+    ["mod+tab", "current"],
+    ["mod+shift+tab", "next"],
+  ] as const) {
+    expect({ keys, prevented: await pressInField(keys) }).toEqual({ keys, prevented: true });
+    expect({ keys, active: store.get(activeTabAtom) }).toEqual({ keys, active });
+    expect(left).toHaveBeenCalledOnce();
+  }
+
+  expect(await pressInField("mod+t")).toBe(true);
+  expect(left).toHaveBeenCalledOnce();
+  expect(fixtures.createTab.mock.lastCall![0].tab.type).toBe("new");
+  expect(await pressInField("mod+n")).toBe(true);
+  expect(left).toHaveBeenCalledOnce();
+  expect(fixtures.createTab.mock.lastCall![0].tab.type).toBe("analysis");
+  expect(await pressInField("mod+w")).toBe(true);
+  expect(left).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(fixtures.closeWorkspaceTab).toHaveBeenCalledWith("next"));
+});
+
+test("a held cycle shortcut keeps cycling, a held Close tab closes one tab", async () => {
+  await renderOwner();
+  const hold = (key: string) =>
+    act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key, ctrlKey: true, repeat: true, bubbles: true }),
+      );
+    });
+  await hold("Tab");
+  expect(store.get(activeTabAtom)).toBe("next");
+  await act(async () => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        ctrlKey: true,
+        shiftKey: true,
+        repeat: true,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(store.get(activeTabAtom)).toBe("current");
+  await hold("w");
+  expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
+});
+
+test("Close tab on the Library, which stays open, leaves the cursor in its search", async () => {
+  fixtures.pathname = "/library";
+  await renderOwner();
+  const input = document.createElement("input");
+  container.append(input);
+  input.focus();
+  await act(async () => void pressShortcut("mod+w", input));
+  expect(document.activeElement).toBe(input);
+  expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
+});
+
 test("select and cycle do nothing when there is no tab", async () => {
   fixtures.createTab.mockReturnValue(new Promise(() => undefined));
   store.set(tabsAtom, []);
@@ -553,10 +616,10 @@ test("select and cycle do nothing when there is no tab", async () => {
 
   await act(async () => {
     latest!.selectTab("missing");
-    invokeHotkey("alt+1");
-    invokeHotkey("ctrl+9");
-    invokeHotkey("mod+tab");
-    invokeHotkey("mod+shift+tab");
+    pressShortcut("alt+1");
+    pressShortcut("ctrl+9");
+    pressShortcut("mod+tab");
+    pressShortcut("mod+shift+tab");
   });
 
   expect(store.get(tabsAtom)).toEqual([]);
@@ -603,13 +666,13 @@ test("cycleTabs and selectTabAt from /library navigate home and select the right
   fixtures.pathname = "/library";
   await renderOwner();
 
-  await act(async () => invokeHotkey("mod+tab"));
+  await act(async () => pressShortcut("mod+tab"));
   expect(store.get(activeTabAtom)).toBe("next");
   expect(fixtures.navigate).toHaveBeenCalledWith({ to: "/" });
 
   fixtures.navigate.mockClear();
   store.set(activeTabAtom, "current");
-  await act(async () => invokeHotkey("alt+2"));
+  await act(async () => pressShortcut("alt+2"));
   expect(store.get(activeTabAtom)).toBe("next");
   expect(fixtures.navigate).toHaveBeenCalledWith({ to: "/" });
 });
@@ -619,7 +682,7 @@ test("cycleTabs does nothing when tabs are present but none matches the active t
   await renderOwner();
   fixtures.navigate.mockClear();
 
-  await act(async () => invokeHotkey("mod+tab"));
+  await act(async () => pressShortcut("mod+tab"));
 
   expect(store.get(activeTabAtom)).toBe("missing");
   expect(fixtures.navigate).not.toHaveBeenCalled();
@@ -649,9 +712,9 @@ function ReactiveBoardRoute({ renders }: { renders: Array<string | null> }) {
 
 const offBoardActivationCases = [
   { name: 'selectTab("B")', activate: () => latest!.selectTab("B") },
-  { name: "numbered hotkey alt+2", activate: () => invokeHotkey("alt+2") },
-  { name: "forward cycle hotkey", activate: () => invokeHotkey("mod+tab") },
-  { name: "reverse cycle hotkey", activate: () => invokeHotkey("mod+shift+tab") },
+  { name: "numbered hotkey alt+2", activate: () => pressShortcut("alt+2") },
+  { name: "forward cycle hotkey", activate: () => pressShortcut("mod+tab") },
+  { name: "reverse cycle hotkey", activate: () => pressShortcut("mod+shift+tab") },
   { name: 'showTab("B")', activate: () => latest!.showTab("B") },
 ] as const;
 

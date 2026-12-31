@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { NormalizedGame, Token } from "../src/bindings/generated";
 import {
+    activeWorkspaceTab,
     expect,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
@@ -690,4 +691,94 @@ test("in a narrow preview every move stays whole and a clock time that does not 
     // The notation is narrow enough that at least one time had to give way.
     expect(narrow.clocks.some((clock) => clock.hidden)).toBe(true);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+/** The PGN of every write of the game so far. */
+const writtenPgns = (page: Page) =>
+    page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "write_game")
+            .map(({ args }) => String(args.pgn)),
+    );
+
+test("Save acts from a text field and stores the time still being typed", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.addInitScript(() => localStorage.setItem("auto-save", "false"));
+    await openClockGame(page, mockScenario);
+    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
+    await page.locator("#bottomRight").getByRole("button", { name: "e4", exact: true }).click();
+
+    const clockField = page.getByLabel("Clock", { exact: true });
+    await clockField.click();
+    await page.keyboard.type("86");
+    await page.keyboard.press("Control+s");
+    await expect.poll(async () => (await writtenPgns(page)).at(-1)).toContain("[%clk 1:26:00]");
+    await expect(clockField).toBeFocused();
+
+    const comment = page.getByRole("textbox", { name: "Comment", exact: true });
+    await comment.click();
+    await page.keyboard.type("Best by test");
+    await page.keyboard.press("Control+s");
+    await expect.poll(async () => (await writtenPgns(page)).at(-1)).toContain("Best by test");
+    await expect(comment).toBeFocused();
+
+    // The editor keeps its own keys.
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+b");
+    await expect(comment.locator("strong")).toHaveText("Best by test");
+    await page.keyboard.press("Control+z");
+    await expect(comment.locator("strong")).toHaveCount(0);
+    await expect(comment).toHaveText("Best by test");
+});
+
+test("tab and file commands act from a text field, but not while a dialog is open", async ({
+    page,
+    mockScenario,
+    browserName,
+}) => {
+    test.skip(browserName === "chromium", "Chromium keeps Ctrl+T, Ctrl+N and Ctrl+W for itself.");
+    await openClockGame(page, mockScenario);
+    const tabs = page.locator("header [role='tablist'] [role='tab']");
+    await expect(tabs).toHaveCount(1);
+    const comment = page.getByRole("textbox", { name: "Comment", exact: true });
+    const enterComment = async () => {
+        await page.getByRole("tab", { name: "Annotate", exact: true }).click();
+        await comment.click();
+        await expect(comment).toBeFocused();
+    };
+
+    await enterComment();
+    await page.keyboard.press("Control+t");
+    await expect(tabs).toHaveCount(2);
+    await expect(comment).toHaveCount(0);
+    await page.keyboard.press("Control+1");
+    await enterComment();
+    await page.keyboard.press("Control+2");
+    await expect(comment).toHaveCount(0);
+    await page.keyboard.press("Control+1");
+    await enterComment();
+    await page.keyboard.press("Control+Tab");
+    await expect(comment).toHaveCount(0);
+    await page.keyboard.press("Control+w");
+    await expect(tabs).toHaveCount(1);
+
+    await enterComment();
+    await page.keyboard.press("Control+Shift+D");
+    const dialog = page.getByRole("dialog", { name: "Save a copy…", exact: true });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Control+t");
+    await page.keyboard.press("Control+w");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(tabs).toHaveCount(1);
+
+    const activeTab = () => activeWorkspaceTab(page).then((tab) => tab?.value);
+    const before = await activeTab();
+    await enterComment();
+    await page.keyboard.press("Control+n");
+    await expect.poll(activeTab).not.toBe(before);
+    await expect(tabs).toHaveCount(1);
 });

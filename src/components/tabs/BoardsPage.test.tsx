@@ -7,8 +7,7 @@ import type { Tab } from "@/state/workspaceTypes";
 import { MantineProvider } from "@mantine/core";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
-import { focusedDialogButton, press } from "@/tests/keyboard";
-import type { HotkeyItem } from "@/hooks/useHotkeys";
+import { focusedDialogButton, press, pressShortcut } from "@/tests/keyboard";
 
 const fixtures = vi.hoisted(() => ({
   abortGame: vi.fn(),
@@ -58,7 +57,6 @@ const fixtures = vi.hoisted(() => ({
   closeHandler: null as (() => unknown) | null,
   closeReceipt: true,
   commitReceipt: true,
-  hotkeyBindings: null as HotkeyItem[] | null,
   platform: vi.fn(() => "linux"),
   killEngines: vi.fn(),
   invalidateReportOwner: vi.fn(),
@@ -138,6 +136,7 @@ vi.mock("@/state/keybinds", async () => {
   const { atom } = await vi.importActual<typeof import("jotai")>("jotai");
   return {
     firedByNativeMenu: () => false,
+    hasCommandModifier: () => true,
     keyMapAtom: atom({
       NEW_TAB: { keys: "mod+t" },
       NEW_ANALYSIS: { keys: "mod+n" },
@@ -200,16 +199,6 @@ vi.mock("jotai/utils", async () => {
   const actual = await vi.importActual<typeof import("jotai/utils")>("jotai/utils");
   const { atom } = await vi.importActual<typeof import("jotai")>("jotai");
   return { ...actual, atomWithStorage: (_key: string, initial: unknown) => atom(initial) };
-});
-vi.mock("@/hooks/useHotkeys", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/hooks/useHotkeys")>();
-  return {
-    ...actual,
-    useHotkeyList: (bindings: HotkeyItem[]) => {
-      fixtures.hotkeyBindings = bindings;
-      actual.useHotkeyList(bindings);
-    },
-  };
 });
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   CatchBoundary: (await importOriginal<typeof import("@tanstack/react-router")>()).CatchBoundary,
@@ -446,12 +435,6 @@ function renderPage() {
   });
 }
 
-function invokeHotkey(keys: string) {
-  const binding = fixtures.hotkeyBindings?.find(([shortcut]) => shortcut === keys);
-  if (!binding) throw new Error(`Missing hotkey binding: ${keys}`);
-  binding[1](new KeyboardEvent("keydown"));
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   fixtures.platform.mockReturnValue("linux");
@@ -508,7 +491,6 @@ beforeEach(() => {
     setTreeStatus({ kind: "absent" });
     return true;
   });
-  fixtures.hotkeyBindings = null;
   fixtures.pathname = "/";
   fixtures.navigate.mockReset();
   latest = null;
@@ -1288,9 +1270,9 @@ test("keeps a gated game tab open and allows close after its tree recovers", asy
 const suspendedNavigationCases = [
   { name: "selectTab", navigate: () => latest!.selectTab("next") },
   { name: "showTab", navigate: () => latest!.showTab("next") },
-  { name: "the forward cycle hotkey", navigate: () => invokeHotkey("mod+tab") },
-  { name: "the reverse cycle hotkey", navigate: () => invokeHotkey("mod+shift+tab") },
-  { name: "the numbered selection hotkey", navigate: () => invokeHotkey("alt+2") },
+  { name: "the forward cycle hotkey", navigate: () => pressShortcut("mod+tab") },
+  { name: "the reverse cycle hotkey", navigate: () => pressShortcut("mod+shift+tab") },
+  { name: "the numbered selection hotkey", navigate: () => pressShortcut("alt+2") },
 ] as const;
 
 test.each(suspendedNavigationCases)(
@@ -1791,7 +1773,7 @@ test.each(recoveryRoutes)(
 
     await act(async () => {
       await fixtures.closeHandler!();
-      invokeHotkey("mod+w");
+      pressShortcut("mod+w");
       await Promise.resolve();
     });
     expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
@@ -1821,7 +1803,7 @@ test.each(recoveryRoutes)(
     expect(container.querySelector(`[data-testid="${child}"]`)).toBeNull();
     await act(async () => {
       await fixtures.closeHandler!();
-      invokeHotkey("mod+w");
+      pressShortcut("mod+w");
     });
     expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
     expect(store.get(tabsAtom).some((tab) => tab.value === "current")).toBe(true);

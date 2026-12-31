@@ -40,9 +40,10 @@ import {
   restoreReportOwner,
   type TreeStore,
 } from "@/state/store/tree";
-import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
-import { isKeyboardOwnedElsewhere, withKeyboardOwnership } from "@/utils/keyboardOwnership";
-import { useHotkeyList, useHotkeys } from "@/hooks/useHotkeys";
+import { backgroundHotkeyOptions, isKeyboardOwnedElsewhere } from "@/utils/keyboardOwnership";
+import { leaveFocusedField } from "@/utils/textField";
+import { useCommandShortcut } from "@/hooks/useCommandShortcut";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { pressedKey } from "@/utils/hotkeys";
 import {
   isBoardsPath,
@@ -122,6 +123,10 @@ type PendingRetire = {
 
 /** Tree storage states in which a tab's tree cannot be replaced without losing unread bytes. */
 const UNREPLACEABLE_STORAGE = ["not-read", "unreadable", "unavailable"];
+
+/** The shortcuts that go to a tab by its place: `modifier` with 1 to 9. */
+const tabDigitKeys = (modifier: "ctrl" | "alt") =>
+  Array.from({ length: 9 }, (_, index) => `${modifier}+${index + 1}`).join(",");
 
 const TabCommandsContext = createContext<TabCommands | null>(null);
 
@@ -278,10 +283,10 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
     [navigate, setTabs, t],
   );
 
-  const newTab = useCallback(
-    () => openFreshTab({ name: t("Tab.NewTab"), type: "new" }),
-    [openFreshTab, t],
-  );
+  const newTab = useCallback(() => {
+    leaveFocusedField();
+    openFreshTab({ name: t("Tab.NewTab"), type: "new" });
+  }, [openFreshTab, t]);
 
   // Closing the last board tab leaves none open. The board view has nothing to show then, so the
   // database tab its game came from stands in for it, else the database tab last shown, else the
@@ -464,6 +469,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   );
 
   const newAnalysis = useCallback(() => {
+    leaveFocusedField();
     const shown = tabs.find((tab) => tab.value === activeTab);
     if (shown?.type === "analysis" && isBoardsPath(pathname)) {
       void retireTab(shown.value, false, "newAnalysis");
@@ -558,6 +564,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   const selectTabAt = useCallback(
     (index: number) => {
       if (tabs.length === 0) return;
+      leaveFocusedField();
       handleSetActiveTab(tabs[Math.min(index, tabs.length - 1)].value);
       goToBoards();
     },
@@ -566,25 +573,11 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
 
   const cycleTabs = useCallback(
     (reverse = false) => {
-      if (tabs.length === 0) return;
       const index = tabs.findIndex((tab) => tab.value === activeTab);
       if (index === -1) return;
-      if (reverse) {
-        if (index === 0) {
-          handleSetActiveTab(tabs[tabs.length - 1].value);
-        } else {
-          handleSetActiveTab(tabs[index - 1].value);
-        }
-      } else {
-        if (index === tabs.length - 1) {
-          handleSetActiveTab(tabs[0].value);
-        } else {
-          handleSetActiveTab(tabs[index + 1].value);
-        }
-      }
-      goToBoards();
+      selectTabAt((index + (reverse ? tabs.length - 1 : 1)) % tabs.length);
     },
-    [activeTab, goToBoards, handleSetActiveTab, tabs],
+    [activeTab, selectTabAt, tabs],
   );
 
   const duplicateTab = useCallback(
@@ -667,16 +660,19 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
 
   const closeActiveOrPage = useCallback(() => {
     const page = pageTabOf(pathname);
+    const databaseTab = databaseTabIdFromPath(pathname);
+    // The Library and Coach pages stay, and so does the cursor in their fields.
+    if (!page && databaseTab === null && (isLibraryFamilyPath(pathname) || isCoachPath(pathname)))
+      return;
+    leaveFocusedField();
     if (page) {
       closePageTab(page);
       return;
     }
-    const databaseTab = databaseTabIdFromPath(pathname);
     if (databaseTab !== null) {
       closeDatabaseTab(databaseTab);
       return;
     }
-    if (isLibraryFamilyPath(pathname) || isCoachPath(pathname)) return;
     void closeTab(activeTab);
   }, [activeTab, closePageTab, closeTab, pathname]);
 
@@ -698,40 +694,29 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   }, [closeActiveOrPage]);
 
   const keyMap = useAtomValue(keyMapAtom);
-  useHotkeys(keyMap.NEW_TAB.keys, () => newTab(), {
-    ...backgroundHotkeyOptions,
-    enabled: !firedByNativeMenu("NEW_TAB"),
+  useCommandShortcut(keyMap.NEW_TAB.keys, () => newTab(), !firedByNativeMenu("NEW_TAB"));
+  useCommandShortcut(
+    keyMap.NEW_ANALYSIS.keys,
+    () => newAnalysis(),
+    !firedByNativeMenu("NEW_ANALYSIS"),
+  );
+  useCommandShortcut(keyMap.CLOSE_TAB.keys, closeActiveOrPage);
+  useCommandShortcut(keyMap.CYCLE_TABS.keys, () => cycleTabs(), true, { repeat: true });
+  useCommandShortcut(keyMap.REVERSE_CYCLE_TABS.keys, () => cycleTabs(true), true, {
+    repeat: true,
   });
-  useHotkeys(keyMap.NEW_ANALYSIS.keys, () => newAnalysis(), {
+  const selectTabByDigit = (event: KeyboardEvent) => {
+    const digit = Number(pressedKey(event));
+    // `selectTabAt` stops at the last tab, which 9 always means.
+    selectTabAt(digit === 9 ? Infinity : digit - 1);
+  };
+  useCommandShortcut(tabDigitKeys("ctrl"), selectTabByDigit);
+  // Not from a text field: Option with a digit types a character on macOS, and Alt with the keypad
+  // digits types one on Windows.
+  useHotkeys(tabDigitKeys("alt"), selectTabByDigit, {
     ...backgroundHotkeyOptions,
-    enabled: !firedByNativeMenu("NEW_ANALYSIS"),
     preventDefault: true,
   });
-  useHotkeyList(
-    withKeyboardOwnership([
-      [keyMap.CLOSE_TAB.keys, closeActiveOrPage],
-      [keyMap.CYCLE_TABS.keys, () => cycleTabs()],
-      [keyMap.REVERSE_CYCLE_TABS.keys, () => cycleTabs(true)],
-      ["alt+1", () => selectTabAt(0)],
-      ["ctrl+1", () => selectTabAt(0)],
-      ["alt+2", () => selectTabAt(1)],
-      ["ctrl+2", () => selectTabAt(1)],
-      ["alt+3", () => selectTabAt(2)],
-      ["ctrl+3", () => selectTabAt(2)],
-      ["alt+4", () => selectTabAt(3)],
-      ["ctrl+4", () => selectTabAt(3)],
-      ["alt+5", () => selectTabAt(4)],
-      ["ctrl+5", () => selectTabAt(4)],
-      ["alt+6", () => selectTabAt(5)],
-      ["ctrl+6", () => selectTabAt(5)],
-      ["alt+7", () => selectTabAt(6)],
-      ["ctrl+7", () => selectTabAt(6)],
-      ["alt+8", () => selectTabAt(7)],
-      ["ctrl+8", () => selectTabAt(7)],
-      ["alt+9", () => selectTabAt(tabs.length - 1)],
-      ["ctrl+9", () => selectTabAt(tabs.length - 1)],
-    ]),
-  );
 
   const commands = useMemo<TabCommands>(
     () => ({

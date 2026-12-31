@@ -43,6 +43,12 @@ export function isTextField(target: EventTarget | null): boolean {
     return role !== null && TEXT_FIELD_ROLES.has(role);
 }
 
+/** Takes the cursor out of a text field or editor, which then stores its text as on any exit. */
+export function leaveFocusedField(): void {
+    const focused = focusedDocument().activeElement;
+    if (focused instanceof HTMLElement && isTextField(focused)) focused.blur();
+}
+
 /**
  * True for Ctrl/Cmd+V (without Alt) while focus and the event are outside a text field: the key
  * that pastes a picture into a picture intake, leaving a text paste into a field alone.

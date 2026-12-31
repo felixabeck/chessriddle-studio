@@ -38,7 +38,7 @@ import {
   tabPreparationViewFamily,
 } from "@/state/atoms";
 import { displayEngine, displayLines } from "@/tests/engineDisplay";
-import { focusedDialogButton, press } from "@/tests/keyboard";
+import { focusedDialogButton, press, pressShortcut } from "@/tests/keyboard";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { analysisSearch } from "@/utils/analysisSearch";
@@ -64,6 +64,7 @@ import {
   saveToFile,
 } from "@/utils/tabs";
 import * as tabs from "@/utils/tabs";
+import { useFocusedFieldCommit } from "@/hooks/useFocusedFieldCommit";
 import { useHotkeyList } from "@/hooks/useHotkeys";
 import { matchesHotkey } from "@/utils/hotkeys";
 import { MantineProvider } from "@mantine/core";
@@ -511,6 +512,7 @@ vi.mock("./SavePositionToNotebookModal", () => ({
   },
 }));
 vi.mock("./EditingCard", () => ({ default: () => null }));
+vi.mock("./SaveToTargetModal", () => ({ default: () => null }));
 vi.mock("@/components/tabs/TabCommands", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/tabs/TabCommands")>()),
   useTabCommands: () => ({ newAnalysis: () => undefined }),
@@ -2469,14 +2471,8 @@ describe("BoardAnalysis", () => {
     });
   });
 
-  function latestSaveHotkey(): () => void {
-    const keys = jotaiStore.get(keyMapAtom).SAVE_FILE.keys;
-    const hotkeys = vi.mocked(useHotkeyList);
-    const binding = hotkeys.mock.calls
-      .flatMap(([bindings]) => bindings)
-      .findLast(([bound]) => bound === keys);
-    if (!binding) throw new Error("BoardAnalysis registered no Save hotkey");
-    return () => binding[1](new KeyboardEvent("keydown"));
+  function pressSave() {
+    pressShortcut(jotaiStore.get(keyMapAtom).SAVE_FILE.keys);
   }
 
   test("a fileDraft tab does not auto-save", async () => {
@@ -2549,7 +2545,7 @@ describe("BoardAnalysis", () => {
 
     test("the first Save of a new line asks for its name before writing", async () => {
       await setOrigin({ kind: "fileDraft", file: repertoireFile });
-      await act(async () => latestSaveHotkey()());
+      await act(async () => pressSave());
 
       expect(nameModal()?.getAttribute("data-game-name-modal")).toBe("GameNameModal.SaveLine");
       expect(mocks.gameNameModal?.repertoire).toBe(true);
@@ -2574,7 +2570,7 @@ describe("BoardAnalysis", () => {
 
     test("cancelling the name dialog writes nothing and keeps the tab title", async () => {
       await setOrigin({ kind: "fileDraft", file: repertoireFile });
-      await act(async () => latestSaveHotkey()());
+      await act(async () => pressSave());
       await act(async () => mocks.gameNameModal!.onClose());
 
       expect(nameModal()).toBeNull();
@@ -2587,7 +2583,7 @@ describe("BoardAnalysis", () => {
 
     test("a new line saved without a name keeps its New game title", async () => {
       await setOrigin({ kind: "fileDraft", file: repertoireFile });
-      await act(async () => latestSaveHotkey()());
+      await act(async () => pressSave());
       await act(async () =>
         mocks.gameNameModal!.onConfirm({
           ...treeStore.getState().headers,
@@ -2608,7 +2604,7 @@ describe("BoardAnalysis", () => {
         kind: "databaseDraft",
         database: { id: { id: "database-token" }, kind: "database" },
       });
-      await act(async () => latestSaveHotkey()());
+      await act(async () => pressSave());
       expect(mocks.gameNameModal?.title).toBe("GameNameModal.SaveGame");
       expect(mocks.gameNameModal?.repertoire).toBe(false);
       expect(mocks.gameNameModal?.confirmLabel).toBe("Common.Save");
@@ -2625,7 +2621,7 @@ describe("BoardAnalysis", () => {
     });
 
     test("a stored game saves without asking", async () => {
-      await act(async () => latestSaveHotkey()());
+      await act(async () => pressSave());
       expect(nameModal()).toBeNull();
       await vi.waitFor(() => expect(mocks.writeGame).toHaveBeenCalledOnce());
     });
@@ -2781,13 +2777,13 @@ describe("BoardAnalysis", () => {
 
     // The stored game changed: the save refuses before writing and the conflict stays.
     mocks.readGame.mockResolvedValueOnce({ pgn: "", stamp: "f".repeat(64), revision: "x" });
-    await act(async () => latestSaveHotkey()());
+    await act(async () => pressSave());
     await vi.waitFor(() => expect(getFileFreshness(tabId).conflictReason).toBe("save-refused"));
     expect(mocks.writeGame).not.toHaveBeenCalled();
 
     // The stored game is still the tab's: the save lands and autosave runs again.
     mocks.readGame.mockResolvedValue({ pgn: "", stamp, revision: "y" });
-    await act(async () => latestSaveHotkey()());
+    await act(async () => pressSave());
     await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("verified"));
     expect(mocks.writeGame).toHaveBeenCalledOnce();
     await act(async () => treeStore.getState().setComment("Edited afterwards"));
@@ -2947,7 +2943,7 @@ describe("BoardAnalysis", () => {
     expect(mocks.writeGame).toHaveBeenCalledOnce();
     await act(async () => {
       treeStore.getState().setComment("Edit before the manual save");
-      latestSaveHotkey()();
+      pressSave();
     });
     await act(async () => {
       resolveWrite({ stamp: "b".repeat(64), revision: "r1" });
@@ -2967,7 +2963,7 @@ describe("BoardAnalysis", () => {
     await startAutosave();
     await vi.waitFor(() => expect(mocks.showNotification).toHaveBeenCalledOnce());
     await act(async () => {
-      latestSaveHotkey()();
+      pressSave();
     });
     await vi.waitFor(() => expect(mocks.writeGame).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(mocks.showNotification).toHaveBeenCalledTimes(2));
@@ -3209,7 +3205,7 @@ describe("BoardAnalysis", () => {
     mocks.writeGame.mockResolvedValueOnce({ stamp: null, revision: null });
 
     await act(async () => {
-      latestSaveHotkey()();
+      pressSave();
       await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("unverified"));
     });
 
@@ -3243,7 +3239,7 @@ describe("BoardAnalysis", () => {
       );
     });
     await act(async () => {
-      latestSaveHotkey()();
+      pressSave();
       await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("conflict"));
     });
     expect(mocks.writeDbGame).toHaveBeenCalledOnce();
@@ -3268,7 +3264,7 @@ describe("BoardAnalysis", () => {
     });
     const pgn = serializeStoreTree(treeStore);
     await act(async () => {
-      latestSaveHotkey()();
+      pressSave();
       await vi.waitFor(() => expect(mocks.showNotification).toHaveBeenCalled());
     });
 
@@ -3295,7 +3291,7 @@ describe("BoardAnalysis", () => {
       dirty: true,
       appendAttempted: true,
     });
-    await act(async () => latestSaveHotkey()());
+    await act(async () => pressSave());
     expect(mocks.writeGame).toHaveBeenCalledOnce();
     expect(mocks.issuePgnExportDestination).toHaveBeenCalledOnce();
     expect(serializeStoreTree(treeStore)).toBe(pgn);
@@ -3908,7 +3904,7 @@ describe("BoardAnalysis", () => {
     mocks.parsePGN.mockReturnValueOnce(parse.promise);
     await composed();
     await act(async () => {
-      latestSaveHotkey()();
+      pressSave();
     });
     expect(mocks.writeGame).toHaveBeenCalledOnce();
     await activate();
@@ -4486,6 +4482,32 @@ describe("BoardAnalysis", () => {
       removeFileFreshness(otherId);
     }
   });
+
+  test.each(["save", "saveTo", "print"] as const)(
+    "the %s command first stores what is typed in the focused field",
+    async (command) => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const fieldRoot = createRoot(host);
+      function Field() {
+        const ref = useRef<HTMLInputElement>(null);
+        useFocusedFieldCommit(ref, () => treeStore.getState().setComment("Typed so far"));
+        return <input ref={ref} />;
+      }
+      try {
+        await act(async () => fieldRoot.render(<Field />));
+        const field = host.querySelector("input")!;
+        field.focus();
+        expect(treeStore.getState().currentNode().comment).not.toBe("Typed so far");
+        await act(async () => void requestBoardCommand(jotaiStore, command));
+        expect(treeStore.getState().currentNode().comment).toBe("Typed so far");
+        expect(document.activeElement).toBe(field);
+      } finally {
+        await act(async () => fieldRoot.unmount());
+        host.remove();
+      }
+    },
+  );
 
   describe("print", () => {
     test.each([

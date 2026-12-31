@@ -22,13 +22,16 @@ function replaceKeyToken(keys: string, from: string, to: string): string {
 
 /**
  * Whether a binding holds Ctrl, Cmd or Alt, so pressing it can never be typing. Only such a
- * binding may act while a text field or editor has focus.
+ * binding may act while a text field or editor has focus. On macOS Option types characters, so
+ * Alt alone does not count there.
  */
 export function hasCommandModifier(keys: string): boolean {
+    const modifiers = ["ctrl", "control", "meta", "cmd", "mod"];
+    if (platform() !== "macos") modifiers.push("alt", "option");
     return keys
         .toLowerCase()
         .split("+")
-        .some((key) => ["ctrl", "control", "meta", "cmd", "mod", "alt", "option"].includes(key));
+        .some((key) => modifiers.includes(key));
 }
 
 /** A stored binding as a native menu accelerator, whose parser accepts "cmd" but not "meta". */

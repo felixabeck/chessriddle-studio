@@ -1,6 +1,7 @@
 import { Combobox, TextInput, useCombobox } from "@mantine/core";
 import { Calendar } from "@mantine/dates";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useRef, useState } from "react";
+import { useFocusedFieldCommit } from "@/hooks/useFocusedFieldCommit";
 import { pressedKey } from "@/utils/hotkeys";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { canonicalPgnDate } from "@/utils/pgnDate";
@@ -72,6 +73,9 @@ export function PgnDateInput({
     store(date);
   };
 
+  const inputRef = useRef<HTMLInputElement>(null);
+  useFocusedFieldCommit(inputRef, commit);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
     const escape = isPlainEscape(event.nativeEvent);
@@ -100,6 +104,7 @@ export function PgnDateInput({
     >
       <Combobox.DropdownTarget>
         <TextInput
+          ref={inputRef}
           variant="unstyled"
           autoComplete="off"
           placeholder={UNKNOWN_DATE}
