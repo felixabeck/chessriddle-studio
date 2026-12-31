@@ -1,5 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -13,6 +14,7 @@ vi.mock("react-i18next", () => ({
 const mocks = vi.hoisted(() => ({
   getOpeningFromName: vi.fn(),
   treeProps: [] as { name: string; sources: unknown[]; timeControls: unknown[] }[],
+  chartTooltip: undefined as ((props: object) => React.ReactNode) | undefined,
 }));
 vi.mock("@/components/databases/PlayerOpeningTree", () => ({
   AccountOpeningTree: (props: { name: string; sources: unknown[]; timeControls: unknown[] }) => {
@@ -83,9 +85,21 @@ vi.mock("recharts", () => ({
   Bar: ({ dataKey, stackId }: { dataKey: string; stackId?: string }) => (
     <div data-testid="activity-bar" data-key={dataKey} data-stack={stackId} />
   ),
-  BarChart: ({ data, children }: { data: MonthResults[]; children: React.ReactNode }) => (
+  BarChart: ({
+    data,
+    children,
+    onClick,
+  }: {
+    data: MonthResults[];
+    children: React.ReactNode;
+    onClick: (event: { activeLabel?: string }) => void;
+  }) => (
     <>
       <div data-testid="month-data">{JSON.stringify(data)}</div>
+      {data.map(({ name }) => (
+        <button key={name} data-bar={name} onClick={() => onClick({ activeLabel: name })} />
+      ))}
+      <button data-bar="none" onClick={() => onClick({})} />
       {children}
     </>
   ),
@@ -106,7 +120,10 @@ vi.mock("recharts", () => ({
   useChartWidth: () => undefined,
   usePlotArea: () => undefined,
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Tooltip: () => null,
+  Tooltip: ({ content }: { content: (props: object) => React.ReactNode }) => {
+    mocks.chartTooltip = content;
+    return null;
+  },
   XAxis: () => null,
   YAxis: () => null,
 }));
@@ -298,7 +315,7 @@ vi.mock("@/utils/treeReducer", () => ({ countMainPly: vi.fn(), defaultTree: vi.f
 
 import OpeningsPanel from "./OpeningsPanel";
 import { timezoneStubTakesEffect } from "@/tests/timezone";
-import OverviewPanel, { fillMissingMonths } from "./OverviewPanel";
+import OverviewPanel, { fillMissingMonths, resultsPerYear } from "./OverviewPanel";
 import RatingsPanel from "./RatingsPanel";
 import type { MonthResults } from "./overviewStatistics";
 
@@ -473,6 +490,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  mocks.chartTooltip = undefined;
 });
 
 afterEach(async () => {
@@ -552,6 +570,7 @@ describe.runIf(canStubTimezone).each(["America/New_York", "Europe/Berlin"])(
           { name: "2026-00", count: 2 },
           { name: "2026-13", count: 3 },
           { name: "2026-9", count: 4 },
+          { name: "0000-01", count: 6 },
           { name: "2026-09suffix", count: 5 },
         ],
         expected: [],
@@ -638,6 +657,181 @@ test("Overview year aggregation beyond 36 months preserves each result sum", asy
     { name: "2024", count: 0, won: 0, drawn: 0, lost: 0 },
     { name: "2025", count: 8, won: 5, drawn: 2, lost: 1 },
   ]);
+});
+
+/** One won game per date; `600+0` is rapid on Lichess and `180+0` is blitz. */
+function gamesOn(...dates: [date: string, timeControl?: string][]): PlayerGameInfo {
+  const [site] = duplicatedDailyStatistics.site_stats_data;
+  return {
+    fide_id: null,
+    site_stats_data: [
+      {
+        ...site,
+        daily: dates.map(([date, time_control = "600+0"]) => ({
+          ...site.daily[0],
+          date,
+          time_control,
+          won: 1,
+          drawn: 0,
+          lost: 0,
+        })),
+        colors: dates.map(([, time_control = "600+0"]) => ({
+          ...site.colors[0],
+          time_control,
+          won: 1,
+          drawn: 0,
+          lost: 0,
+        })),
+      },
+    ],
+  };
+}
+
+const chartBars = () =>
+  (
+    JSON.parse(
+      container.querySelector("[data-testid='month-data']")!.textContent!,
+    ) as MonthResults[]
+  ).map(({ name, count }) => `${name}:${count}`);
+async function press(selector: string) {
+  await act(async () => container.querySelector<HTMLButtonElement>(selector)!.click());
+}
+const tooltipOf = (label: string) =>
+  renderToStaticMarkup(mocks.chartTooltip!({ active: true, payload: [{ dataKey: "won" }], label }));
+
+test("a chosen year gives way when the time control leaves no game in it, and stays otherwise", async () => {
+  await render(
+    <OverviewPanel
+      playerKey="Magnus"
+      info={gamesOn(["2012.01.05", "180+0"], ["2018.02.01"], ["2018.03.01", "180+0"])}
+      isDatabase
+    />,
+  );
+  await press("[data-bar='2012']");
+  expect(chartBars()).toContain("2012-01:1");
+  expect(chartBars().every((bar) => bar.startsWith("2012-"))).toBe(true);
+
+  await press("[data-testid='select-rapid']");
+  expect(chartBars()).toEqual(["2018-02:1"]);
+
+  await press("[data-testid='select-any']");
+  expect(chartBars().every((bar) => bar.startsWith("2012-"))).toBe(true);
+
+  await press("[data-bar='2012-01']");
+  await press("[data-bar='2018']");
+  expect(chartBars()).toContain("2018-03:1");
+  expect(tooltipOf("2018-02")).toContain("Home.Personal.Chart.OpenYears");
+  await press("[data-testid='select-rapid']");
+  expect(chartBars()).toEqual(["2018-02:1"]);
+  // These months are the whole chart, so a click has nothing to open or leave.
+  expect(tooltipOf("2018-02")).not.toContain("Home.Personal.Chart");
+  await press("[data-bar='2018-02']");
+  await press("[data-testid='select-any']");
+  expect(chartBars()).toContain("2018-03:1");
+});
+
+test("a chosen year gives way to another player who has only empty months in it", async () => {
+  await render(
+    <OverviewPanel playerKey="A" info={gamesOn(["2012.01.05"], ["2018.02.01"])} isDatabase />,
+  );
+  await press("[data-bar='2012']");
+
+  await render(
+    <OverviewPanel playerKey="B" info={gamesOn(["2010.05.01"], ["2014.05.01"])} isDatabase />,
+  );
+  const years = ["2010:1", "2011:0", "2012:0", "2013:0", "2014:1"];
+  expect(chartBars()).toEqual(years);
+  expect(tooltipOf("2014")).toContain("Home.Personal.Chart.OpenMonths");
+  expect(tooltipOf("2012")).not.toContain("Home.Personal.Chart");
+  await press("[data-bar='2012']");
+  expect(chartBars()).toEqual(years);
+
+  await press("[data-bar='2014']");
+  expect(chartBars()).toContain("2014-05:1");
+  // A click beside the bars names no month and keeps the view.
+  await press("[data-bar='none']");
+  expect(chartBars()).toContain("2014-05:1");
+});
+
+test("the games chart counts games dated only by year and keeps the year view for them", async () => {
+  await render(
+    <OverviewPanel
+      playerKey="A"
+      info={gamesOn(["1950.??.??"], ["1950.??.??"], ["1951.06.??"], ["1951.07.02"], ["????.??.??"])}
+      isDatabase
+    />,
+  );
+  // Two months alone would be drawn as months, which would hide the games of 1950.
+  expect(chartBars()).toEqual(["1950:2", "1951:2"]);
+
+  expect(tooltipOf("1950")).toContain("1950");
+  expect(tooltipOf("1950")).not.toContain("Home.Personal.Chart");
+  await press("[data-bar='1950']");
+  expect(chartBars()).toEqual(["1950:2", "1951:2"]);
+
+  expect(tooltipOf("1951")).toContain("Home.Personal.Chart.OpenMonths");
+  await press("[data-bar='1951']");
+  expect(chartBars()).toEqual(["1951-06:1", "1951-07:1"]);
+  await press("[data-bar='1951-06']");
+  expect(chartBars()).toEqual(["1950:2", "1951:2"]);
+
+  // The click on 1950 chose nothing that could open later, when 1950 has a month.
+  await press("[data-bar='1950']");
+  await render(
+    <OverviewPanel playerKey="B" info={gamesOn(["1950.02.??"], ["1955.02.??"])} isDatabase />,
+  );
+  expect(chartBars()).toHaveLength(6);
+});
+
+test("a short chart over two years still narrows to one year and says how to go back", async () => {
+  await render(
+    <OverviewPanel playerKey="A" info={gamesOn(["2025.12.05"], ["2026.01.02"])} isDatabase />,
+  );
+  expect(tooltipOf("2025-12")).toContain("Home.Personal.Chart.OpenMonths");
+  await press("[data-bar='2025-12']");
+  expect(chartBars()).toEqual(["2025-12:1"]);
+  expect(tooltipOf("2025-12")).toContain("Home.Personal.Chart.OpenYears");
+  await press("[data-bar='2025-12']");
+  expect(chartBars()).toEqual(["2025-12:1", "2026-01:1"]);
+});
+
+test("a game without any date leaves a short chart in months", async () => {
+  await render(
+    <OverviewPanel
+      playerKey="A"
+      info={gamesOn(["1951.06.??"], ["1951.07.02"], ["????.??.??"])}
+      isDatabase
+    />,
+  );
+  expect(chartBars()).toEqual(["1951-06:1", "1951-07:1"]);
+  expect(tooltipOf("1951-06")).not.toContain("Home.Personal.Chart");
+
+  // Nor does a click choose 1951 unseen, for a player with a longer chart to open in it.
+  await press("[data-bar='1951-06']");
+  await render(
+    <OverviewPanel playerKey="B" info={gamesOn(["1951.02.??"], ["1955.02.??"])} isDatabase />,
+  );
+  expect(chartBars()).toHaveLength(5);
+});
+
+test("resultsPerYear counts every game that states a year and fills the years between", () => {
+  expect(
+    resultsPerYear([
+      { name: "1953-??", count: 4, won: 1, drawn: 2, lost: 1 },
+      { name: "1950-??", count: 3, won: 1, drawn: 1, lost: 1 },
+      { name: "1950-04", count: 2, won: 0, drawn: 0, lost: 2 },
+      { name: "1951", count: 1, won: 1, drawn: 0, lost: 0 },
+      { name: "????-??", count: 7, won: 7, drawn: 0, lost: 0 },
+      { name: "0000-00", count: 5, won: 5, drawn: 0, lost: 0 },
+      { name: "1951/05", count: 6, won: 6, drawn: 0, lost: 0 },
+    ]),
+  ).toEqual([
+    { name: "1950", count: 5, won: 1, drawn: 1, lost: 3 },
+    { name: "1951", count: 1, won: 1, drawn: 0, lost: 0 },
+    { name: "1952", count: 0, won: 0, drawn: 0, lost: 0 },
+    { name: "1953", count: 4, won: 1, drawn: 2, lost: 1 },
+  ]);
+  expect(resultsPerYear([{ name: "????-??", count: 1, won: 1, drawn: 0, lost: 0 }])).toEqual([]);
 });
 
 test("fillMissingMonths preserves result fields and fills every result with zero", () => {
@@ -1311,10 +1505,6 @@ function openingNames(prefix: string) {
     .filter((name) => name.startsWith(`${prefix} `))
     .map((name) => name.slice(2));
 }
-async function press(selector: string) {
-  await act(async () => container.querySelector<HTMLButtonElement>(selector)!.click());
-}
-
 test("Openings orders each colour by score with rarely played openings last", async () => {
   await render(<OpeningsPanel playerKey="Magnus" info={sortableOpenings} isDatabase />);
   expect(openingNames("W")).toEqual([

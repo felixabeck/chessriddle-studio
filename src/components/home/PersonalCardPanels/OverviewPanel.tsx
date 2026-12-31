@@ -32,8 +32,20 @@ import {
 } from "./overviewStatistics";
 import { useTimeControlFilter } from "./useTimeControlFilter";
 
+/** Beyond this many months the chart shows years. */
+const MAX_MONTH_BARS = 36;
+
+function statesMonth({ name }: MonthResults): boolean {
+  return /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(name);
+}
+
+/** The year of a `YYYY`, `YYYY-MM` or `YYYY-??` name; 0000 and ???? state none. */
+function statedYear(name: string): number | null {
+  return Number(/^\d{4}(?=-|$)/.exec(name)?.[0]) || null;
+}
+
 export function fillMissingMonths(data: MonthResults[]): MonthResults[] {
-  const validData = data.filter(({ name }) => /^\d{4}-(0[1-9]|1[0-2])$/.test(name));
+  const validData = data.filter(statesMonth);
   if (validData.length === 0) return [];
 
   validData.sort((a, b) => a.name.localeCompare(b.name));
@@ -57,26 +69,34 @@ export function fillMissingMonths(data: MonthResults[]): MonthResults[] {
   );
 }
 
-function mergeYears(data: MonthResults[]): MonthResults[] {
-  const yearCounts = new Map<string, MonthResults>();
+/** Every game that states a year, with or without a month, and the empty years in between. */
+export function resultsPerYear(data: MonthResults[]): MonthResults[] {
+  const years = new Map<number, MonthResults>();
 
   for (const item of data) {
-    const year = item.name.slice(0, 4);
-    const previous = yearCounts.get(year);
-    if (!previous) {
-      yearCounts.set(year, { ...item, name: year });
-      continue;
-    }
-    yearCounts.set(year, {
-      name: year,
+    const year = statedYear(item.name);
+    if (year === null) continue;
+    const previous = years.get(year) ?? emptyYear(year);
+    years.set(year, {
+      name: previous.name,
       count: previous.count + item.count,
       won: previous.won + item.won,
       drawn: previous.drawn + item.drawn,
       lost: previous.lost + item.lost,
     });
   }
+  if (years.size === 0) return [];
 
-  return Array.from(yearCounts.values());
+  const first = Math.min(...years.keys());
+  const last = Math.max(...years.keys());
+  return Array.from(
+    { length: last - first + 1 },
+    (_, index) => years.get(first + index) ?? emptyYear(first + index),
+  );
+}
+
+function emptyYear(year: number): MonthResults {
+  return { name: year.toString().padStart(4, "0"), count: 0, won: 0, drawn: 0, lost: 0 };
 }
 
 function OverviewPanel({
@@ -297,9 +317,8 @@ const DateChartTooltip = ({
   active,
   payload,
   label,
-  isYearSelected,
-}: TooltipContentProps<ValueType, NameType> & { isYearSelected: boolean }) => {
-  const { t } = useTranslation();
+  hint,
+}: TooltipContentProps<ValueType, NameType> & { hint: string | null }) => {
   if (active && payload && payload.length) {
     return (
       <div
@@ -322,9 +341,11 @@ const DateChartTooltip = ({
             }}
           >{`${entry.name} : ${entry.value}`}</p>
         ))}
-        <p style={{ fontSize: "0.75rem", margin: "0", color: "var(--mantine-color-dimmed)" }}>
-          {t(isYearSelected ? "Home.Personal.Chart.OpenMonths" : "Home.Personal.Chart.OpenYears")}
-        </p>
+        {hint && (
+          <p style={{ fontSize: "0.75rem", margin: "0", color: "var(--mantine-color-dimmed)" }}>
+            {hint}
+          </p>
+        )}
       </div>
     );
   }
@@ -336,22 +357,47 @@ function DateChart({ dataPerMonth }: { dataPerMonth: MonthResults[] }) {
   const { t } = useTranslation();
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
 
-  let data = fillMissingMonths(dataPerMonth);
+  const months = fillMissingMonths(dataPerMonth);
+  const yearsWithMonths = new Set(
+    dataPerMonth.filter(statesMonth).map(({ name }) => statedYear(name)),
+  );
+  // The filters or the player can change under a chosen year. Without a month to show for it,
+  // the chart falls back to the normal view instead of turning empty.
+  const shownYear =
+    selectedYear !== null && yearsWithMonths.has(selectedYear) ? selectedYear : null;
+  const hasYearOnlyGames = dataPerMonth.some(
+    (item) => !statesMonth(item) && statedYear(item.name) !== null,
+  );
+  const startsWithYears = hasYearOnlyGames || months.length > MAX_MONTH_BARS;
+  // The months of a single year are the whole chart: a click could neither open nor leave a year.
+  const canChooseYear = startsWithYears || yearsWithMonths.size > 1;
 
-  if (selectedYear) {
-    data = data.filter((obj) => obj.name.startsWith(selectedYear.toString()));
-  } else if (data.length > 36) {
-    data = mergeYears(data);
+  let data = months;
+  if (shownYear !== null) {
+    data = months.filter((item) => statedYear(item.name) === shownYear);
+  } else if (startsWithYears) {
+    data = resultsPerYear(dataPerMonth);
   }
+
+  const clickHint = (label: unknown) => {
+    if (!canChooseYear) return null;
+    if (shownYear !== null) return t("Home.Personal.Chart.OpenYears");
+    return yearsWithMonths.has(statedYear(String(label)))
+      ? t("Home.Personal.Chart.OpenMonths")
+      : null;
+  };
 
   return (
     <ResponsiveContainer width="100%" height={300}>
       <BarChart
         data={data}
         onClick={(e) => {
-          const year = Number.parseInt(e.activeLabel?.toString() ?? "", 10);
-          if (year) {
-            setSelectedYear((prev) => (prev === year ? null : year));
+          if (!canChooseYear) return;
+          const year = statedYear(String(e.activeLabel));
+          if (shownYear !== null) {
+            if (year !== null) setSelectedYear(null);
+          } else if (year !== null && yearsWithMonths.has(year)) {
+            setSelectedYear(year);
           }
         }}
       >
@@ -359,9 +405,7 @@ function DateChart({ dataPerMonth }: { dataPerMonth: MonthResults[] }) {
         <XAxis dataKey="name" />
         <YAxis />
         <Tooltip
-          content={(props) => (
-            <DateChartTooltip {...props} isYearSelected={selectedYear === null} />
-          )}
+          content={(props) => <DateChartTooltip {...props} hint={clickHint(props.label)} />}
           cursor={{
             fill: "var(--mantine-color-default-border)",
             stroke: "1px solid var(--chart-grid-color)",
