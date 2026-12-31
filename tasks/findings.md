@@ -45752,7 +45752,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A link handoff test fails on a slow Windows runner because it waits only 0.3 seconds for the answer
 
-* **ID:** f-20261231-13 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-13 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 0515c979-c9b5-4af1-916c-bef596bcd235
 * **Impact class:** tooling
 * **CI run:** 52983936020
@@ -45765,3 +45765,6 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** One set of generous limits for every test that expects an answer; `FAST` only where a deadline is meant to pass.
 * **Proof:** The module's tests pass; an owner that answers after half a second turns the test red with the old limits and leaves it green with the new ones.
 * **Prior art:** f-20261128-12 widened the limits of `a_refused_connect_is_retried` alone, for the same reason; the other tests kept the short ones.
+* **Closed (2026-12-31):** 32d51ad47. Every test of the handoff that needs an answer from a listening owner shares the limits `PATIENT` and `PATIENT_OWNER`; `FAST` stays where a deadline or a refusal is expected. `nothing_is_sent_twice_once_bytes_have_left` ends its listener by a signal instead of after 900 ms. The two tests through the public `HandoffOwner::start` keep the production owner deadline of 2 s on purpose. Production code is unchanged.
+* **Proof:** with an owner that takes 500 ms (temporary sleep in the test's intake) 5 of the 18 tests are red under the old limits and all are green under the new ones. A delivery that sends again after an unanswered exchange turns the changed test red. The Windows runner itself is proven only by the next `Test` run. Lenses on agy: correctness, root-cause, tests, platform-semantics; round 1 asked for the completed proof and one more test, the closure approved.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"5ed7254ffb4c56b6d847df67c4b2bfb9faed770660eb70810e59d5bd049e6e7f","header_sha256":"6af0f689b7fdde4ec88335cafd3c6fb8ed5f2a50ebfd5dff157d125a00bba9ac","header_status":"handled","input_sha256":"76b436a847c170c3a13aec310bf294dcd58122eacbbca6c2f154fd2dc05d2b48","kind":"mutation-receipt","operation":"8390cad834987331bd21e367785677b337e6b925f1db69eeaf9a675871ec88f4","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-13"],"target":"f-20261231-13","v":1} -->
