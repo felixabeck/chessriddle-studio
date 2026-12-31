@@ -45719,3 +45719,49 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 * **Duplicate of f-20261231-10.** Another session repaired the same test at the same time; its commit 0c843ef1a ("test(feedback): read the screenshot's own bytes, not the shown image") is the one on master, and the commit named above was dropped.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"7e5f9f4a524880458eb42c9f1f76a823161783408b495669235c5628177bcde0","input_sha256":"ae366635893f7c68bc9ee1d859979369c6cd980f68b6af2ce4089f1ad8e80d71","kind":"mutation-receipt","operation":"3189be6c3fadc904722b59ddd46e37c584a621cfba5bea44645c5d023e4553c8","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-09"],"target":"f-20261231-09","v":1} -->
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### A game deletion that fails is never reported once its tab was left
+
+* **ID:** f-20261231-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 0515c979-c9b5-4af1-916c-bef596bcd235
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-31, root-cause lens on the diff for f-20261230-88.
+* **Where:** src/components/databases/useDeleteDatabaseGame.ts:61 (refresh failure only while mounted), :85-92 (stale game only while mounted), :96 (every other failure only while mounted); its comment "Notices stop once the owner unmounts"
+* **Defect:** Deleting a game goes on after the player left the database tab, but a refusal or failure is then dropped. This is the same loss that f-20261230-88 removed from the actions on a games file (src/components/library/LinkedCollection.tsx).
+* **Failure scenario:** The player deletes a game from a large linked file and goes to another tab while the file is written. The write fails because the disk is full, or the game had changed. Nothing appears, and the player believes the game is gone.
+* **Fix direction:** Always notify, and name the database or file in the title, because another one may be on screen by then. Keep the mounted check for the hook's own state (setDeleting, onRefreshed). Correct the comment.
+* **Proof:** A test that rejects the deletion after the hook's owner was unmounted: one message with the name; the same with the owner still there.
+* **Prior art:** f73533fe2 (2026-12-06) wrote the comment; no decision gives a reason for the silence. Related: f-20261230-88.
+
+### A board turned in the Library's game preview is silently not saved when another file is selected at once
+
+* **ID:** f-20261231-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 0515c979-c9b5-4af1-916c-bef596bcd235
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-31, root-cause lens on the diff for f-20261230-88.
+* **Where:** src/components/files/FileCard.tsx:228, :232 and :256 (failures reported only while mounted), in persistPreviewOrientation; the preview that called it only resets its own state
+* **Defect:** Turning the board in the preview writes the orientation into the file. The write goes on after the player selects another file, but a failure or a refusal because the game had changed is then dropped. This is the same loss that f-20261230-88 removed from the actions on a games file (src/components/library/LinkedCollection.tsx).
+* **Failure scenario:** The player turns the board of a chapter in a large file and clicks the next file. The write fails or the file was changed by another program. Nothing appears, and the chapter opens from the old side next time.
+* **Fix direction:** Always notify, and name the file in the title. Keep the mounted check for the card's own state (preview identity, rows, reload).
+* **Proof:** A test that rejects the write after the card was unmounted: one message with the file's name; the same with the card still there.
+* **Prior art:** Related: f-20261230-88 and the entry on game deletions filed the same day (src/components/databases/useDeleteDatabaseGame.ts). No decision gives a reason for the silence.
+
+### A link handoff test fails on a slow Windows runner because it waits only 0.3 seconds for the answer
+
+* **ID:** f-20261231-13 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 0515c979-c9b5-4af1-916c-bef596bcd235
+* **Impact class:** tooling
+* **CI run:** 52983936020
+* **Repair owner:** 0515c979-c9b5-4af1-916c-bef596bcd235 on tuxedo-atlas, 2026-12-31T15:26:00Z
+* **First red:** Test run 52983936020 on 774d0d55d, job rust-windows-test; the run before it on 96ff5cff7 is green.
+* **Found by:** Claude Code (Opus 5.6), 2026-12-31, remote CI check before the push for f-20261230-88.
+* **Where:** src-tauri/src/infra/game_link_handoff.rs, `a_delivered_link_is_enqueued_once_and_accepted` (:598) and every other test that expects a listening owner to answer under the `FAST` limits
+* **Defect:** `FAST` gives the owner 300 ms to answer and 100 ms to accept. These limits are meant for tests that wait for a deadline to pass. The tests that expect an answer use them too, so a stalled runner turns them red.
+* **Failure scenario:** The test panicked with `Failed("the running instance did not answer")` instead of `Accepted` after 0.53 s. Every code push from every session is refused while the job is red. The commits of that push did not touch the handoff.
+* **Fix direction:** One set of generous limits for every test that expects an answer; `FAST` only where a deadline is meant to pass.
+* **Proof:** The module's tests pass; an owner that answers after half a second turns the test red with the old limits and leaves it green with the new ones.
+* **Prior art:** f-20261128-12 widened the limits of `a_refused_connect_is_retried` alone, for the same reason; the other tests kept the short ones.
