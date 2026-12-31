@@ -24524,3 +24524,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** An index is built again from its file, everything else is not. d-20261225-21 stands: no listing removes a record of a file deleted outside Studio. Reversal path: refuse every file with a record again in `replaceable_owner`.
 * **Decided by:** Claude Code (Opus 5.6), drain session ae81ba2a, 2026-12-31 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7c57f0ef760c81370086ba970056cb548acf0e55b6e46147f4cb87d0244b37dd","input_sha256":"a11e75b7015ba818dee2135df9aa4eeeafb08e4b27af76d110b264f217ade901","kind":"mutation-receipt","operation":"46ea6e170dfbcddb4560cda771630d2aad317f9a98eac5f4f4aa23e8e5b9c4a6","options":{"section":null},"request_id_sha256":null,"results":["d-20261231-12"],"target":"decisions-ledger","v":1} -->
+
+### d-20261231-14 — How does the Coach name one of several variations that start with the same move?
+
+* **Question:** f-20261231-14: a move inside a variation is named by its SAN moves, which cannot tell two lines of one fork with the same first move apart.
+* **Governs:** src-tauri/src/db/game_comment_edit.rs, src-tauri/src/coach/game_comment_tools.rs, src/utils/coach/trainOneMoveTool.ts, f-20261231-14
+* **Chosen:** The step carries its number among the equal moves of its fork, from 1 in the order of the game's text and with the fork's own next move included: `Nxb5[2]`. A bare step stays refused, and the refusal lists the numbered lines. A write that deletes a variation and names a numbered step holds nothing else.
+* **Rejected:** Stable node ids: a stored game has none, so every read and write would need them added. A separate index field: a line can pass several such forks, and a number in the step reads back in the same form. Taking the first match: it writes into the wrong line without a word.
+* **Reason:** The Coach reads the game's text, so it can count there, and the refusal gives it the numbers. Reversal path: revert the commit "fix(coach): reach each of several variations that start with the same move".
+* **Decided by:** Claude Code (Opus 5.6), interactive session, full auto, 2026-12-31 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"679758bb1fc1c5239a2d47f2b2dfb7d63c2101dd550f5c98db4c6fe40f89e7a0","input_sha256":"9d214f9ea87444562013691b788c1736c0640493270518ce15f08914074e9849","kind":"mutation-receipt","operation":"6021e38c0c1b1c3a787dcef21f0dfacbd5c137e8bba08e63020ccab105adb27f","options":{"section":null},"request_id_sha256":null,"results":["d-20261231-14"],"target":"decisions-ledger","v":1} -->
