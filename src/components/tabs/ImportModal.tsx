@@ -558,6 +558,7 @@ export default function ImportModal({
       opened={openModal}
       onClose={() => {
         if (loading || photoReading) return;
+        setSubmitError("");
         setOpenModal(false);
       }}
       title={t("Home.Card.ImportGame.Title")}
@@ -578,7 +579,9 @@ export default function ImportModal({
               id={mode.id}
               isSelected={importType === mode.id}
               setSelected={(value) => {
-                if (!loading && !photoReading) setImportType(value);
+                if (loading || photoReading) return;
+                setSubmitError("");
+                setImportType(value);
               }}
               Header={<Text ta="center">{mode.label}</Text>}
             />
@@ -602,7 +605,7 @@ export default function ImportModal({
           </Button>
 
           {submitError && (
-            <Text c="danger" size="sm" mt="xs">
+            <Text c="danger" size="sm" mt="xs" role="alert">
               {submitError}
             </Text>
           )}

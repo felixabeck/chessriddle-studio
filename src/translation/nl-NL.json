@@ -4362,6 +4362,8 @@
     "Settings.ScrollThroughMoves": "Door zetten scrollen",
     "Settings.ScrollThroughMoves.Desc": "Scrollen door de zetten op het schaakbord in- of uitschakelen",
     "Settings.Search.NoResults": "Geen instellingen gevonden voor \"{{query}}\"",
+    "Settings.Search.Results_one": "{{count}} instelling gevonden",
+    "Settings.Search.Results_other": "{{count}} instellingen gevonden",
     "Settings.SnapArrows": "Pijlen uitlijnen",
     "Settings.SnapArrows.Desc": "Pijlen op geldige zetten uitlijnen",
     "Settings.Sound": "Geluid",

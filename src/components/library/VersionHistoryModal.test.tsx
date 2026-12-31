@@ -290,7 +290,24 @@ describe("VersionHistoryModal", () => {
     expect(fileWriteRevision(file)).toBe(before + 1);
     expect(tauriMock.listVersions).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("so you can undo this");
-    expect(container.textContent).toContain("Do not retry");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Do not retry");
+  });
+
+  it("announces that the versions could not be read", async () => {
+    tauriMock.listVersions.mockRejectedValue(new Error("store unreadable"));
+    await render(
+      <VersionHistoryModal
+        opened
+        onClose={() => {}}
+        source={{ kind: "file", file }}
+        name="Repertoire White"
+        copyDestination={() => {
+          throw new Error("unused");
+        }}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
   });
 });
 

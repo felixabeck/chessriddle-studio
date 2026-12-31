@@ -4362,6 +4362,8 @@
     "Settings.ScrollThroughMoves": "Züge durchscrollen",
     "Settings.ScrollThroughMoves.Desc": "Aktiviere oder deaktiviere das Durchscrollen von Zügen auf dem Schachbrett",
     "Settings.Search.NoResults": "Keine Einstellungen für \"{{query}}\" gefunden",
+    "Settings.Search.Results_one": "{{count}} Einstellung gefunden",
+    "Settings.Search.Results_other": "{{count}} Einstellungen gefunden",
     "Settings.SnapArrows": "Pfeile einrasten",
     "Settings.SnapArrows.Desc": "Pfeile auf gültige Züge einrasten",
     "Settings.Sound": "Ton",

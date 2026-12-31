@@ -31,9 +31,9 @@ vi.mock("@mantine/core", () => ({
   Text: ({ children, ...props }: any) => <p {...props}>{children}</p>,
 }));
 vi.mock("../common/AppModal", () => ({
-  default: ({ opened, children, onClose, pending }: any) =>
+  default: ({ opened, children, onClose, pending, title }: any) =>
     opened ? (
-      <div role="dialog" data-pending={String(!!pending)}>
+      <div role="dialog" aria-label={title} data-pending={String(!!pending)}>
         <button type="button" aria-label="outside" onClick={onClose} />
         {children}
       </div>
@@ -109,7 +109,13 @@ test("lists tab names and marks uninspectable tabs", async () => {
   await renderModal({ failClosed: false, tabs: blocking });
   const items = [...host.querySelectorAll("li")].map((item) => item.textContent);
   expect(items).toEqual(["Current", "Tab.QuitUninspectable:Other"]);
-  expect(host.textContent).toContain("Tab.UnsavedChanges");
+  expect(host.querySelector("[role=dialog]")?.getAttribute("aria-label")).toBe(
+    "Tab.UnsavedChanges",
+  );
+  expect([...host.querySelectorAll("p")].map((line) => line.textContent)).toEqual([
+    "Tab.UnsavedChangesQuit",
+  ]);
+  expect(document.activeElement).toBe(button("Common.Cancel"));
   expect(host.textContent).toContain("Tab.UnsavedChangesQuit");
 });
 
@@ -243,7 +249,9 @@ test("a pending save locks the dialog, and a blocked save names the tab and the 
     finish({ kind: "blocked", tab: blocking[0]!, reason: "failed", message: "disk full" }),
   );
   expect(host.querySelector("[role=dialog]")?.getAttribute("data-pending")).toBe("false");
-  expect(host.textContent).toContain("Tab.QuitSaveFailed:Current:disk full");
+  expect(host.querySelector("[role=alert]")?.textContent).toBe(
+    "Tab.QuitSaveFailed:Current:disk full",
+  );
   expect(button("Common.Cancel")?.disabled).toBe(false);
 });
 

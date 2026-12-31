@@ -4197,6 +4197,7 @@
     "Settings.ScrollThroughMoves": "スクロールで手を移動",
     "Settings.ScrollThroughMoves.Desc": "チェス盤上のスクロールで手を進めたり戻したりできるようにします",
     "Settings.Search.NoResults": "「{{query}}」に一致する設定はありません",
+    "Settings.Search.Results_other": "{{count}} 件の設定が見つかりました",
     "Settings.SnapArrows": "矢印を手に合わせる",
     "Settings.SnapArrows.Desc": "矢印を有効な手に合わせます",
     "Settings.Sound": "サウンド",

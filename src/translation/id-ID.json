@@ -4197,6 +4197,7 @@
     "Settings.ScrollThroughMoves": "Gulir langkah",
     "Settings.ScrollThroughMoves.Desc": "Aktifkan atau nonaktifkan menggulir langkah di papan catur",
     "Settings.Search.NoResults": "Tidak ditemukan pengaturan untuk \"{{query}}\"",
+    "Settings.Search.Results_other": "{{count}} pengaturan ditemukan",
     "Settings.SnapArrows": "Panah menempel",
     "Settings.SnapArrows.Desc": "Tempelkan panah ke langkah yang sah",
     "Settings.Sound": "Suara",

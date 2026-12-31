@@ -3,8 +3,10 @@ import {
   libraryClasses,
   LibraryRowActions,
 } from "@/components/library/presentation";
-import { Box, Button, Group, Loader, Rating, Stack, Text } from "@mantine/core";
+import { Box, Button, Group, Loader, Stack, Text } from "@mantine/core";
+import { Star } from "lucide-react";
 import { DatabaseIcon } from "@/components/common/iconCatalog";
+import { IconAction } from "@/components/common/IconAction";
 import { useTranslation } from "react-i18next";
 import { databaseHandleKey, sameDatabaseHandle } from "@/utils/db";
 import { databaseDisplayName } from "./databaseLookup";
@@ -37,6 +39,7 @@ export function DatabaseLibraryRow({
 }) {
   const { t } = useTranslation();
   const key = databaseHandleKey(item.file);
+  const isReference = sameDatabaseHandle(library.referenceDatabase, item.file);
   const transient = item.type === "error" && !!item.transient;
   // The same icons as a file row. The delete confirmation acts on the selected database,
   // so the icon selects its own row first.
@@ -114,14 +117,16 @@ export function DatabaseLibraryRow({
         transient ? undefined : (
           <Group justify="space-between" gap="xs" wrap="wrap">
             {item.type === "success" && (
-              <Rating
-                aria-label={t("Databases.Settings.ReferenceDatabase")}
-                value={sameDatabaseHandle(library.referenceDatabase, item.file) ? 1 : 0}
-                count={1}
-                onChange={() => {
-                  library.changeReferenceDatabase(item.file);
-                }}
-              />
+              <IconAction
+                label={t("Databases.Settings.ReferenceDatabase")}
+                pressed={isReference}
+                variant="subtle"
+                color={isReference ? "gold" : "gray"}
+                size="sm"
+                onClick={() => library.changeReferenceDatabase(item.file)}
+              >
+                <Star size={16} fill={isReference ? "currentColor" : "none"} aria-hidden />
+              </IconAction>
             )}
             {/* On a narrow card the icons wrap below the button rather than squeeze it. */}
             <Group gap={4} wrap="wrap" justify="flex-end" ml="auto" miw={0}>

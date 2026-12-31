@@ -135,11 +135,16 @@ test("Merge requires two committed players and editing either selection disables
     (button) => button.textContent === "Databases.Settings.Merge",
   )!;
   expect(inputs).toHaveLength(2);
+  // The label tells which player is replaced, so it must not vanish with an entered name.
+  const labels = () => [...inputs].map((input) => input.labels?.[0]?.textContent);
+  expect(labels()).toEqual(["Databases.Player.One", "Databases.Player.Two"]);
+  expect([...inputs].map((input) => input.hasAttribute("data-autofocus"))).toEqual([true, false]);
   expect(merge.disabled).toBe(true);
   await selectPlayer(inputs[0], "Ada");
   expect(merge.disabled).toBe(true);
   await selectPlayer(inputs[1], "Bea");
   expect(merge.disabled).toBe(false);
+  expect(labels()).toEqual(["Databases.Player.One", "Databases.Player.Two"]);
 
   for (const [input, name] of [
     [inputs[0], "Ada"],

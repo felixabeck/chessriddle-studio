@@ -117,6 +117,14 @@ async function click(element: HTMLElement) {
   });
 }
 
+it("announces that the space used could not be read", async () => {
+  mocks.versionHistoryOverview.mockRejectedValue(new Error("store unreadable"));
+  await render();
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    "The action could not be completed. Please try again.",
+  );
+});
+
 it("shows the space used and restores a removed file's version into the Library root", async () => {
   mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "file", entry: {} });
   await render();

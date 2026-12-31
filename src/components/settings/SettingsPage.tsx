@@ -1233,6 +1233,10 @@ export default function Page() {
           }}
           style={{ flex: 1, maxWidth: 400 }}
         />
+        {/* Stays mounted, so that a screen reader announces what a search changes on the page. */}
+        <VisuallyHidden role="status" data-deliberate-crop>
+          {filteredSettings && t("Settings.Search.Results", { count: filteredSettings.length })}
+        </VisuallyHidden>
       </Group>
       {filteredSettings ? (
         <ScrollArea flex={1} px="md" viewportRef={searchViewportRef}>

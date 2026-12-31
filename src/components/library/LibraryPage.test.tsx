@@ -570,9 +570,17 @@ test("contained database footer actions preserve database selection and never ne
   const open = button("Open database");
   expect(selection.contains(open)).toBe(false);
   expect(selection.parentElement?.contains(open)).toBe(true);
-  const favourite = databaseRow.querySelector<HTMLInputElement>('input[type="radio"][value="1"]')!;
-  expect(favourite).not.toBeNull();
-  await click(databaseRow.querySelector<HTMLLabelElement>(`label[for="${favourite.id}"]`)!);
+  const favourite = databaseRow.querySelector<HTMLButtonElement>(
+    'button[aria-label="Reference Database"]',
+  )!;
+  expect(favourite.getAttribute("aria-pressed")).toBe("false");
+  // The row takes the focus of its selection button, never that of the star, or no key reaches it.
+  await act(async () => selection.focus());
+  expect(document.activeElement).toBe(databaseRow);
+  await act(async () => favourite.focus());
+  expect(document.activeElement).toBe(favourite);
+  await click(favourite);
+  expect(favourite.getAttribute("aria-pressed")).toBe("true");
   expect(store.get(referenceDbAtom)).toEqual(database.file);
   expect(rows().map((row) => row.getAttribute("aria-selected"))).toEqual(["false", "true"]);
   await act(async () => favourite.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));

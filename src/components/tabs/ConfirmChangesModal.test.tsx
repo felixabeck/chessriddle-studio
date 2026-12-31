@@ -562,7 +562,9 @@ test("a failed fresh background append keeps its captured pending close open", a
   expect(onSaved).not.toHaveBeenCalled();
   expect(onCancel).not.toHaveBeenCalled();
   expect(jotaiStore.get(currentTabAtom)).toEqual(currentTab);
-  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("destination unavailable");
+  expect(host.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
+    "destination unavailable",
+  );
 });
 
 test("a typed current-tab save failure is shown and keeps the modal open", async () => {
@@ -571,17 +573,21 @@ test("a typed current-tab save failure is shown and keeps the modal open", async
   mocks.writeGame.mockRejectedValueOnce(new Error("typed write failure"));
   const onSaved = vi.fn();
   const onCancel = vi.fn();
-  await act(async () =>
-    root.render(
-      <Owner>
-        <ConfirmChangesModal
-          pendingClose={{ tabId: currentTab.value, store: currentTreeStore, intent: "addGame" }}
-          onCancel={onCancel}
-          onSaved={onSaved}
-        />
-      </Owner>,
-    ),
-  );
+  const show = (open: boolean) =>
+    act(async () =>
+      root.render(
+        <Owner>
+          <ConfirmChangesModal
+            pendingClose={
+              open ? { tabId: currentTab.value, store: currentTreeStore, intent: "addGame" } : null
+            }
+            onCancel={onCancel}
+            onSaved={onSaved}
+          />
+        </Owner>,
+      ),
+    );
+  await show(true);
 
   await saveAndClose();
 
@@ -591,6 +597,12 @@ test("a typed current-tab save failure is shown and keeps the modal open", async
   expect(onSaved).not.toHaveBeenCalled();
   expect(onCancel).not.toHaveBeenCalled();
   expect(host.querySelector('[role="dialog"]')?.textContent).toContain("typed write failure");
+
+  // Asked again later, the dialog starts without the earlier reason.
+  await show(false);
+  await show(true);
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 async function startUnavailableRecoveryClose() {

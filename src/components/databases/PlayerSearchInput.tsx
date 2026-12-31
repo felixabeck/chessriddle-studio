@@ -32,6 +32,7 @@ export function PlayerSearchInput({
   setValue,
   onNameChange,
   isField,
+  takesFocus,
   withinPortal,
 }: {
   label: string;
@@ -41,8 +42,10 @@ export function PlayerSearchInput({
   setValue: (val: number | undefined) => void;
   /** The chosen player's name, `null` while the text names none. */
   onNameChange?: (name: string | null) => void;
-  /** A dialog's first field: `label` stands above it instead of inside. */
+  /** A field of a dialog: `label` stands above it, where it stays once the field is filled. */
   isField?: boolean;
+  /** The dialog opens with the cursor in this field. */
+  takesFocus?: boolean;
   /** `false` keeps the suggestions inside an enclosing popover, so a pick does not close it. */
   withinPortal?: boolean;
 }) {
@@ -61,7 +64,8 @@ export function PlayerSearchInput({
       rightSection={rightSection}
       classNames={rightSection ? { root: classes.field, wrapper: classes.inputWrapper } : undefined}
       leftSection={<Search size="1rem" />}
-      {...(isField ? { label, "data-autofocus": true } : { placeholder: label })}
+      {...(isField ? { label } : { placeholder: label })}
+      data-autofocus={takesFocus || undefined}
       comboboxProps={withinPortal === undefined ? undefined : { withinPortal }}
     />
   );

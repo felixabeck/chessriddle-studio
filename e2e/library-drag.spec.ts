@@ -536,7 +536,7 @@ test("library-drag: a database being upgraded keeps its title and the full row w
             },
         },
     });
-    const card = databaseRow.locator("button[aria-pressed]");
+    const card = databaseRow.locator("button[aria-pressed][tabindex='-1']");
     const status = card.getByRole("status");
     await expect(status).toHaveText("Upgrading…");
     const { width, available } = await card.evaluate((element) => {

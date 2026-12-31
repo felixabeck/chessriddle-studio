@@ -4197,6 +4197,7 @@
     "Settings.ScrollThroughMoves": "滾動瀏覽著手",
     "Settings.ScrollThroughMoves.Desc": "啟用或停用在棋盤上滾動瀏覽著手",
     "Settings.Search.NoResults": "找不到「{{query}}」的設定",
+    "Settings.Search.Results_other": "找到 {{count}} 項設定",
     "Settings.SnapArrows": "對齊箭頭",
     "Settings.SnapArrows.Desc": "將箭頭對齊到合法著手",
     "Settings.Sound": "聲音",

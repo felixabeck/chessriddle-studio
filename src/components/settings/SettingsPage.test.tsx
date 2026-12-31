@@ -617,6 +617,26 @@ test("Advanced is the eighth and last settings category", async () => {
   expect(tabs.at(-1)).toBe("advanced");
 });
 
+test("the search tells a screen reader how many settings it found", async () => {
+  translation.t = (key, options) =>
+    key === "Settings.Search.Results" ? `${key} ${options?.count}` : key;
+  const { host } = await renderSettingsPage();
+  const status = host.querySelector('[role="status"]')!;
+  expect(status.className).toContain(VisuallyHidden.classes.root);
+  expect(status.textContent).toBe("");
+  await searchSettings(host, "Settings.");
+  const rows = host.querySelectorAll("[data-setting-id]").length;
+  expect(rows).toBeGreaterThan(1);
+  // The same element all along: a status that appears with its text is not announced.
+  expect(status.isConnected).toBe(true);
+  expect(status.textContent).toBe(`Settings.Search.Results ${rows}`);
+  await searchSettings(host, "no such setting");
+  expect(status.textContent).toBe("Settings.Search.Results 0");
+  await searchSettings(host, "");
+  expect(status.isConnected).toBe(true);
+  expect(status.textContent).toBe("");
+});
+
 test("a build without the Coach shows no Coach category, row or search result", async () => {
   const { host } = await renderSettingsPage();
   expect(host.textContent).not.toContain("Settings.AI");

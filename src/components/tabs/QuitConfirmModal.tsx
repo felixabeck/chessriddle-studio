@@ -73,12 +73,15 @@ function QuitConfirmModal({
   }
 
   return (
-    <AppModal withCloseButton={false} opened={opened} onClose={cancel} pending={savePending}>
+    <AppModal
+      withCloseButton={false}
+      opened={opened}
+      onClose={cancel}
+      pending={savePending}
+      title={t("Tab.UnsavedChanges")}
+    >
       <Stack>
         <div>
-          <Text fz="lg" fw="bold" mb={10}>
-            {t("Tab.UnsavedChanges")}
-          </Text>
           <Text>
             {t(failClosed ? "Tab.UnsavedChangesQuitFailClosed" : "Tab.UnsavedChangesQuit")}
           </Text>
@@ -93,7 +96,11 @@ function QuitConfirmModal({
               ))}
             </ul>
           )}
-          {saveMessage && <Text c="danger">{saveMessage}</Text>}
+          {saveMessage && (
+            <Text c="danger" role="alert">
+              {saveMessage}
+            </Text>
+          )}
         </div>
 
         <Group justify="right">

@@ -163,12 +163,15 @@ vi.mock("../common/AppModal", () => ({
     children,
     opened,
     pending,
+    onClose,
   }: {
     children: React.ReactNode;
     opened: boolean;
     pending?: boolean;
+    onClose: () => void;
   }) => (
     <div data-testid="modal" data-opened={String(opened)} data-pending={String(Boolean(pending))}>
+      <button type="button" data-testid="close-modal" onClick={onClose} />
       {children}
     </div>
   ),
@@ -251,7 +254,9 @@ vi.mock("@mantine/core", () => ({
   Stack: ({ children, role }: { children: React.ReactNode; role?: string }) => (
     <div role={role}>{children}</div>
   ),
-  Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  Text: ({ children, role }: { children: React.ReactNode; role?: string }) => (
+    <span role={role}>{children}</span>
+  ),
   Textarea: (props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...props} />,
   TextInput: ({
     label,
@@ -1383,13 +1388,29 @@ test.each([
   const textarea = await pastePgn("hello world");
   await clickSubmit();
 
-  expect(host.textContent).toContain(message);
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(message);
   expect(host.textContent).not.toContain("private diagnostic");
   expect(textarea.value).toBe("hello world");
   expectNothingStored();
   expect(fixtures.replaceNewTab).not.toHaveBeenCalled();
   expect(setOpen).not.toHaveBeenCalled();
 });
+
+test.each(["mode-FEN", "close-modal"])(
+  "the reason of a failed import goes when the player leaves it by %s",
+  async (control) => {
+    fixtures.lexPgnGames.mockResolvedValueOnce({ status: "games", games: [] });
+    await renderModal();
+    await pastePgn("hello world");
+    await clickSubmit();
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(`[data-testid="${control}"]`)!.click(),
+    );
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  },
+);
 
 test("a refusal of the whole pasted text names its own reason and stores nothing", async () => {
   const { TauriCommandError } = await import("@/platform/tauri");

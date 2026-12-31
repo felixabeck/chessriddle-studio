@@ -4197,6 +4197,7 @@
     "Settings.ScrollThroughMoves": "滚动浏览着法",
     "Settings.ScrollThroughMoves.Desc": "启用或禁用在棋盘上通过鼠标滚轮方式浏览着法",
     "Settings.Search.NoResults": "找不到“{{query}}”的设置",
+    "Settings.Search.Results_other": "找到 {{count}} 项设置",
     "Settings.SnapArrows": "吸附箭头",
     "Settings.SnapArrows.Desc": "将箭头吸附到有效着法上",
     "Settings.Sound": "声音",

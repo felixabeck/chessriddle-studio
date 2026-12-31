@@ -103,7 +103,6 @@ vi.mock("@mantine/core", async () => {
     Divider: () => null,
     Group: box,
     Paper: box,
-    Rating: () => null,
     ScrollArea: box,
     SimpleGrid: box,
     Stack: box,

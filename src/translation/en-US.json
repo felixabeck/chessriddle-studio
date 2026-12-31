@@ -4362,6 +4362,8 @@
     "Settings.ScrollThroughMoves": "Scroll Through Moves",
     "Settings.ScrollThroughMoves.Desc": "Enable or disable scrolling through moves on the chessboard",
     "Settings.Search.NoResults": "No settings found for \"{{query}}\"",
+    "Settings.Search.Results_one": "{{count}} setting found",
+    "Settings.Search.Results_other": "{{count}} settings found",
     "Settings.SnapArrows": "Snap Arrows",
     "Settings.SnapArrows.Desc": "Snap arrows to valid moves",
     "Settings.Sound": "Sound",

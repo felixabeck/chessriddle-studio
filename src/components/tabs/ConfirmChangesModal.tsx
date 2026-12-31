@@ -80,6 +80,8 @@ function ConfirmChangesModal({
   if (modalOpen && naming && names === null)
     setNames(initialGameNames(targetStore!.getState().headers));
   if (!modalOpen && names !== null) setNames(null);
+  // A failed save's reason belongs to the question it was shown under.
+  if (!modalOpen && saveMessage !== null) setSaveMessage(null);
   // Admission needs the workspace's committed tab and its callback, as BoardAnalysis passes them.
   const updateTabs: UpdateTab =
     updateTab ?? ((tabId, update, onAdmitted) => updateTabById(setTabs, tabId, update, onAdmitted));
@@ -197,7 +199,11 @@ function ConfirmChangesModal({
       <Stack>
         <div>
           <Text>{texts.question}</Text>
-          {saveMessage && <Text c="danger">{saveMessage}</Text>}
+          {saveMessage && (
+            <Text c="danger" role="alert">
+              {saveMessage}
+            </Text>
+          )}
         </div>
         {naming && names && (
           <GameNameFields

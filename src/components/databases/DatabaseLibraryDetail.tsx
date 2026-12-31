@@ -525,12 +525,15 @@ function MergePlayersDialog({
       <Stack miw={0}>
         <Text size="sm">{t("Databases.Settings.MergePlayers.Desc")}</Text>
         <PlayerSearchInput
+          isField
+          takesFocus
           label={t("Databases.Player.One")}
           file={file}
           value={player1}
           setValue={setPlayer1}
         />
         <PlayerSearchInput
+          isField
           label={t("Databases.Player.Two")}
           file={file}
           value={player2}

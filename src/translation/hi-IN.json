@@ -4362,6 +4362,8 @@
     "Settings.ScrollThroughMoves": "स्क्रॉल से चालें देखें",
     "Settings.ScrollThroughMoves.Desc": "शतरंज बोर्ड पर स्क्रॉल करके चालें देखना चालू या बंद करें",
     "Settings.Search.NoResults": "\"{{query}}\" के लिए कोई सेटिंग नहीं मिली",
+    "Settings.Search.Results_one": "{{count}} सेटिंग मिली",
+    "Settings.Search.Results_other": "{{count}} सेटिंग्स मिलीं",
     "Settings.SnapArrows": "तीर चालों पर बैठाएँ",
     "Settings.SnapArrows.Desc": "तीरों को वैध चालों पर बैठाएँ",
     "Settings.Sound": "ध्वनि",

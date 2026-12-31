@@ -4362,6 +4362,8 @@
     "Settings.ScrollThroughMoves": "Fare Tekeriyle Hamlelerde Gezin",
     "Settings.ScrollThroughMoves.Desc": "Satranç tahtasındaki hamleler arasında fare tekeriyle hareketi etkinleştirin veya devre dışı bırakın",
     "Settings.Search.NoResults": "“{{query}}” için ayar bulunamadı",
+    "Settings.Search.Results_one": "{{count}} ayar bulundu",
+    "Settings.Search.Results_other": "{{count}} ayar bulundu",
     "Settings.SnapArrows": "Okları Kısıtla",
     "Settings.SnapArrows.Desc": "Okları sadece geçerli hamlelerle kısıtla",
     "Settings.Sound": "Ses",

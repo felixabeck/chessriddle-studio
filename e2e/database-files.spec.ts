@@ -1410,7 +1410,7 @@ async function assertDatabaseCardBoundary(opener: Locator, title: string) {
         0,
     );
     await expect(selection.getByLabel("Reference Database", { exact: true })).toHaveCount(0);
-    const favourite = boundary.getByLabel("Reference Database", { exact: true });
+    const favourite = boundary.getByRole("button", { name: "Reference Database", exact: true });
     await expect(favourite).toHaveCount(1);
     await expect(
         boundary.locator(
@@ -1703,11 +1703,11 @@ async function exerciseMixedDatabases(
             : tree.locator("[data-section='databases'] [data-library-columns]");
         for (const caption of ["Games", "Storage"])
             await expect(captions.getByText(caption, { exact: true }).first()).toBeVisible();
-        const favourite = card.getByLabel("Reference Database", { exact: true });
+        const favourite = card.getByRole("button", { name: "Reference Database", exact: true });
         await reachable(favourite);
-        await favourite.getByRole("radio", { name: "1", exact: true }).focus();
-        await favourite.getByRole("radio", { name: "1", exact: true }).press("Space");
-        await expect(favourite.getByRole("radio", { name: "1", exact: true })).toBeChecked();
+        await expect(favourite).toHaveAttribute("aria-pressed", "false");
+        await favourite.press("Space");
+        await expect(favourite).toHaveAttribute("aria-pressed", "true");
         await expect(page).toHaveURL("/library");
         await selectFilesTreeRow(page, database.title);
         await reachable(detail.getByRole("button", { name: "Open database", exact: true }));
@@ -4255,7 +4255,9 @@ test("database-files: an unfinished import stays visible with Delete and no refe
         .filter({ hasText: "Import did not finish — delete it and import again" });
     await expect(card).toBeVisible();
     await expect(card).toContainText("navigation.db3");
-    await expect(card.locator(".mantine-Rating-root")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Reference Database", exact: true })).toHaveCount(
+        0,
+    );
     await expect(page.getByRole("button", { name: "Open database", exact: true })).toHaveCount(0);
     await card.dblclick();
     await expect(page).toHaveURL("/library");

@@ -70,6 +70,8 @@ async function expectQuitDialog(page: Page, snapshot: string) {
     const dialog = quitDialog(page);
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("opacity", "1");
+    await expect(dialog).toHaveAccessibleName("Unsaved changes");
+    await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await expect(
         dialog.getByRole("button", { name: "Quit without saving", exact: true }),
     ).toBeVisible();

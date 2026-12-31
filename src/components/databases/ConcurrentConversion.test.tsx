@@ -159,12 +159,20 @@ vi.mock("../common/IconAction", () => ({
     label,
     onClick,
     disabled,
+    pressed,
   }: {
     label: string;
     onClick?: () => void;
     disabled?: boolean;
+    pressed?: boolean;
   }) => (
-    <button type="button" aria-label={label} disabled={disabled} onClick={onClick}>
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
       {label}
     </button>
   ),
@@ -180,23 +188,23 @@ vi.mock("@mantine/core", async () => ({
     value,
     data,
     onChange,
-    placeholder,
+    label,
   }: {
     value: string;
     data: string[];
     onChange: (value: string) => void;
-    placeholder?: string;
+    label?: string;
   }) => (
     <div>
-      <input aria-label={placeholder} value={value} readOnly />
-      <button type="button" data-testid={`search-${placeholder}`} onClick={() => onChange("query")}>
-        {placeholder}
+      <input aria-label={label} value={value} readOnly />
+      <button type="button" data-testid={`search-${label}`} onClick={() => onChange("query")}>
+        {label}
       </button>
       {data.map((name) => (
         <button
           type="button"
           key={name}
-          data-testid={`option-${placeholder}-${name}`}
+          data-testid={`option-${label}-${name}`}
           onClick={() => onChange(name)}
         >
           {name}
@@ -232,15 +240,6 @@ vi.mock("@mantine/core", async () => ({
   Loader: () => null,
   Paper: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Progress: () => null,
-  Rating: ({ value, count, onChange }: { value: number; count: number; onChange: () => void }) => (
-    <input
-      type="checkbox"
-      data-reference-toggle
-      data-count={count}
-      checked={value === 1}
-      onChange={onChange}
-    />
-  ),
   ScrollArea: Object.assign(
     ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     { Autosize: ({ children }: { children: React.ReactNode }) => <div>{children}</div> },
@@ -663,20 +662,16 @@ test("DatabasesPage error cards have Delete but no reference toggle; successful 
   )!;
   expect(errorCard.textContent).toContain("Import unfinished");
   expect(errorCard.textContent).toContain("unfinished.db3");
-  expect(errorCard.parentElement!.querySelector("[data-reference-toggle]")).toBeNull();
-  const toggle =
-    successCard.parentElement!.querySelector<HTMLInputElement>("[data-reference-toggle]")!;
-  expect(toggle.getAttribute("data-count")).toBe("1");
-  expect(toggle.checked).toBe(false);
-  await act(async () => toggle.click());
+  const star = "button[aria-label='Databases.Settings.ReferenceDatabase']";
+  expect(errorCard.parentElement!.querySelector(star)).toBeNull();
+  const toggle = () => successCard.parentElement!.querySelector<HTMLButtonElement>(star)!;
+  expect(toggle().getAttribute("aria-pressed")).toBe("false");
+  await act(async () => toggle().click());
   expect(store.get(referenceDbAtom)).toEqual(handleB);
-  expect(
-    successCard.parentElement!.querySelector<HTMLInputElement>("[data-reference-toggle]")!.checked,
-  ).toBe(true);
-  await act(async () =>
-    successCard.parentElement!.querySelector<HTMLInputElement>("[data-reference-toggle]")!.click(),
-  );
+  expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  await act(async () => toggle().click());
   expect(store.get(referenceDbAtom)).toBeNull();
+  expect(toggle().getAttribute("aria-pressed")).toBe("false");
   await act(async () => errorCard.click());
   expect(buttonByText("Common.Delete")).toBeTruthy();
   expect(buttonByText("Databases.NewGame")).toBeUndefined();

@@ -122,7 +122,7 @@ export function VersionHistorySetting() {
   return (
     <Stack gap="xs" align="flex-end">
       {error ? (
-        <Text c="danger" size="sm">
+        <Text c="danger" size="sm" role="alert">
           {error}
         </Text>
       ) : (

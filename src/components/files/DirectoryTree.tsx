@@ -426,10 +426,12 @@ export default function DirectoryTree({
         }}
         pl={depth * 16}
         onFocus={(event) => {
+          // The card's selection button is no tab stop: the row itself takes its focus. The card's
+          // other buttons, such as the reference star, keep theirs.
           if (
             node.type === "database" &&
             event.target instanceof HTMLElement &&
-            event.target.matches("button[aria-pressed]")
+            event.target.matches("button[aria-pressed][tabindex='-1']")
           )
             event.currentTarget.focus({ preventScroll: true });
           if (event.currentTarget === event.target) setFocusedHandle(handleKey);

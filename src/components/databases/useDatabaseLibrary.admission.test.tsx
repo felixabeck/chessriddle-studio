@@ -77,7 +77,6 @@ vi.mock("@mantine/core", async () => {
     Divider: () => null,
     Group: box,
     Loader: () => null,
-    Rating: () => null,
     Stack: box,
     Menu: (await import("@/tests/mantineMenuStub")).MenuStub,
     Text: box,

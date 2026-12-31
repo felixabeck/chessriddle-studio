@@ -211,6 +211,7 @@ export default function PrepareOpponentModal({
                 <PlayerSearchInput
                   key={database.filename}
                   isField
+                  takesFocus
                   label={t("Board.Database.Players.SearchName")}
                   file={database.file}
                   value={playerId}

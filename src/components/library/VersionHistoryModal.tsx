@@ -244,7 +244,9 @@ export function VersionHistoryModal({
           </Stack>
         ) : loadError ? (
           <Group justify="space-between">
-            <Text c="danger">{loadError}</Text>
+            <Text c="danger" role="alert">
+              {loadError}
+            </Text>
             <Button variant="default" onClick={() => void load()}>
               {t("Common.Retry", { defaultValue: "Retry" })}
             </Button>
@@ -311,7 +313,11 @@ export function VersionHistoryModal({
             ))}
           </Stack>
         )}
-        {actionError && <Text c="danger">{actionError}</Text>}
+        {actionError && (
+          <Text c="danger" role="alert">
+            {actionError}
+          </Text>
+        )}
       </Stack>
     </AppModal>
   );
