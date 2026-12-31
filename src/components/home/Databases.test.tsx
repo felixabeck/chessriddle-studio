@@ -645,6 +645,7 @@ test("merges aggregate records from two databases without dropping duplicate key
         rated_drawn: 1,
         rated_lost: 0,
         opponent_elo_sum: 8_400,
+        online: false,
       },
     ],
     latest: [
@@ -654,6 +655,7 @@ test("merges aggregate records from two databases without dropping duplicate key
         time: "12:00:00",
         game_id: 1,
         player_elo: 2_840,
+        online: false,
       },
     ],
     openings: [
@@ -691,6 +693,7 @@ test("merges aggregate records from two databases without dropping duplicate key
         rated_drawn: 0,
         rated_lost: 1,
         opponent_elo_sum: 5_500,
+        online: false,
       },
     ],
     latest: [
@@ -700,6 +703,7 @@ test("merges aggregate records from two databases without dropping duplicate key
         time: null,
         game_id: 2,
         player_elo: 2_860,
+        online: false,
       },
     ],
     openings: [

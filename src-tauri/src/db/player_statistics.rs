@@ -94,6 +94,8 @@ pub struct ColorStatsData {
     pub rated_drawn: u32,
     pub rated_lost: u32,
     pub opponent_elo_sum: f64,
+    /// As in `DailyStatsData`.
+    pub online: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type, Default)]
@@ -103,6 +105,8 @@ pub struct LatestRatingData {
     pub time: Option<String>,
     pub game_id: i32,
     pub player_elo: i32,
+    /// As in `DailyStatsData`.
+    pub online: bool,
 }
 
 impl LatestRatingData {
@@ -373,6 +377,16 @@ struct PlayerStatisticsDay {
     online: bool,
 }
 
+/// What one colour record counts together.
+#[derive(PartialEq, Eq, Hash)]
+struct PlayerStatisticsColor {
+    site: String,
+    player: String,
+    time_control: String,
+    is_player_white: bool,
+    online: bool,
+}
+
 #[derive(Default)]
 pub(super) struct PlayerStatisticsOutcomeCounts {
     won: u32,
@@ -403,8 +417,9 @@ pub(super) struct PlayerStatisticsColorAccumulator {
     opponent_elo_sum: f64,
 }
 
-/// The result holds one record per distinct `PlayerStatisticsDay` and per distinct (site, player, time_control, colour, opening), plus per-colour totals and the latest rating
-/// per time control. Apart from the Lichess URL normalisation,
+/// The result holds one record per distinct `PlayerStatisticsDay`, `PlayerStatisticsColor` and
+/// (site, player, time_control, colour, opening), plus the latest rating per time control, online
+/// games apart. Apart from the Lichess URL normalisation,
 /// site and time_control are kept verbatim, so a database whose games carry per-game Site or
 /// TimeControl strings yields one small record per game. Move blobs are never retained.
 #[derive(Default)]
@@ -412,8 +427,9 @@ pub(super) struct PlayerStatisticsAccumulator {
     fide_id: SeenFideId,
     daily: HashMap<PlayerStatisticsDay, PlayerStatisticsDailyAccumulator>,
     openings: HashMap<(String, String, String, bool, String), PlayerStatisticsOutcomeCounts>,
-    colors: HashMap<(String, String, String, bool), PlayerStatisticsColorAccumulator>,
-    latest: HashMap<(String, String, String), LatestRatingData>,
+    colors: HashMap<PlayerStatisticsColor, PlayerStatisticsColorAccumulator>,
+    /// By site, player, time control and whether the games were played online.
+    latest: HashMap<(String, String, String, bool), LatestRatingData>,
 }
 
 impl PlayerStatisticsAccumulator {
@@ -459,10 +475,11 @@ impl PlayerStatisticsAccumulator {
                 time,
                 game_id,
                 player_elo,
+                online,
             };
             let latest = self
                 .latest
-                .entry((site.clone(), player.clone(), time_control.clone()))
+                .entry((site.clone(), player.clone(), time_control.clone(), online))
                 .or_insert_with(|| candidate.clone());
             if candidate.chronology() > latest.chronology() {
                 *latest = candidate;
@@ -471,12 +488,13 @@ impl PlayerStatisticsAccumulator {
 
         let color = self
             .colors
-            .entry((
-                site.clone(),
-                player.clone(),
-                time_control.clone(),
+            .entry(PlayerStatisticsColor {
+                site: site.clone(),
+                player: player.clone(),
+                time_control: time_control.clone(),
                 is_player_white,
-            ))
+                online,
+            })
             .or_default();
         color.outcomes.add(&result);
         if let Some(opponent_elo) = opponent_elo.filter(|rating| *rating > 0) {
@@ -534,11 +552,11 @@ impl PlayerStatisticsAccumulator {
             });
         }
 
-        for ((site, player, time_control, is_player_white), color) in self.colors {
-            let group = player_statistics_site_group(&mut grouped, &site, &player);
+        for (key, color) in self.colors {
+            let group = player_statistics_site_group(&mut grouped, &key.site, &key.player);
             group.colors.push(ColorStatsData {
-                time_control,
-                is_player_white,
+                time_control: key.time_control,
+                is_player_white: key.is_player_white,
                 won: color.outcomes.won,
                 drawn: color.outcomes.drawn,
                 lost: color.outcomes.lost,
@@ -546,9 +564,10 @@ impl PlayerStatisticsAccumulator {
                 rated_drawn: color.rated_outcomes.drawn,
                 rated_lost: color.rated_outcomes.lost,
                 opponent_elo_sum: color.opponent_elo_sum,
+                online: key.online,
             });
         }
-        for ((site, player, _), latest) in self.latest {
+        for ((site, player, _, _), latest) in self.latest {
             player_statistics_site_group(&mut grouped, &site, &player)
                 .latest
                 .push(latest);
@@ -573,10 +592,13 @@ impl PlayerStatisticsAccumulator {
                 left.time_control
                     .cmp(&right.time_control)
                     .then_with(|| left.is_player_white.cmp(&right.is_player_white))
+                    .then_with(|| left.online.cmp(&right.online))
             });
-            group
-                .latest
-                .sort_unstable_by(|left, right| left.time_control.cmp(&right.time_control));
+            group.latest.sort_unstable_by(|left, right| {
+                left.time_control
+                    .cmp(&right.time_control)
+                    .then_with(|| left.online.cmp(&right.online))
+            });
         }
         site_stats_data.sort_unstable_by(|left, right| {
             left.site

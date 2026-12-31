@@ -4556,7 +4556,11 @@ export type CollectionStatus = "ready" | "stale" | "missing" | "retired" | "pres
  * TS number, saturating at JavaScript's maximum safe integer (2^53 - 1) to avoid overflow
  * and inexact integer sums.
  */
-export type ColorStatsData = { time_control: string; is_player_white: boolean; won: number; drawn: number; lost: number; rated_won: number; rated_drawn: number; rated_lost: number; opponent_elo_sum: number }
+export type ColorStatsData = { time_control: string; is_player_white: boolean; won: number; drawn: number; lost: number; rated_won: number; rated_drawn: number; rated_lost: number; opponent_elo_sum: number; 
+/**
+ * As in `DailyStatsData`.
+ */
+online: boolean }
 /**
  * Persistence result paired with a committed path identifier. `DurabilityUncertain` means the
  * replacement happened but syncing its parent directory failed; callers must not retry.
@@ -5403,7 +5407,11 @@ export type KnownPair = { a: number; title: string;
  * At most [`MAX_PAIR_REASON_CHARS`]; empty when the model gave none.
  */
 reason: string }
-export type LatestRatingData = { time_control: string; date: string; time: string | null; game_id: number; player_elo: number }
+export type LatestRatingData = { time_control: string; date: string; time: string | null; game_id: number; player_elo: number; 
+/**
+ * As in `DailyStatsData`.
+ */
+online: boolean }
 /**
  * A lesson's schedule as lesson training rated it last (schema 16). Times are epoch
  * milliseconds, like every other notebook time.

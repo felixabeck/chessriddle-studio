@@ -1,6 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import { createInstance } from "i18next";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
@@ -64,6 +64,7 @@ test("Overview headline real ResultsChart hover labels are Wins and Losses in en
             rated_drawn: 0,
             rated_lost: 0,
             opponent_elo_sum: 0,
+            online: false,
           },
         ],
       },
@@ -128,6 +129,7 @@ test("the time control filter combines classical and rapid for the figures and t
     rated_drawn: 0,
     rated_lost: 0,
     opponent_elo_sum: 0,
+    online: false,
   });
   const info: PlayerGameInfo = {
     fide_id: null,
@@ -187,4 +189,116 @@ test("the time control filter combines classical and rapid for the figures and t
   expect(trigger.value).toBe("Any");
   expect(headline()).toBe("15 Games");
   restoreScrollIntoView();
+});
+
+/** One tournament game and one later online game, rated on another scale. */
+function mixedInfo(): PlayerGameInfo {
+  const games = [
+    { online: false, time_control: "5400+30", date: "2024.05.01", elo: 2700, opponent: 2600 },
+    { online: true, time_control: "180+2", date: "2024.06.01", elo: 3150, opponent: 3000 },
+  ];
+  return {
+    fide_id: null,
+    site_stats_data: [
+      {
+        site: "Berlin GER",
+        player: "Pressler, Paul",
+        openings: [],
+        daily: games.map(({ online, time_control, date, elo }) => ({
+          date,
+          time_control,
+          won: 1,
+          drawn: 0,
+          lost: 0,
+          max_player_elo: elo,
+          event_classes: [],
+          online,
+        })),
+        colors: games.map(({ online, time_control, opponent }) => ({
+          time_control,
+          is_player_white: true,
+          won: 1,
+          drawn: 0,
+          lost: 0,
+          rated_won: 1,
+          rated_drawn: 0,
+          rated_lost: 0,
+          opponent_elo_sum: opponent,
+          online,
+        })),
+        latest: games.map(({ online, time_control, date, elo }, index) => ({
+          time_control,
+          date,
+          time: null,
+          game_id: index + 1,
+          player_elo: elo,
+          online,
+        })),
+      },
+    ],
+  };
+}
+
+async function renderOverview(props: Partial<ComponentProps<typeof OverviewPanel>>) {
+  const i18n = createInstance();
+  await i18n.init({ lng: "en-US", resources: { "en-US": enUS }, keySeparator: false });
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root!.render(
+      <I18nextProvider i18n={i18n}>
+        <MantineProvider>
+          <OverviewPanel playerKey="" info={mixedInfo()} {...props} />
+        </MantineProvider>
+      </I18nextProvider>,
+    ),
+  );
+  return (testId: string) => container!.querySelector(`[data-testid='${testId}']`)?.textContent;
+}
+
+test("a tournament database player's online games count, but in no rating figure", async () => {
+  const restoreScrollIntoView = stubScrollIntoView();
+  const text = await renderOverview({ isDatabase: true });
+  expect(text("overview-headline")).toContain("2 Games");
+  expect(text("overview-ratings")).toBe("Peak: 2700Latest: 2700");
+  expect(text("overview-opponents")).toContain("2600");
+  expect(text("overview-opponents")).not.toMatch(/2800|3000/);
+
+  // Showing the online games alone does not bring their ratings back.
+  await act(async () => container!.querySelector<HTMLInputElement>("input[readonly]")!.click());
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((element) => element.textContent === "Blitz")!
+      .click(),
+  );
+  expect(text("overview-headline")).toContain("1 Games");
+  expect(text("overview-ratings")).toBeUndefined();
+  expect(text("overview-opponents")).toBeUndefined();
+  restoreScrollIntoView();
+});
+
+test("a database player with online games alone keeps every rating figure", async () => {
+  const info = mixedInfo();
+  const [site] = info.site_stats_data;
+  for (const key of ["daily", "colors", "latest"] as const) {
+    Object.assign(site, { [key]: site[key].filter((row) => row.online) });
+  }
+  const text = await renderOverview({ isDatabase: true, info });
+  expect(text("overview-ratings")).toBe("Peak: 3150Latest: 3150");
+  expect(text("overview-opponents")).toContain("3000");
+});
+
+test.each([
+  { card: "the user's own card", props: {} },
+  {
+    card: "a linked opponent's online games",
+    props: { isDatabase: true, onlineSites: ["lichess" as const] },
+  },
+])("$card keeps the ratings of online games", async ({ props }) => {
+  // Seen as the only site, so that its Website filter value matches the statistics' group.
+  const info = mixedInfo();
+  info.site_stats_data[0].site = "Lichess";
+  const text = await renderOverview({ ...props, info });
+  expect(text("overview-ratings")).toBe("Peak: 3150Latest: 3150");
 });

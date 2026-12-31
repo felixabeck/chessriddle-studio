@@ -16,6 +16,7 @@ import {
     filterPlayerStats,
     formatResultCounts,
     formatScorePercent,
+    hasOverTheBoardGames,
     hasUnstatedTimeControl,
     matchingTimeControls,
     siteTimeControls,
@@ -40,6 +41,7 @@ function color(
         rated_drawn: 0,
         rated_lost: 0,
         opponent_elo_sum: 0,
+        online: false,
         ...partial,
     };
 }
@@ -63,6 +65,7 @@ function latest(
     return {
         time_control: "600+0",
         time: null,
+        online: false,
         ...partial,
     };
 }
@@ -725,5 +728,71 @@ describe("online statistics", () => {
                 site_stats_data: [site({ daily: [daily({ date: "2026.11.03", won: 2 })] })],
             }),
         ).toBeNull();
+    });
+});
+
+describe("online games of a tournament database player", () => {
+    const TOURNAMENT = { time_control: "5400+30" };
+    const ONLINE = { time_control: "180+2", online: true };
+    const sites = [
+        site({
+            daily: [
+                daily({ ...TOURNAMENT, date: "2024.05.01", won: 1, max_player_elo: 2700 }),
+                daily({ ...ONLINE, date: "2024.06.01", lost: 1, max_player_elo: 3150 }),
+            ],
+            colors: [
+                color({
+                    ...TOURNAMENT,
+                    is_player_white: true,
+                    won: 1,
+                    rated_won: 1,
+                    opponent_elo_sum: 2600,
+                }),
+                color({
+                    ...ONLINE,
+                    is_player_white: true,
+                    lost: 1,
+                    rated_lost: 1,
+                    opponent_elo_sum: 3000,
+                }),
+            ],
+            latest: [
+                latest({ ...TOURNAMENT, date: "2024.05.01", game_id: 1, player_elo: 2700 }),
+                latest({ ...ONLINE, date: "2024.06.01", game_id: 2, player_elo: 3150 }),
+            ],
+            openings: [
+                opening({ ...TOURNAMENT, opening: "Ruy Lopez", is_player_white: true, won: 1 }),
+                opening({ ...ONLINE, opening: "Ruy Lopez", is_player_white: true, lost: 1 }),
+            ],
+        }),
+    ];
+
+    test("leaves online ratings out of every rating figure and counts the games", () => {
+        const stats = deriveOverviewStatistics(sites, { leaveOutOnlineRatings: true });
+        expect(stats.peakRating).toBe(2700);
+        expect(stats.latestRating).toBe(2700);
+        expect(stats.total).toEqual({
+            games: 2,
+            won: 1,
+            drawn: 0,
+            lost: 1,
+            ratedGames: 1,
+            averageOpponent: 2600,
+            performance: 3400,
+        });
+        expect(stats.months.map(({ name, count }) => [name, count])).toEqual([
+            ["2024-05", 1],
+            ["2024-06", 1],
+        ]);
+        expect(stats.whiteOpenings[0].games).toBe(2);
+    });
+
+    test("tells a player with games over the board from one with online games alone", () => {
+        expect(hasOverTheBoardGames({ site_stats_data: sites })).toBe(true);
+        const onlineAlone = sites.map((group) => ({
+            ...group,
+            colors: group.colors.filter((row) => row.online),
+        }));
+        expect(hasOverTheBoardGames({ site_stats_data: onlineAlone })).toBe(false);
     });
 });

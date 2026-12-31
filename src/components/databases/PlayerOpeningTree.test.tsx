@@ -334,6 +334,7 @@ const statistics = (site: string, timeControls: string[]): PlayerGameInfo => ({
         rated_drawn: 0,
         rated_lost: 0,
         opponent_elo_sum: 0,
+        online: false,
       })),
     },
   ],

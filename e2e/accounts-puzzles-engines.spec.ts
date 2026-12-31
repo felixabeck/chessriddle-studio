@@ -948,6 +948,7 @@ const summaryStatistics = {
                     rated_drawn: 2,
                     rated_lost: 1,
                     opponent_elo_sum: 11_200,
+                    online: false,
                 },
             ],
             latest: [
@@ -957,6 +958,7 @@ const summaryStatistics = {
                     time: null,
                     game_id: 1,
                     player_elo: 1500,
+                    online: false,
                 },
             ],
             openings: [],
@@ -981,6 +983,7 @@ const homeSummaryPlayerStatisticsFixture = (player: string, won: number) => ({
                     rated_drawn: 0,
                     rated_lost: 0,
                     opponent_elo_sum: won * 1400,
+                    online: false,
                 },
             ],
         },

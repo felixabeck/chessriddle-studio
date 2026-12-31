@@ -12426,6 +12426,74 @@ mod tests {
     }
 
     #[test]
+    fn player_statistics_keep_online_ratings_in_their_own_colour_and_latest_rows() {
+        let (_dir, app, handle, database) = blocking_database_case();
+        let player_id = {
+            let state = app.state::<AppState>();
+            let mut db = state
+                .database_repository
+                .connection(&test_target(&database), None)
+                .unwrap();
+            let player = create_player(&mut db, "Player").unwrap().id;
+            let opponent = create_player(&mut db, "Opponent").unwrap().id;
+            let site = create_site(&mut db, "Site").unwrap().id;
+            for (event, date, result, player_elo, opponent_elo) in [
+                ("City Open", "2024.05.01", "1-0", 2700, 2600),
+                ("Titled Tuesday", "2024.06.01", "0-1", 3150, 3000),
+            ] {
+                let event_id = create_event(&mut db, event, None).unwrap().id;
+                insert_player_statistics_game(
+                    &mut db,
+                    PlayerStatisticsGame {
+                        player_id: player,
+                        opponent_id: opponent,
+                        event_id,
+                        site_id: site,
+                        is_player_white: true,
+                        player_elo: Some(player_elo),
+                        opponent_elo: Some(opponent_elo),
+                        moves: Vec::new(),
+                        date: Some(date),
+                        result: Some(result),
+                        time_control: Some("180+2"),
+                        fen: None,
+                    },
+                );
+            }
+            player
+        };
+
+        let info = load_player_statistics(&app, handle, player_id);
+        assert_eq!(info.site_stats_data.len(), 1);
+        let group = &info.site_stats_data[0];
+        let colors: Vec<_> = group
+            .colors
+            .iter()
+            .map(|color| {
+                (
+                    color.online,
+                    (color.won, color.lost),
+                    (color.rated_won, color.rated_lost),
+                    color.opponent_elo_sum,
+                )
+            })
+            .collect();
+        assert_eq!(
+            colors,
+            [
+                (false, (1, 0), (1, 0), 2600.0),
+                (true, (0, 1), (0, 1), 3000.0),
+            ]
+        );
+        let latest: Vec<_> = group
+            .latest
+            .iter()
+            .map(|latest| (latest.online, latest.player_elo))
+            .collect();
+        assert_eq!(latest, [(false, 2700), (true, 3150)]);
+    }
+
+    #[test]
     fn player_statistics_name_the_fide_id_only_when_every_game_agrees() {
         for (ids, expected) in [
             (

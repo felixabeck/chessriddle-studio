@@ -242,7 +242,20 @@ export function extractMonthlyResults(dailyStats: DailyStatsData[]): MonthResult
 
 const TOP_OPENINGS = 3;
 
-export function deriveOverviewStatistics(sites: SiteStatsData[]): OverviewStatistics {
+/** Whether some of these games were played over the board. */
+export function hasOverTheBoardGames(info: Pick<PlayerGameInfo, "site_stats_data">): boolean {
+    return (info.site_stats_data ?? []).some((site) => site.colors.some((row) => !row.online));
+}
+
+/**
+ * With `leaveOutOnlineRatings`, online games count in the results, months and openings but in no
+ * rating figure.
+ */
+export function deriveOverviewStatistics(
+    sites: SiteStatsData[],
+    { leaveOutOnlineRatings = false }: { leaveOutOnlineRatings?: boolean } = {},
+): OverviewStatistics {
+    const includeRatings = (row: { online: boolean }) => !(leaveOutOnlineRatings && row.online);
     const white = emptyColor();
     const black = emptyColor();
     let peakRating: number | null = null;
@@ -254,10 +267,11 @@ export function deriveOverviewStatistics(sites: SiteStatsData[]): OverviewStatis
         daily.push(...site.daily);
         openings.push(...site.openings);
         for (const row of site.colors) {
-            addColor(row.is_player_white ? white : black, row);
+            addColor(row.is_player_white ? white : black, row, includeRatings(row));
         }
         for (const row of site.daily) {
             if (
+                includeRatings(row) &&
                 row.max_player_elo !== null &&
                 (peakRating === null || row.max_player_elo > peakRating)
             ) {
@@ -265,7 +279,7 @@ export function deriveOverviewStatistics(sites: SiteStatsData[]): OverviewStatis
             }
         }
         for (const row of site.latest) {
-            if (latest === null || compareLatestRating(row, latest) > 0) {
+            if (includeRatings(row) && (latest === null || compareLatestRating(row, latest) > 0)) {
                 latest = row;
             }
         }
@@ -305,10 +319,11 @@ function emptyColor(): ColorAccum {
     };
 }
 
-function addColor(target: ColorAccum, row: ColorStatsData): void {
+function addColor(target: ColorAccum, row: ColorStatsData, includeRatings: boolean): void {
     target.won += row.won;
     target.drawn += row.drawn;
     target.lost += row.lost;
+    if (!includeRatings) return;
     target.ratedWon += row.rated_won;
     target.ratedDrawn += row.rated_drawn;
     target.ratedLost += row.rated_lost;

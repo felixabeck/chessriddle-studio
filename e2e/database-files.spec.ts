@@ -3253,6 +3253,7 @@ const colorOf = (time_control: string, won: number) => ({
     rated_drawn: 0,
     rated_lost: 0,
     opponent_elo_sum: 0,
+    online: false,
 });
 /** A player with classical, rapid and blitz games and games without a stated time control. */
 const mixedTimeControlStatistics = {
@@ -5619,6 +5620,7 @@ test("database-files: the card's Overview and Ratings switch to a linked opponen
         rated_drawn: 0,
         rated_lost: lost,
         opponent_elo_sum: (won + lost) * 2000,
+        online: false,
     });
     const onlineStatistics = {
         fide_id: null,

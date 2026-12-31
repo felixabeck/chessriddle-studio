@@ -27,6 +27,7 @@ import {
   filterPlayerStats,
   formatResultCounts,
   formatScorePercent,
+  hasOverTheBoardGames,
   siteTimeControls,
   websiteOf,
 } from "./overviewStatistics";
@@ -122,8 +123,13 @@ function OverviewPanel({
   const timeControlFilter = useTimeControlFilter(info, website, account);
   const timeControls = timeControlFilter.selected;
 
+  // As in the Ratings tab, a tournament database's online games are rated on other scales, unless
+  // the player has no others there. Decided from all games, so that a filter does not switch it.
+  const leaveOutOnlineRatings =
+    isDatabase === true && onlineSites === undefined && hasOverTheBoardGames(info);
   const stats = deriveOverviewStatistics(
     filterPlayerStats(info, { website, account, timeControls }),
+    { leaveOutOnlineRatings },
   );
 
   return (

@@ -1602,6 +1602,7 @@ export const databaseLayoutCommands: NonNullable<MockScenario["commands"]> = {
                             rated_drawn: 0,
                             rated_lost: 0,
                             opponent_elo_sum: 1400,
+                            online: false,
                         },
                     ],
                     latest: [
@@ -1611,6 +1612,7 @@ export const databaseLayoutCommands: NonNullable<MockScenario["commands"]> = {
                             time: null,
                             game_id: 101,
                             player_elo: 1500,
+                            online: false,
                         },
                     ],
                 },
