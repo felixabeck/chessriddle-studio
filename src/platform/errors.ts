@@ -25,7 +25,6 @@ export type AppErrorCategory =
 export type AppError = {
     category: AppErrorCategory;
     message: string;
-    diagnostic?: string;
     backendCategory?: ErrorCategory;
     rootFailure?: RootFailure;
     engineFailure?: EngineTerminalSnapshot;
@@ -105,8 +104,23 @@ const FEN_BOARD_PATTERN = /[rnbqkpRNBQKP1-8]+(?:\/[rnbqkpRNBQKP1-8]+){1,7}/g;
 const PGN_DRAW_PATTERN = /1\/2-1\/2/g;
 const PREFIX_SECRET_PATTERN = /(bearer\s+|token[=:]\s*|password[=:]\s*)[^\s,;]+/gi;
 const JSON_SECRET_PATTERN = /(["'](?:password|token)["']\s*:\s*["'])[^"']+/gi;
-const PATH_PATTERN =
-    /(?:(?<![A-Za-z])[A-Za-z]:(?:\\|\/)+(?:(?:[^'"\n]*?[\\/])+)?[^'"\s\n]+|\\\\(?:[^'"\n]*?\\)+[^'"\s\n]+|~\/(?:[^/\s'"]+\/)*[^/\s'"]+|(?<![.:/\w])\/(?:[^/\s'"]+\/)+[^/\s'"]*|(?<![.:/\w])\/[^/\s'"]+\.[A-Za-z0-9]{1,24}\b)/g;
+// A path in free text has no marked end, and a directory name may hold spaces (`My Games`,
+// `Chess.com Games`). For Unix paths, `~/` and `file://`, what is unclear counts as path: only a file
+// type Studio works with, a colon, a comma, a semicolon or a space before the next slash ends a path
+// before the words that follow it.
+const PATH_STOP = String.raw`[:,;]|\.(?:pgn|db3|sqlite|db|json|jsonl|info|bin|abk|ctg|cbh|2cbh|cbv|si[45]|zst|bz2|zip|tar|gz|exe|nnue|pdf|docx|md|png|jpe?g|webp|gif|txt|log|js|tsx?)`;
+const DIRECTORY = String.raw`[^/\s'"]+(?:(?<!${PATH_STOP})[^\S\n][^/'"\n:,;]*[^\s/'":,;])?/`;
+const PATH_PATTERN = new RegExp(
+    [
+        String.raw`(?:file://|(?<![.:/\w]))/(?:${DIRECTORY})+[^/\s'"]*`,
+        String.raw`file://[^'"\s]+`,
+        String.raw`(?<![A-Za-z])[A-Za-z]:(?:\\|/)+(?:(?:[^'"\n]*?[\\/])+)?[^'"\s\n]+`,
+        String.raw`\\\\(?:[^'"\n]*?\\)+[^'"\s\n]+`,
+        String.raw`~/(?:${DIRECTORY})*[^/\s'"]+`,
+        String.raw`(?<![.:/\w])/[^/\s'"]+\.[A-Za-z0-9]{1,24}\b`,
+    ].join("|"),
+    "gi",
+);
 
 function isErrorPayload(value: unknown): value is ErrorPayload {
     return (
@@ -337,6 +351,14 @@ export function safeFailureContext(cause: unknown): SafeFailureContext {
             ? {}
             : { engineFailure: safeEngineFailure(normalized.engineFailure) }),
     };
+}
+
+const MAX_STACK_CHARS = 4000;
+
+/** The stack of a thrown error, redacted and shortened; undefined when it carries none. */
+export function safeStack(cause: unknown): string | undefined {
+    if (!(cause instanceof Error) || !cause.stack) return undefined;
+    return [...redact(cause.stack)].slice(0, MAX_STACK_CHARS).join("");
 }
 
 export type GameFailureContext = {

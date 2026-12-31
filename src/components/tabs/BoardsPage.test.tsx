@@ -31,6 +31,8 @@ const fixtures = vi.hoisted(() => ({
   providerStores: new Map<string, unknown>(),
   createTab: vi.fn(),
   duplicateHandler: null as (() => void) | null,
+  crashedTab: null as string | null,
+  logError: vi.fn(),
   mountPanels: true,
   realMenus: false,
   cloneDurable: vi.fn(),
@@ -148,6 +150,7 @@ vi.mock("@/state/keybinds", async () => {
 vi.mock("@/platform/native", () => ({
   platform: fixtures.platform,
   warn: vi.fn().mockResolvedValue(undefined),
+  error: fixtures.logError,
 }));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({
@@ -208,7 +211,8 @@ vi.mock("@/hooks/useHotkeys", async (importOriginal) => {
     },
   };
 });
-vi.mock("@tanstack/react-router", () => ({
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  CatchBoundary: (await importOriginal<typeof import("@tanstack/react-router")>()).CatchBoundary,
   useNavigate: () => fixtures.navigate,
   useRouterState: ({
     select,
@@ -312,14 +316,22 @@ vi.mock("./ConfirmChangesModal", () => ({
     return null;
   },
 }));
-vi.mock("@/components/panels/practice/TimedRunOwner", () => ({ default: () => null }));
+vi.mock("@/components/panels/practice/TimedRunOwner", () => ({
+  default: () => <div data-testid="timed-run-owner" />,
+}));
 vi.mock("./NewTabHome", () => ({
   default: ({ id }: { id: string }) => {
+    if (id === fixtures.crashedTab) throw new Error("boom");
     if (id === "next" && !fixtures.nextReady && fixtures.mountPanels) throw fixtures.nextPromise;
     return <div data-testid={`view-${id}`}>{id}</div>;
   },
 }));
 vi.mock("react-mosaic-component", () => ({ Mosaic: () => null }));
+vi.mock("../CrashView", () => ({
+  default: ({ error, place, onRetry }: { error: Error; place: string; onRetry?: () => void }) => (
+    <button data-testid="crash" onClick={onRetry}>{`${error.message} | ${place}`}</button>
+  ),
+}));
 vi.mock("./BoardTabLayout", () => ({
   // The stand-in records whether the page gives this tab the analysis board's arrangement and kind.
   default: ({
@@ -449,6 +461,8 @@ beforeEach(() => {
   fixtures.commitReceipt = true;
   fixtures.treeStatuses.clear();
   fixtures.mountPanels = true;
+  fixtures.crashedTab = null;
+  fixtures.logError.mockResolvedValue(undefined);
   fixtures.providerStores.clear();
   fixtures.duplicateHandler = null;
   fixtures.getStatus.mockImplementation(
@@ -553,6 +567,58 @@ test.each([
     }
   },
 );
+
+test("a crash stays in its tab, is logged once, and Retry draws that tab again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const shown = (testId: string) =>
+    container.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  fixtures.nextReady = true;
+  fixtures.crashedTab = "next";
+  await renderPage();
+  const timedRunOwner = shown("timed-run-owner");
+  expect(timedRunOwner).not.toBeNull();
+  await act(async () => latest!.selectTab("next"));
+  expect(shown("crash")?.textContent).toBe("boom | board tab (new)");
+  expect(shown("timed-run-owner")).toBe(timedRunOwner);
+  expect(fixtures.logError).toHaveBeenCalledTimes(1);
+  expect(fixtures.logError.mock.calls[0]?.[0]).toContain("Crash on board tab (new): boom");
+
+  await act(async () => latest!.selectTab("current"));
+  expect(shown("crash")).toBeNull();
+  expect(shown("view-current")).not.toBeNull();
+
+  await act(async () => latest!.selectTab("next"));
+  expect(shown("crash")).not.toBeNull();
+  fixtures.crashedTab = null;
+  await act(async () => shown("crash")!.click());
+  expect(shown("crash")).toBeNull();
+  expect(shown("view-next")).not.toBeNull();
+});
+
+test("closing the crashed tab removes the error with it", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  fixtures.crashedTab = "current";
+  fixtures.nextReady = true;
+  await renderPage();
+  expect(container.querySelector('[data-testid="crash"]')).not.toBeNull();
+  await act(async () => {
+    await latest!.closeTab("current");
+  });
+  expect(container.querySelector('[data-testid="crash"]')).toBeNull();
+  expect(container.querySelector('[data-testid="view-next"]')).not.toBeNull();
+});
+
+test("a crashed tab that becomes another kind of tab is drawn again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  fixtures.crashedTab = "current";
+  await renderPage();
+  expect(container.querySelector('[data-testid="crash"]')).not.toBeNull();
+  await act(async () => {
+    store.set(tabsAtom, [{ ...fixtures.tabs[0]!, type: "puzzles" }, fixtures.tabs[1]!] as never);
+  });
+  expect(container.querySelector('[data-testid="crash"]')).toBeNull();
+  expect(container.querySelector('[data-testid="puzzles-child"]')).not.toBeNull();
+});
 
 test.each(["linux", "macos"])(
   "%s close shortcut yields to a focused dialog button and works after dismissal",

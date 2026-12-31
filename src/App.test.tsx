@@ -39,6 +39,10 @@ const mocks = vi.hoisted(() => {
     reconcileStartupPathOwners: vi.fn(),
     reconcileEngineAttachments: vi.fn(),
     warn: vi.fn(),
+    error: vi.fn(),
+    createRouter: vi.fn((_options: { defaultOnCatch?: (error: Error) => void }) => ({
+      state: { matches: [{ routeId: "__root__" }, { routeId: "/settings" }] },
+    })),
     platform: vi.fn(),
     scanBlockingTabs: vi.fn(),
     isQuitGateInProgress: vi.fn(),
@@ -57,6 +61,7 @@ vi.mock("@/platform/native", () => ({
   ask: mocks.ask,
   attachConsole: mocks.attachConsole,
   check: mocks.check,
+  error: mocks.error,
   info: mocks.info,
   platform: mocks.platform,
   relaunch: mocks.relaunch,
@@ -109,7 +114,7 @@ vi.mock("@mantine/notifications", () => ({
 }));
 vi.mock("@tanstack/react-router", () => ({
   RouterProvider: () => null,
-  createRouter: vi.fn(() => ({})),
+  createRouter: mocks.createRouter,
 }));
 vi.mock("mantine-contextmenu", () => ({
   ContextMenuProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -178,6 +183,13 @@ function Probe() {
   useAppStartup();
   return null;
 }
+
+test("a page crash is written to the native log with the route it happened on", () => {
+  mocks.error.mockReset().mockResolvedValue(undefined);
+  mocks.createRouter.mock.calls[0]![0].defaultOnCatch!(new Error("boom"));
+  expect(mocks.error).toHaveBeenCalledTimes(1);
+  expect(mocks.error.mock.calls[0]?.[0]).toContain("Crash on page /settings: boom");
+});
 
 /** An available update whose download and install can be driven by the test. */
 function mockUpdate({

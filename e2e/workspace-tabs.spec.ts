@@ -13,6 +13,7 @@ import {
     dragMosaicDivider,
     activeWorkspaceTab,
     newWorkspaceTabButton,
+    closeSelectedWorkspaceTab,
     playBoardMove,
     drawMark,
     settleWithPausedClock,
@@ -2321,4 +2322,98 @@ test("application menu: a language with long labels widens the menu instead of w
     expect(new Set(heights).size, `entry heights ${heights.join(", ")}`).toBe(1);
     // Wider than the 16rem minimum, which this label does not fit.
     expect((await root.boundingBox())!.width).toBeGreaterThan(256);
+});
+
+test("workspace-tabs: a crash stays in its tab while the other tabs stay usable", async ({
+    page,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+    capture,
+}) => {
+    // Chessground makes this element itself, so the board of a tab can be made to fail on demand.
+    // React also prints a caught crash; only that deliberate one is kept from the browser log.
+    await page.addInitScript(() => {
+        const state = window as unknown as { crashBoards?: boolean };
+        const createElement = document.createElement.bind(document);
+        document.createElement = ((name: string, options?: ElementCreationOptions) => {
+            if (state.crashBoards && name === "cg-board") throw new Error("deliberate board crash");
+            return createElement(name, options);
+        }) as typeof document.createElement;
+        const printError = console.error.bind(console);
+        console.error = (...args: unknown[]) => {
+            if (!args.some((arg) => String(arg).includes("deliberate board crash")))
+                printError(...args);
+        };
+    });
+    const crashBoards = (on: boolean) =>
+        page.evaluate((value) => {
+            (window as unknown as { crashBoards?: boolean }).crashBoards = value;
+        }, on);
+    const crashLogs = () =>
+        page.evaluate(
+            () =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter(
+                        ({ command, args }) =>
+                            command === "plugin:log|log" &&
+                            JSON.stringify(args).includes("deliberate board crash"),
+                    ).length,
+        );
+    const tabs = page.locator("header [role='tablist'] [role='tab']");
+    const board = page.getByRole("group", { name: /^Chessboard, / });
+    const crash = page.getByRole("heading", { name: "An error occurred", exact: true });
+
+    // Tab 1 holds an unsaved game.
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await playBoardMove(page, page.locator("cg-board").first(), "e2", "e4");
+    const movedPawn = board.getByRole("cell", { name: "e4, White Pawn", exact: true });
+    await expect(movedPawn).toHaveCount(1);
+    await newWorkspaceTabButton(page).click();
+    await expect(tabs).toHaveCount(2);
+
+    await crashBoards(true);
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await expect(crash).toBeVisible();
+    expect(await crashLogs()).toBe(1);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await capture("workspace-tabs-crashed-tab");
+
+    await page.getByRole("button", { name: "Send feedback", exact: true }).last().click();
+    const feedback = page.getByRole("dialog");
+    await expect(feedback.getByRole("textbox", { name: /message/i })).toHaveValue(
+        /deliberate board crash\nboard tab \(analysis\)/,
+    );
+    await page.keyboard.press("Escape");
+    await expect(feedback).toHaveCount(0);
+
+    await crashBoards(false);
+    await tabs.first().click();
+    await expect(crash).toHaveCount(0);
+    await expect(movedPawn).toHaveCount(1);
+
+    await crashBoards(true);
+    await tabs.nth(1).click();
+    await expect(crash).toBeVisible();
+    await crashBoards(false);
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(crash).toHaveCount(0);
+    await expect(board).toBeVisible();
+
+    await tabs.first().click();
+    await crashBoards(true);
+    await tabs.nth(1).click();
+    await expect(crash).toBeVisible();
+    await crashBoards(false);
+    await closeSelectedWorkspaceTab(page);
+    await expect(tabs).toHaveCount(1);
+    await expect(crash).toHaveCount(0);
+    await expect(movedPawn).toHaveCount(1);
+
+    // The game of tab 1 is still unsaved: closing it asks.
+    await closeSelectedWorkspaceTab(page);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(tabs).toHaveCount(1);
 });

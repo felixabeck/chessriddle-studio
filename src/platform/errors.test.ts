@@ -9,6 +9,7 @@ import {
     markErrorReported,
     normalizeError,
     safeFailureContext,
+    safeStack,
     runAppliedMutationWithRefresh,
     runDestructiveWithRefresh,
     runWithAppliedRecovery,
@@ -557,15 +558,37 @@ describe("normalizeError", () => {
         expect(draw.message).toBe("1/2-1/2 result malformed");
     });
 
+    test.each([
+        ["cannot read /home/anna/My Games/secret.pgn now", "cannot read [path] now"],
+        ["cannot read ~/My Games/secret.pgn now", "cannot read [path] now"],
+        ["at /Users/anna/Library/Application Support/x/db.db3", "at [path]"],
+        ["cannot read /home/anna/Chess.com Games/secret.pgn now", "cannot read [path] now"],
+        ["cannot read ~/Lichess.org v1.2 data/secret.pgn now", "cannot read [path] now"],
+        ["open file:///home/anna/Games/secret.pgn failed", "open [path] failed"],
+        ["open file:///home/anna/My Games/secret.pgn failed", "open [path] failed"],
+        ["open file:///C:/Users/Anna/My Games/secret.pgn failed", "open [path] failed"],
+    ])("redacts the whole path in %s", (message, expected) => {
+        expect(normalizeError(new Error(message)).message).toBe(expected);
+    });
+
+    test.each([
+        ["/home/anna/secret.pgn: I/O error", "[path] I/O error"],
+        ["read /home/anna/secret.pgn, I/O failure", "read [path] I/O failure"],
+        ["read /home/anna/secret.pgn (read/write error)", "read [path] (read/write error)"],
+        ["copy /home/anna/a.pgn to /home/anna/b.pgn", "copy [path] to [path]"],
+        ["open /home/anna/dir because /home/anna/b.pgn", "open [path] because [path]"],
+        ["read ~/My Games/a.pgn (read/write error)", "read [path] (read/write error)"],
+        ["read /home/anna/Scan 1/Game.PDF I/O failure", "read [path] I/O failure"],
+        ["read ~/My Games/a.unknown; I/O error", "read [path] I/O error"],
+    ])("keeps the words after the path in %s", (message, expected) => {
+        expect(normalizeError(new Error(message)).message).toBe(expected);
+    });
+
     test("classifies from the unredacted source", () => {
         const error = normalizeError(new Error("open /home/user/missing.pgn"));
         expect(error.category).toBe("not-found");
         expect(error.message).toBe("open [path]");
         expect(error.message).not.toContain("/home/user");
-    });
-
-    test("omits diagnostic", () => {
-        expect(normalizeError(new Error("native failed")).diagnostic).toBeUndefined();
     });
 
     test("handles circular non-error values", () => {
@@ -1032,5 +1055,28 @@ describe("normalizeError pgnBatch detail", () => {
             message: "The game changed on disk",
         });
         expect("pgnBatch" in normalized).toBe(false);
+    });
+});
+
+describe("safeStack", () => {
+    test("redacts paths and secrets and keeps the bundle positions", () => {
+        const error = new Error("boom");
+        error.stack =
+            "Error: open C:\\Users\\Anna\\secret.pgn\nbearer abc123\nat f (http://tauri.localhost/assets/index-1a2b.js:12:34)";
+        expect(safeStack(error)).toBe(
+            "Error: open [path]\nbearer [redacted]\nat f (http://tauri.localhost/assets/index-1a2b.js:12:34)",
+        );
+    });
+
+    test("is shortened, and absent for a value without a stack", () => {
+        const error = new Error("boom");
+        error.stack = "f@tauri://localhost/a.js:1:1\n".repeat(1000);
+        expect(safeStack(error)?.length).toBe(4000);
+        // Never cuts a character that takes two units in half.
+        error.stack = `${"a".repeat(3999)}\u{1F600}b`;
+        expect(safeStack(error)).toBe(`${"a".repeat(3999)}\u{1F600}`);
+        expect(safeStack("boom")).toBeUndefined();
+        error.stack = undefined;
+        expect(safeStack(error)).toBeUndefined();
     });
 });

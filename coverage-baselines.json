@@ -240,6 +240,7 @@
         "source": "frontend",
         "paths": [
           "src/components/About.tsx",
+          "src/components/CrashView.tsx",
           "src/components/ErrorComponent.tsx",
           "src/components/Sidebar.tsx",
           "src/components/TopBar.tsx",
@@ -276,6 +277,7 @@
           "src/components/common/menuFit.ts",
           "src/components/common/useDiscardGuard.tsx",
           "src/components/common/wrappingButton.ts",
+          "src/components/crashReport.ts",
           "src/components/feedback/**",
           "src/components/icons/**",
           "src/utils/concurrency.ts",

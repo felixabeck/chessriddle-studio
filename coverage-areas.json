@@ -270,7 +270,9 @@
       "minimumCoverage": { "lines": 93, "functions": 91, "branches": 80 },
       "paths": [
         "src/components/About.tsx",
+        "src/components/CrashView.tsx",
         "src/components/ErrorComponent.tsx",
+        "src/components/crashReport.ts",
         "src/components/assistant/**",
         "src/components/feedback/**",
         "src/components/Sidebar.tsx",

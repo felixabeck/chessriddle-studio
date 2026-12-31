@@ -38,6 +38,7 @@ import { tauri } from "./platform/tauri";
 const notificationMaxHeight = "calc(100dvh - 2 * var(--mantine-spacing-md))";
 
 import ErrorComponent from "@/components/ErrorComponent";
+import { logCrash, routePlace } from "@/components/crashReport";
 import { colorSchemeManager, DEFAULT_COLOR_SCHEME } from "@/styles/colorScheme";
 import ThemeVariantSync from "@/styles/ThemeVariantSync";
 import { useConversionProgress } from "@/hooks/useConversionProgress";
@@ -58,6 +59,7 @@ import { installNativeContextMenuSuppression } from "./utils/nativeContextMenu";
 const router = createRouter({
   routeTree,
   defaultErrorComponent: ErrorComponent,
+  defaultOnCatch: (error) => logCrash(error, routePlace(router.state.matches)),
   context: {},
 });
 

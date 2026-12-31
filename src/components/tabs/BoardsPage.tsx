@@ -1,3 +1,4 @@
+import { CatchBoundary, type ErrorComponentProps } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { useContext } from "react";
 import { useStore } from "zustand";
@@ -7,6 +8,8 @@ import { useAnalysisTabLayoutKind } from "@/state/boardLayoutKind";
 import BoardTabLayout from "./BoardTabLayout";
 import { getTabTreeKey, isRepertoireTab, type Tab } from "@/utils/tabs";
 import { isTreelessTrainer } from "@/state/workspaceTypes";
+import CrashView from "../CrashView";
+import { boardTabPlace, logCrash } from "../crashReport";
 import BoardAnalysis from "../boards/BoardAnalysis";
 import BoardGame from "../boards/BoardGame";
 import { TreeStateContext, TreeStateProvider } from "../common/TreeStateContext";
@@ -42,11 +45,28 @@ export default function BoardsPage() {
           aria-labelledby={boardTabId(tab.value)}
           className={classes.panel}
         >
-          <TabSwitch tab={tab} closeTab={(tabId) => void closeTab(tabId)} />
+          {/* A crash stays in its tab: the others stay usable, and their running work goes on. */}
+          <CatchBoundary
+            getResetKey={() => tab.type}
+            errorComponent={CrashedTab}
+            onCatch={(error) => logCrash(error, boardTabPlace(tab.type))}
+          >
+            <TabSwitch tab={tab} closeTab={(tabId) => void closeTab(tabId)} />
+          </CatchBoundary>
         </div>
       )}
     </div>
   );
+}
+
+/**
+ * Stands in place of the active tab's content. Retry draws only this tab again. It is a component
+ * of its own, and not a closure over the tab, so that a new render of the page keeps its state.
+ */
+function CrashedTab({ error, reset }: ErrorComponentProps) {
+  const { tabs, activeTab } = useTabCommands();
+  const tab = tabs.find((candidate) => candidate.value === activeTab);
+  return tab && <CrashView error={error} place={boardTabPlace(tab.type)} onRetry={reset} />;
 }
 
 function TabSwitch({ tab, closeTab }: { tab: Tab; closeTab: (tabId: string) => void }) {
