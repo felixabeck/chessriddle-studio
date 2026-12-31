@@ -5244,6 +5244,7 @@
     "VersionHistory.ConfirmRestore.Practice": "Прогресс тренировки тоже вернётся к этому состоянию.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio не удалось сохранить текущее состояние как версию. Возможно, база данных повреждена. Всё равно восстановить версию от {{date}}? Текущее состояние будет потеряно.",
     "VersionHistory.Copied.Message": "Версия от {{date}} теперь отдельный файл в библиотеке.",
+    "VersionHistory.Copied.PracticeMissing": "Версия от {{date}} теперь отдельный файл в библиотеке. Прогресс тренировки восстановить не удалось.",
     "VersionHistory.Copied.Title": "Копия создана",
     "VersionHistory.CopyFailed": "Не удалось создать копию",
     "VersionHistory.CopyName": "{{name}} (версия {{date}})",

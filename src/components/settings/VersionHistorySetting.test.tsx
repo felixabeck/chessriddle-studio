@@ -126,7 +126,7 @@ it("announces that the space used could not be read", async () => {
 });
 
 it("shows the space used and restores a removed file's version into the Library root", async () => {
-  mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "file", entry: {} });
+  mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "file", entry: {}, practiceMissing: false });
   await render();
   expect(container.textContent).toContain("Files: 2 KB");
   await click(button("Versions of removed files (1)"));
@@ -143,6 +143,29 @@ it("shows the space used and restores a removed file's version into the Library 
       name: "Old repertoire (version 2026-11-30 09.05)",
       metadata: { type: "repertoire", tags: ["black"] },
     },
+  );
+  expect(mocks.notify).toHaveBeenCalledWith(
+    expect.objectContaining({
+      color: "success",
+      message: expect.stringMatching(/is now a separate file in the Library\.$/),
+    }),
+  );
+});
+
+it("says when the practice progress of a restored file is missing", async () => {
+  mocks.restoreVersionAsCopy.mockResolvedValue({
+    kind: "file",
+    entry: {},
+    practiceMissing: true,
+  });
+  await render();
+  await click(button("Versions of removed files (1)"));
+  await click(button("Restore as copy"));
+  expect(mocks.notify).toHaveBeenCalledWith(
+    expect.objectContaining({
+      color: "warning",
+      message: expect.stringMatching(/Its practice progress could not be restored\.$/),
+    }),
   );
 });
 
@@ -191,7 +214,7 @@ it("restores a removed file of games as games", async () => {
     ...overview,
     removed: [{ ...overview.removed[0], metadata: { type: "tournament", tags: [] } }],
   });
-  mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "file", entry: {} });
+  mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "file", entry: {}, practiceMissing: false });
   await render();
   await click(button("Versions of removed files (1)"));
   expect(container.textContent).toContain("Games: 3 · 2 KB");

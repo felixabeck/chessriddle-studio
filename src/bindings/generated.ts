@@ -7442,7 +7442,7 @@ export type RestoreOutcome = "restored" |
  * asks the user and may retry with `skipSafetyVersion`.
  */
 "safetyVersionFailed"
-export type RestoredCopy = { kind: "file"; entry: WorkspaceEntry } | { kind: "database"; file: DatabaseHandle }
+export type RestoredCopy = { kind: "file"; entry: WorkspaceEntry; practiceMissing: boolean } | { kind: "database"; file: DatabaseHandle }
 export type ReviewCacheCounts = { reviewed: number; failed: number }
 /**
  * Closed, path-free error vocabulary for review cache commands (O2).

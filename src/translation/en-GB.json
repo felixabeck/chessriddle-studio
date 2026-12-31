@@ -4904,6 +4904,7 @@
     "VersionHistory.ConfirmRestore.Practice": "Practice progress goes back to that state too.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio could not save the current state as a version. The database may be damaged. Restore the version from {{date}} anyway? The current state is then lost.",
     "VersionHistory.Copied.Message": "The version from {{date}} is now a separate file in the Library.",
+    "VersionHistory.Copied.PracticeMissing": "The version from {{date}} is now a separate file in the Library. Its practice progress could not be restored.",
     "VersionHistory.Copied.Title": "Copy created",
     "VersionHistory.CopyFailed": "The copy could not be created",
     "VersionHistory.CopyName": "{{name}} (version {{date}})",

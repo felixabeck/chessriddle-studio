@@ -1803,17 +1803,14 @@ pub(crate) fn load_file_deck_in(
     })
 }
 
-/// The per-game decks a file deck is built from, as sources (game ordinal, generation and
-/// revision): every deck the map resolves (or, without a map, every deck numbered by its game).
-/// A deck whose only leaf is a `Reset` migration state has no positions and is not a source. Any
-/// damage, an unfinished migration or review shards without positions refuse with the
-/// validation's error.
-fn file_deck_sources(
+/// The per-game decks of a file as (game ordinal, deck number): every deck the map resolves (or,
+/// without a map, every deck numbered by its game).
+fn numbered_game_decks(
     directory: &AuthorizedDir,
     file_id: &str,
     map: Option<&FileDeckMap>,
-) -> Result<Vec<PracticeFileDeckSource>, Error> {
-    let numbered: Vec<(i32, i32)> = match map {
+) -> Result<Vec<(i32, i32)>, Error> {
+    Ok(match map {
         Some(map) => map
             .ordinals
             .iter()
@@ -1827,25 +1824,41 @@ fn file_deck_sources(
                 .collect::<std::collections::BTreeSet<_>>();
             numbers.into_iter().map(|number| (number, number)).collect()
         }
-    };
+    })
+}
+
+/// A healthy per-game deck whose migration is finished. The caller holds its deck lock.
+fn load_settled_deck(
+    directory: &AuthorizedDir,
+    hash: &str,
+) -> Result<Option<(PositionsEnvelope, Vec<ShardFile>, Reconciliation)>, Error> {
+    let validated = read_validated_deck(directory, hash).map_err(|failure| failure.error)?;
+    if validated
+        .state
+        .as_ref()
+        .is_some_and(|state| state.phase == MigrationPhase::Migrating)
+    {
+        return Err(invalid_leaf(
+            &state_leaf(hash),
+            "practice migration is unfinished",
+        ));
+    }
+    load_valid_deck(directory, hash)
+}
+
+/// The per-game decks a file deck is built from, as sources (game ordinal, generation and
+/// revision). A deck whose only leaf is a `Reset` migration state has no positions and is not a
+/// source. Any damage, an unfinished migration or review shards without positions refuse with the
+/// validation's error.
+fn file_deck_sources(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    map: Option<&FileDeckMap>,
+) -> Result<Vec<PracticeFileDeckSource>, Error> {
     let mut sources = Vec::new();
-    for (ordinal, number) in numbered {
+    for (ordinal, number) in numbered_game_decks(directory, file_id, map)? {
         let hash = hash_deck(file_id, number);
-        let loaded = with_deck_lock(directory, &hash, || {
-            let validated =
-                read_validated_deck(directory, &hash).map_err(|failure| failure.error)?;
-            if validated
-                .state
-                .as_ref()
-                .is_some_and(|state| state.phase == MigrationPhase::Migrating)
-            {
-                return Err(invalid_leaf(
-                    &state_leaf(&hash),
-                    "practice migration is unfinished",
-                ));
-            }
-            load_valid_deck(directory, &hash)
-        })?;
+        let loaded = with_deck_lock(directory, &hash, || load_settled_deck(directory, &hash))?;
         if let Some((envelope, _, _)) = loaded {
             sources.push(PracticeFileDeckSource {
                 ordinal,
@@ -2497,6 +2510,157 @@ pub(crate) fn import_file_state(
         }
         write_map(directory, &map)
     })
+}
+
+/// One deck read whole, to be written under another file's key.
+struct CarriedDeck {
+    number: i32,
+    positions: PositionsEnvelope,
+    shards: Vec<ShardFile>,
+}
+
+/// Reads the decks of one kind of `file_id` from `store`, under the locks of the live `directory`.
+type CarriedDeckReader =
+    fn(&AuthorizedDir, &AuthorizedDir, &str) -> Result<Vec<CarriedDeck>, Error>;
+
+fn read_carried_file_deck(
+    directory: &AuthorizedDir,
+    store: &AuthorizedDir,
+    file_id: &str,
+) -> Result<Vec<CarriedDeck>, Error> {
+    let hash = file_deck_hash(file_id);
+    let loaded = with_deck_lock(directory, &hash, || load_valid_deck(store, &hash))?;
+    Ok(loaded
+        .map(|(positions, shards, _)| CarriedDeck {
+            number: FILE_DECK_NUMBER,
+            positions,
+            shards,
+        })
+        .into_iter()
+        .collect())
+}
+
+/// The per-game decks, each numbered by its game's ordinal, so the new file needs no deck map.
+fn read_carried_game_decks(
+    directory: &AuthorizedDir,
+    store: &AuthorizedDir,
+    file_id: &str,
+) -> Result<Vec<CarriedDeck>, Error> {
+    with_map_lock(directory, file_id, || {
+        let map = read_map(store, file_id)?;
+        let mut decks = Vec::new();
+        for (ordinal, number) in numbered_game_decks(store, file_id, map.as_ref())? {
+            let hash = hash_deck(file_id, number);
+            let loaded = with_deck_lock(directory, &hash, || load_settled_deck(store, &hash))?;
+            if let Some((positions, shards, _)) = loaded {
+                decks.push(CarriedDeck {
+                    number: ordinal,
+                    positions,
+                    shards,
+                });
+            }
+        }
+        Ok(decks)
+    })
+}
+
+/// Writes `decks` as those of the new file `file_id`: all of them, or none after a failure.
+fn write_carried_decks(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    decks: Vec<CarriedDeck>,
+) -> Result<(), Error> {
+    with_map_lock(directory, file_id, || {
+        // Every creation of a file deck takes the map lock too, so none can appear meanwhile.
+        if read_positions(directory, &file_deck_hash(file_id))?.is_some() {
+            return Err(Error::Conflict(
+                "the new file already has practice progress".into(),
+            ));
+        }
+        let hashes: Vec<String> = decks
+            .iter()
+            .map(|deck| hash_deck(file_id, deck.number))
+            .collect();
+        let written = decks.into_iter().zip(&hashes).try_for_each(|(deck, hash)| {
+            with_deck_lock(directory, hash, || {
+                write_carried_deck(directory, file_id, hash, deck)
+            })
+        });
+        if written.is_err() {
+            for hash in &hashes {
+                if let Err(error) = remove_deck_by_hash(directory, hash) {
+                    log::warn!(
+                        "a partly carried practice deck could not be removed: {}",
+                        error.diagnostic()
+                    );
+                }
+            }
+        }
+        written
+    })
+}
+
+/// The review shards first; the positions document, which makes the deck exist, lands last.
+fn write_carried_deck(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    hash: &str,
+    deck: CarriedDeck,
+) -> Result<(), Error> {
+    for shard in deck.shards {
+        let envelope = ReviewShardEnvelope {
+            file_id: file_id.to_owned(),
+            game: deck.number,
+            ..shard.envelope
+        };
+        write_json(
+            directory,
+            &shard_leaf(hash, envelope.generation, envelope.ordinal),
+            &envelope,
+            DurabilityStage::PracticeReviewShard,
+            "carry review shard",
+        )?;
+    }
+    let envelope = PositionsEnvelope {
+        file_id: file_id.to_owned(),
+        game: deck.number,
+        deck_epoch: (deck.number == FILE_DECK_NUMBER).then(|| uuid::Uuid::new_v4().to_string()),
+        ..deck.positions
+    };
+    write_positions(directory, hash, &envelope)
+}
+
+/// Gives the new file `target_id` the newest healthy practice progress stored for the removed file
+/// `source_id`, whose own data stays as it is. A file's own deck is newer than the per-game decks
+/// it was built from, and the practice store (`directory`) is newer than `version`, a version's
+/// copy. Returns whether there was progress to carry; fails when all there was is unusable.
+pub(crate) fn carry_file_state(
+    directory: &AuthorizedDir,
+    source_id: &str,
+    target_id: &str,
+    version: Option<&AuthorizedDir>,
+) -> Result<bool, Error> {
+    let readers: [CarriedDeckReader; 2] = [read_carried_file_deck, read_carried_game_decks];
+    let mut failure = None;
+    for read in readers {
+        for store in [Some(directory), version].into_iter().flatten() {
+            match read(directory, store, source_id) {
+                Ok(decks) if decks.is_empty() => {}
+                Ok(decks) => {
+                    write_carried_decks(directory, target_id, decks)?;
+                    return Ok(true);
+                }
+                Err(error) => {
+                    log::warn!(
+                        "stored practice progress of a removed file is unusable: {}",
+                        error.diagnostic()
+                    );
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+    }
+    failure.map_or(Ok(false), Err)
 }
 
 fn reset_practice_deck_checked(
@@ -5737,6 +5901,185 @@ mod tests {
             ABSENT_FILE_DECK_EPOCH
         );
         assert!(file_deck_leaf_bytes(&directory, "file").is_empty());
+    }
+
+    /// The file deck's cards and its number of reviews, as the commands read them.
+    fn file_deck_content(directory: &AuthorizedDir, file_id: &str) -> Option<(String, usize)> {
+        let load = load_file_deck_in(directory, file_id).unwrap();
+        let reviews = load_practice_reviews_checked(
+            directory,
+            file_id,
+            FILE_DECK_NUMBER,
+            &load.epoch,
+            None,
+            10,
+        )
+        .unwrap();
+        load.deck
+            .map(|deck| (deck.positions_document, reviews.entries.len()))
+    }
+
+    fn rate_file_deck(directory: &AuthorizedDir, file_id: &str, fen: &str) {
+        let load = load_file_deck_in(directory, file_id).unwrap();
+        let deck = load.deck.unwrap();
+        record_practice_review_checked(
+            directory,
+            file_id,
+            FILE_DECK_NUMBER,
+            &load.epoch,
+            PracticeReviewWrite {
+                generation: deck.generation,
+                revision: deck.revision,
+                base_revision: deck.revision,
+                positions_document: file_positions(&[fen]),
+                entry: entry(fen),
+                entry_id: format!("review-{fen}"),
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_new_file_gets_the_newest_healthy_progress_of_a_removed_one() {
+        let (_temp, directory) = directory();
+        sync_practice_positions_in(&directory, "old", 0, 0, 0, &positions()).unwrap();
+        create_file_deck(&directory, "old", &[0]).unwrap();
+        rate_file_deck(&directory, "old", "first");
+        let version = directory.ensure_child(OsStr::new("version")).unwrap();
+        assert!(export_file_state(&directory, "old", 1, &version).unwrap());
+        rate_file_deck(&directory, "old", "second");
+        let before = regular_leaf_bytes(&directory);
+
+        assert!(carry_file_state(&directory, "old", "new", Some(&version)).unwrap());
+        let newest = Some((file_positions(&["second"]), 2));
+        assert_eq!(file_deck_content(&directory, "new"), newest);
+        assert!(
+            read_map(&directory, "new").unwrap().is_none(),
+            "a file deck needs no map"
+        );
+        let after = regular_leaf_bytes(&directory);
+        assert!(
+            before
+                .iter()
+                .all(|(leaf, bytes)| after.get(leaf) == Some(bytes)),
+            "the removed file's data is unchanged"
+        );
+        // Each new file trains its own cards.
+        assert!(carry_file_state(&directory, "old", "other", Some(&version)).unwrap());
+        rate_file_deck(&directory, "new", "third");
+        assert_eq!(
+            file_deck_content(&directory, "new"),
+            Some((file_positions(&["third"]), 3))
+        );
+        let epochs: std::collections::HashSet<String> = ["old", "new", "other"]
+            .map(|file| load_file_deck_in(&directory, file).unwrap().epoch)
+            .into();
+        assert_eq!(epochs.len(), 3, "a session of one file never fits another");
+        assert_eq!(file_deck_content(&directory, "other"), newest);
+        assert_eq!(file_deck_content(&directory, "old"), newest);
+        // A file that already has progress keeps it.
+        assert!(matches!(
+            carry_file_state(&directory, "old", "new", Some(&version)),
+            Err(Error::Conflict(_))
+        ));
+        assert_eq!(
+            file_deck_content(&directory, "new"),
+            Some((file_positions(&["third"]), 3))
+        );
+
+        // Damaged, then gone: the version's copy is the newest healthy one, not the older deck of
+        // the game that the practice store still holds.
+        let leaf = directory
+            .path()
+            .join(positions_leaf(&file_deck_hash("old")));
+        fs::write(&leaf, b"{").unwrap();
+        assert!(carry_file_state(&directory, "old", "damaged", Some(&version)).unwrap());
+        remove_file_deck_leaves(&directory, &file_deck_hash("old")).unwrap();
+        assert!(carry_file_state(&directory, "old", "gone", Some(&version)).unwrap());
+        for file in ["damaged", "gone"] {
+            assert_eq!(
+                file_deck_content(&directory, file),
+                Some((file_positions(&["first"]), 1))
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_file_gets_per_game_decks_by_their_games_and_nothing_when_nothing_is_stored() {
+        let (_temp, directory) = directory();
+        assert!(!carry_file_state(&directory, "old", "new", None).unwrap());
+        for (game, fen) in [(0, "a"), (1, "b")] {
+            sync_practice_positions_in(&directory, "old", game, 0, 0, &file_positions(&[fen]))
+                .unwrap();
+            record_practice_review_in(
+                &directory,
+                "old",
+                game,
+                0,
+                1,
+                1,
+                &file_positions(&[fen]),
+                &entry(fen),
+                fen,
+            )
+            .unwrap();
+        }
+        let id = prepare_reorder_in(
+            &directory,
+            "old",
+            2,
+            0,
+            vec![1, 0],
+            "a".repeat(64),
+            "b".repeat(64),
+        )
+        .unwrap();
+        finish_reorder_in(&directory, "old", &id, true).unwrap();
+        let version = directory.ensure_child(OsStr::new("version")).unwrap();
+        assert!(export_file_state(&directory, "old", 2, &version).unwrap());
+        import_file_state(&directory, "old", 2, 2, None).unwrap();
+
+        assert!(carry_file_state(&directory, "old", "new", Some(&version)).unwrap());
+        for (game, fen) in [(0, "b"), (1, "a")] {
+            assert_eq!(
+                load_mapped_practice_deck_in(&directory, "new", game)
+                    .unwrap()
+                    .deck
+                    .unwrap()
+                    .positions_document,
+                file_positions(&[fen])
+            );
+            let reviews = load_practice_reviews_in(&directory, "new", game, None, 10).unwrap();
+            assert_eq!(reviews.entries.len(), 1);
+            assert_eq!(reviews.entries[0].id, fen);
+        }
+        assert!(create_file_deck(&directory, "new", &[0, 1]).is_ok());
+    }
+
+    #[test]
+    fn progress_that_cannot_be_carried_fails_and_leaves_the_new_file_without_any() {
+        let (_temp, directory) = directory();
+        for game in [0, 1] {
+            sync_practice_positions_in(&directory, "old", game, 0, 0, &positions()).unwrap();
+        }
+        // The second deck's document cannot be installed over a directory, after the first landed.
+        let blocked = directory.path().join(positions_leaf(&hash_deck("new", 1)));
+        fs::create_dir(&blocked).unwrap();
+        let before = regular_leaf_bytes(&directory);
+        assert!(carry_file_state(&directory, "old", "new", None).is_err());
+        assert_eq!(regular_leaf_bytes(&directory), before);
+        fs::remove_dir(&blocked).unwrap();
+
+        for game in [0, 1] {
+            let leaf = positions_leaf(&hash_deck("old", game));
+            fs::write(directory.path().join(leaf), b"{").unwrap();
+        }
+        let before = regular_leaf_bytes(&directory);
+        assert!(matches!(
+            carry_file_state(&directory, "old", "new", None),
+            Err(Error::InvalidInput(_))
+        ));
+        assert_eq!(regular_leaf_bytes(&directory), before);
     }
 
     #[test]

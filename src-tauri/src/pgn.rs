@@ -551,6 +551,20 @@ impl PgnRepository {
         Ok(Some((directory, rebind.practice_storage_key()?)))
     }
 
+    /// Gives a file just created from a removed one its practice progress; see
+    /// [`crate::practice::carry_file_state`].
+    pub(crate) fn carry_practice(
+        &self,
+        source_key: &str,
+        target_key: &str,
+        version: Option<&crate::infra::path_authority::AuthorizedDir>,
+    ) -> Result<bool, Error> {
+        let Some(directory) = self.inner()?.practice_directory.clone() else {
+            return Ok(false);
+        };
+        crate::practice::carry_file_state(&directory, source_key, target_key, version)
+    }
+
     /// Atomic replacement changes the inode. Keep practice evidence serialized across that
     /// change as well as across commands which resolved the previous inode before waiting.
     /// The shared keyed registry retains only outstanding leases, bounded by distinct file ids

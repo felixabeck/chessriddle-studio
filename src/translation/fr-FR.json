@@ -5074,6 +5074,7 @@
     "VersionHistory.ConfirmRestore.Practice": "La progression d'entraînement revient aussi à cet état.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio n'a pas pu enregistrer l'état actuel comme version. La base de données est peut-être endommagée. Restaurer quand même la version du {{date}} ? L'état actuel sera alors perdu.",
     "VersionHistory.Copied.Message": "La version du {{date}} est maintenant un fichier distinct dans la bibliothèque.",
+    "VersionHistory.Copied.PracticeMissing": "La version du {{date}} est maintenant un fichier distinct dans la bibliothèque. Sa progression d'entraînement n'a pas pu être restaurée.",
     "VersionHistory.Copied.Title": "Copie créée",
     "VersionHistory.CopyFailed": "La copie n'a pas pu être créée",
     "VersionHistory.CopyName": "{{name}} (version du {{date}})",

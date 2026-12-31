@@ -4734,6 +4734,7 @@
     "VersionHistory.ConfirmRestore.Practice": "練習進度也會回到那個狀態。",
     "VersionHistory.ConfirmRestoreAnyway": "Studio 無法把目前狀態儲存為版本。資料庫可能已損壞。仍要還原 {{date}} 的版本嗎？目前狀態將會遺失。",
     "VersionHistory.Copied.Message": "{{date}} 的版本現在是資料庫中的一個獨立檔案。",
+    "VersionHistory.Copied.PracticeMissing": "{{date}} 的版本現在是資料庫中的一個獨立檔案。其練習進度無法復原。",
     "VersionHistory.Copied.Title": "已建立副本",
     "VersionHistory.CopyFailed": "無法建立副本",
     "VersionHistory.CopyName": "{{name}}（版本 {{date}}）",

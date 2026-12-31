@@ -5074,6 +5074,7 @@
     "VersionHistory.ConfirmRestore.Practice": "O progresso de treino também volta a esse estado.",
     "VersionHistory.ConfirmRestoreAnyway": "O Studio não conseguiu guardar o estado atual como versão. A base de dados pode estar danificada. Restaurar mesmo assim a versão de {{date}}? O estado atual perde-se.",
     "VersionHistory.Copied.Message": "A versão de {{date}} é agora um ficheiro separado na biblioteca.",
+    "VersionHistory.Copied.PracticeMissing": "A versão de {{date}} é agora um ficheiro separado na biblioteca. Não foi possível restaurar o seu progresso de treino.",
     "VersionHistory.Copied.Title": "Cópia criada",
     "VersionHistory.CopyFailed": "Não foi possível criar a cópia",
     "VersionHistory.CopyName": "{{name}} (versão {{date}})",

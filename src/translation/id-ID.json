@@ -4734,6 +4734,7 @@
     "VersionHistory.ConfirmRestore.Practice": "Kemajuan latihan juga kembali ke keadaan itu.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio tidak dapat menyimpan keadaan saat ini sebagai versi. Basis data mungkin rusak. Tetap pulihkan versi dari {{date}}? Keadaan saat ini akan hilang.",
     "VersionHistory.Copied.Message": "Versi dari {{date}} kini menjadi berkas terpisah di Pustaka.",
+    "VersionHistory.Copied.PracticeMissing": "Versi dari {{date}} kini menjadi berkas terpisah di Pustaka. Kemajuan latihannya tidak dapat dipulihkan.",
     "VersionHistory.Copied.Title": "Salinan dibuat",
     "VersionHistory.CopyFailed": "Salinan tidak dapat dibuat",
     "VersionHistory.CopyName": "{{name}} (versi {{date}})",

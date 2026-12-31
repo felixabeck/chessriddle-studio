@@ -4734,6 +4734,7 @@
     "VersionHistory.ConfirmRestore.Practice": "练习进度也会回到那个状态。",
     "VersionHistory.ConfirmRestoreAnyway": "Studio 无法把当前状态保存为版本。数据库可能已损坏。仍要恢复 {{date}} 的版本吗？当前状态将会丢失。",
     "VersionHistory.Copied.Message": "{{date}} 的版本现在是资料库中的一个单独文件。",
+    "VersionHistory.Copied.PracticeMissing": "{{date}} 的版本现在是资料库中的一个单独文件。其练习进度无法恢复。",
     "VersionHistory.Copied.Title": "已创建副本",
     "VersionHistory.CopyFailed": "无法创建副本",
     "VersionHistory.CopyName": "{{name}}（版本 {{date}}）",

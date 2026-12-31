@@ -4904,6 +4904,7 @@
     "VersionHistory.ConfirmRestore.Practice": "अभ्यास की प्रगति भी उसी अवस्था पर लौट जाती है।",
     "VersionHistory.ConfirmRestoreAnyway": "Studio वर्तमान अवस्था को संस्करण के रूप में नहीं सहेज सका। डेटाबेस क्षतिग्रस्त हो सकता है। फिर भी {{date}} का संस्करण पुनर्स्थापित करें? तब वर्तमान अवस्था खो जाएगी।",
     "VersionHistory.Copied.Message": "{{date}} का संस्करण अब लाइब्रेरी में एक अलग फ़ाइल है।",
+    "VersionHistory.Copied.PracticeMissing": "{{date}} का संस्करण अब लाइब्रेरी में एक अलग फ़ाइल है। इसकी अभ्यास की प्रगति बहाल नहीं की जा सकी।",
     "VersionHistory.Copied.Title": "प्रति बन गई",
     "VersionHistory.CopyFailed": "प्रति नहीं बन सकी",
     "VersionHistory.CopyName": "{{name}} (संस्करण {{date}})",

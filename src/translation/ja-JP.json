@@ -4734,6 +4734,7 @@
     "VersionHistory.ConfirmRestore.Practice": "練習の進み具合も、その時点の状態に戻ります。",
     "VersionHistory.ConfirmRestoreAnyway": "現在の状態をバージョンとして保存できませんでした。データベースが破損している可能性があります。それでも {{date}} のバージョンを復元しますか？現在の状態は失われます。",
     "VersionHistory.Copied.Message": "{{date}} のバージョンを、ライブラリに別のファイルとして作成しました。",
+    "VersionHistory.Copied.PracticeMissing": "{{date}} のバージョンを、ライブラリに別のファイルとして作成しました。練習の進み具合は復元できませんでした。",
     "VersionHistory.Copied.Title": "コピーを作成しました",
     "VersionHistory.CopyFailed": "コピーを作成できませんでした",
     "VersionHistory.CopyName": "{{name}}（{{date}} のバージョン）",

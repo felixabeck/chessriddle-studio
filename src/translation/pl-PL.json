@@ -5244,6 +5244,7 @@
     "VersionHistory.ConfirmRestore.Practice": "Postęp treningu także wraca do tego stanu.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio nie mogło zapisać obecnego stanu jako wersji. Baza danych może być uszkodzona. Mimo to przywrócić wersję z {{date}}? Obecny stan zostanie wtedy utracony.",
     "VersionHistory.Copied.Message": "Wersja z {{date}} jest teraz osobnym plikiem w bibliotece.",
+    "VersionHistory.Copied.PracticeMissing": "Wersja z {{date}} jest teraz osobnym plikiem w bibliotece. Nie udało się przywrócić postępu treningu.",
     "VersionHistory.Copied.Title": "Utworzono kopię",
     "VersionHistory.CopyFailed": "Nie udało się utworzyć kopii",
     "VersionHistory.CopyName": "{{name}} (wersja {{date}})",

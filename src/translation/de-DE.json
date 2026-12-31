@@ -4904,6 +4904,7 @@
     "VersionHistory.ConfirmRestore.Practice": "Auch der Trainingsfortschritt kehrt zu diesem Stand zurück.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio kann den aktuellen Stand nicht als Version sichern. Die Datenbank ist möglicherweise beschädigt. Version vom {{date}} trotzdem wiederherstellen? Der aktuelle Stand geht dann verloren.",
     "VersionHistory.Copied.Message": "Die Version vom {{date}} ist jetzt eine eigene Datei in der Bibliothek.",
+    "VersionHistory.Copied.PracticeMissing": "Die Version vom {{date}} ist jetzt eine eigene Datei in der Bibliothek. Ihr Trainingsfortschritt konnte nicht wiederhergestellt werden.",
     "VersionHistory.Copied.Title": "Kopie erstellt",
     "VersionHistory.CopyFailed": "Die Kopie lässt sich nicht erstellen",
     "VersionHistory.CopyName": "{{name}} (Version {{date}})",

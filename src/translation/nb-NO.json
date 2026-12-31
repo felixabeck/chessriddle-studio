@@ -4904,6 +4904,7 @@
     "VersionHistory.ConfirmRestore.Practice": "Treningsfremgangen går også tilbake til den tilstanden.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio kunne ikke lagre nåværende tilstand som en versjon. Databasen kan være skadet. Gjenopprette versjonen fra {{date}} likevel? Nåværende tilstand går da tapt.",
     "VersionHistory.Copied.Message": "Versjonen fra {{date}} er nå en egen fil i biblioteket.",
+    "VersionHistory.Copied.PracticeMissing": "Versjonen fra {{date}} er nå en egen fil i biblioteket. Treningsfremgangen kunne ikke gjenopprettes.",
     "VersionHistory.Copied.Title": "Kopi opprettet",
     "VersionHistory.CopyFailed": "Kopien kunne ikke opprettes",
     "VersionHistory.CopyName": "{{name}} (versjon {{date}})",

@@ -5244,6 +5244,7 @@
     "VersionHistory.ConfirmRestore.Practice": "Прагрэс трэніроўкі таксама вернецца да гэтага стану.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio не ўдалося захаваць бягучы стан як версію. Магчыма, база даных пашкоджана. Усё роўна аднавіць версію ад {{date}}? Бягучы стан будзе страчаны.",
     "VersionHistory.Copied.Message": "Версія ад {{date}} цяпер асобны файл у бібліятэцы.",
+    "VersionHistory.Copied.PracticeMissing": "Версія ад {{date}} цяпер асобны файл у бібліятэцы. Прагрэс трэніроўкі аднавіць не ўдалося.",
     "VersionHistory.Copied.Title": "Копія створана",
     "VersionHistory.CopyFailed": "Не ўдалося стварыць копію",
     "VersionHistory.CopyName": "{{name}} (версія {{date}})",

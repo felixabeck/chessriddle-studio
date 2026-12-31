@@ -4904,6 +4904,7 @@
     "VersionHistory.ConfirmRestore.Practice": "De oefenvoortgang gaat ook terug naar die stand.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio kon de huidige stand niet als versie opslaan. De database is mogelijk beschadigd. De versie van {{date}} toch terugzetten? De huidige stand gaat dan verloren.",
     "VersionHistory.Copied.Message": "De versie van {{date}} is nu een apart bestand in de Bibliotheek.",
+    "VersionHistory.Copied.PracticeMissing": "De versie van {{date}} is nu een apart bestand in de Bibliotheek. De oefenvoortgang kon niet worden hersteld.",
     "VersionHistory.Copied.Title": "Kopie gemaakt",
     "VersionHistory.CopyFailed": "De kopie kon niet worden gemaakt",
     "VersionHistory.CopyName": "{{name}} (versie {{date}})",

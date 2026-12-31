@@ -5074,6 +5074,7 @@
     "VersionHistory.ConfirmRestore.Practice": "El progreso de práctica también vuelve a ese estado.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio no pudo guardar el estado actual como versión. Puede que la base de datos esté dañada. ¿Restaurar igualmente la versión del {{date}}? El estado actual se perderá.",
     "VersionHistory.Copied.Message": "La versión del {{date}} es ahora un archivo aparte en la biblioteca.",
+    "VersionHistory.Copied.PracticeMissing": "La versión del {{date}} es ahora un archivo aparte en la biblioteca. No se pudo restaurar su progreso de práctica.",
     "VersionHistory.Copied.Title": "Copia creada",
     "VersionHistory.CopyFailed": "No se pudo crear la copia",
     "VersionHistory.CopyName": "{{name}} (versión {{date}})",

@@ -93,18 +93,26 @@ export function VersionHistorySetting() {
         });
         return;
       }
-      await tauri.restoreVersionAsCopy(
+      const copy = await tauri.restoreVersionAsCopy(
         { kind: "removed", bucket: entry.bucket },
         version.id,
         destination,
       );
+      const date = formatDateTime(version.createdAt, i18n.language);
+      const practiceMissing = copy.kind === "file" && copy.practiceMissing;
       notifications.show({
-        color: "success",
+        color: practiceMissing ? "warning" : "success",
         title: t("VersionHistory.Copied.Title", { defaultValue: "Copy created" }),
-        message: t("VersionHistory.Copied.Message", {
-          defaultValue: "The version from {{date}} is now a separate file in the Library.",
-          date: formatDateTime(version.createdAt, i18n.language),
-        }),
+        message: practiceMissing
+          ? t("VersionHistory.Copied.PracticeMissing", {
+              defaultValue:
+                "The version from {{date}} is now a separate file in the Library. Its practice progress could not be restored.",
+              date,
+            })
+          : t("VersionHistory.Copied.Message", {
+              defaultValue: "The version from {{date}} is now a separate file in the Library.",
+              date,
+            }),
       });
     } catch (cause) {
       notifications.show({

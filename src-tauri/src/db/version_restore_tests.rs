@@ -831,7 +831,7 @@ fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
         &CancellationToken::new(),
     )
     .unwrap();
-    let crate::version_history::commands::RestoredCopy::File { entry } = copy else {
+    let crate::version_history::commands::RestoredCopy::File { entry, .. } = copy else {
         panic!("a PGN version is copied into a PGN file");
     };
     assert_eq!(entry.name, "Najdorf (version)");
@@ -983,7 +983,7 @@ async fn a_removed_repertoire_is_copied_back_with_its_type_and_tags() {
         &CancellationToken::new(),
     )
     .unwrap();
-    let crate::version_history::commands::RestoredCopy::File { entry } = copy else {
+    let crate::version_history::commands::RestoredCopy::File { entry, .. } = copy else {
         panic!("a PGN version is copied into a PGN file");
     };
     assert_eq!(entry.metadata, Some(expected));
@@ -1104,4 +1104,143 @@ async fn a_changed_type_reaches_the_versions_without_a_new_one() {
 
     remove_file_and_metadata(&root, "Sicilian");
     assert_eq!(removed_metadata(&state, &store), [Some(renamed)]);
+}
+
+/// Restores version `id` of `source` as the repertoire `name`: whether its practice progress is
+/// missing, and the copy's storage key.
+fn restore_repertoire(
+    state: &AppState,
+    store: &VersionStore,
+    workspace: &FileWorkspaceHandle,
+    source: &crate::version_history::commands::VersionSource,
+    id: &str,
+    name: &str,
+) -> (bool, String) {
+    let copy = crate::version_history::commands::restore_version_as_copy_blocking(
+        store,
+        &copy_context(state),
+        source,
+        id,
+        crate::version_history::commands::CopyDestination::File {
+            workspace: workspace.clone(),
+            parent: workspace.clone(),
+            name: name.into(),
+            metadata: crate::file_workspace::WorkspaceMetadata {
+                file_type: crate::file_workspace::WorkspaceFileType::Repertoire,
+                tags: vec![],
+            },
+        },
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let crate::version_history::commands::RestoredCopy::File {
+        entry,
+        practice_missing,
+    } = copy
+    else {
+        panic!("a PGN version is copied into a PGN file");
+    };
+    let copy_key = state
+        .pgn_path_authority
+        .with_mut(|authority| authority.practice_storage_key(entry.handle.path_ref()))
+        .unwrap()
+        .unwrap();
+    (practice_missing, copy_key)
+}
+
+#[tokio::test]
+async fn a_removed_repertoire_is_copied_back_with_its_practice_progress() {
+    let (dir, app, _handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let practice = || {
+        ensure_app_owned_default_dir(
+            &AppDataDir::for_test(dir.path()),
+            AppOwnedDefaultRoot::Practice,
+        )
+        .unwrap()
+    };
+    state
+        .pgn_repository
+        .initialize_practice(practice())
+        .unwrap();
+    let directory = practice();
+    let cards = |file: &str| {
+        crate::practice::load_file_deck_in(&directory, file)
+            .unwrap()
+            .deck
+            .map(|deck| deck.positions_document)
+    };
+    let (workspace, file, root, key) = library_repertoire(&state, dir.path());
+    let store = state.pgn_repository.open_test_version_history(dir.path());
+    let deck = r#"{"positions":[{"due":"2027-01-05","fen":"trained"}]}"#;
+    crate::practice::create_practice_file_deck_in(&directory, &key, None, &[], deck).unwrap();
+    append_game(&state, &file).await;
+    let version = store.list(&key).unwrap().remove(0);
+
+    let removed = crate::version_history::commands::VersionSource::Removed {
+        bucket: crate::version_history::store::bucket_leaf(&key),
+    };
+    let existing = crate::version_history::commands::VersionSource::File { file };
+    let restore =
+        |source, name| restore_repertoire(&state, &store, &workspace, source, &version.id, name);
+
+    // While the original is there, a copy has no progress, also when Settings listed the file as
+    // removed before it came back.
+    for (source, name) in [(&existing, "Beside"), (&removed, "Came back")] {
+        let (missing, copy) = restore(source, name);
+        assert!(!missing);
+        assert_eq!(cards(&copy), None);
+    }
+
+    // Under its old name too, which the registry still holds for the removed file.
+    remove_file_and_metadata(&root, "Najdorf");
+    let (missing, restored) = restore(&removed, "Najdorf");
+    assert!(!missing);
+    assert_ne!(restored, key);
+    assert_eq!(cards(&restored).as_deref(), Some(deck));
+    std::fs::remove_file(root.join("Najdorf.pgn")).unwrap();
+
+    let decks = |folder: &std::path::Path| -> Vec<std::path::PathBuf> {
+        std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.to_string_lossy().ends_with("-positions.json"))
+            .collect()
+    };
+    let version_copy = dir
+        .path()
+        .join("version-history")
+        .join(crate::version_history::store::bucket_leaf(&key))
+        .join(format!("{}-practice", version.id));
+
+    // A version's copy that cannot be opened does not hide the progress in the practice store.
+    let aside = dir.path().join("aside");
+    std::fs::rename(&version_copy, &aside).unwrap();
+    std::fs::write(&version_copy, b"no folder").unwrap();
+    let (missing, stored) = restore(&removed, "From the store");
+    assert!(!missing);
+    assert_eq!(cards(&stored).as_deref(), Some(deck));
+
+    // With no progress left in the store the version's copy decides.
+    for path in decks(directory.path()) {
+        std::fs::remove_file(path).unwrap();
+    }
+    let (missing, _) = restore(&removed, "From neither");
+    assert!(missing);
+    std::fs::remove_file(&version_copy).unwrap();
+    std::fs::rename(&aside, &version_copy).unwrap();
+    let (missing, versioned) = restore(&removed, "From the version");
+    assert!(!missing);
+    assert_eq!(cards(&versioned).as_deref(), Some(deck));
+
+    // Progress that cannot be read leaves the file and is reported.
+    for path in decks(directory.path())
+        .into_iter()
+        .chain(decks(&version_copy))
+    {
+        std::fs::write(path, b"{").unwrap();
+    }
+    let (missing, _) = restore(&removed, "Without");
+    assert!(missing);
+    assert!(root.join("Without.pgn").exists());
 }

@@ -4904,6 +4904,7 @@
     "VersionHistory.ConfirmRestore.Practice": "Antrenman ilerlemesi de o duruma döner.",
     "VersionHistory.ConfirmRestoreAnyway": "Studio mevcut durumu sürüm olarak kaydedemedi. Veritabanı hasarlı olabilir. {{date}} tarihli sürüm yine de geri yüklensin mi? Mevcut durum kaybolur.",
     "VersionHistory.Copied.Message": "{{date}} tarihli sürüm artık kitaplıkta ayrı bir dosya.",
+    "VersionHistory.Copied.PracticeMissing": "{{date}} tarihli sürüm artık kitaplıkta ayrı bir dosya. Antrenman ilerlemesi geri yüklenemedi.",
     "VersionHistory.Copied.Title": "Kopya oluşturuldu",
     "VersionHistory.CopyFailed": "Kopya oluşturulamadı",
     "VersionHistory.CopyName": "{{name}} (sürüm {{date}})",

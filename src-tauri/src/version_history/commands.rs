@@ -2,7 +2,7 @@
 //! handle and a removed file by its opaque bucket id; stable keys and store paths never cross
 //! the boundary.
 
-use super::store::{StoredVersion, VersionKind, VersionReason, VersionStore};
+use super::store::{StoredVersion, VersionAccess, VersionKind, VersionReason, VersionStore};
 use crate::infra::path_authority::Place;
 use crate::{
     db::version_restore::{
@@ -109,8 +109,15 @@ pub enum CopyDestination {
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RestoredCopy {
-    File { entry: WorkspaceEntry },
-    Database { file: DatabaseHandle },
+    #[serde(rename_all = "camelCase")]
+    File {
+        entry: WorkspaceEntry,
+        /// The copy is there, but the removed file's practice progress could not be restored.
+        practice_missing: bool,
+    },
+    Database {
+        file: DatabaseHandle,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
@@ -304,8 +311,40 @@ pub(crate) struct CopyContext {
     pub search_cache: Arc<crate::SearchCache>,
 }
 
+/// Whether no file is left under any path that `key` was stored for. An entry outlives its file
+/// until a listing sees the folder again, so the file itself decides. A stored path that does not
+/// convert counts as live.
+fn is_removed(authority: &SharedPathAuthority, key: &str) -> Result<bool, Error> {
+    Ok(authority
+        .with_mut(|authority| authority.storage_key_paths(key))?
+        .is_ok_and(|paths| paths.iter().all(|path| is_missing_path(path))))
+}
+
+/// Carries the practice progress of the removed file `key` into its new copy.
+fn carry_practice(
+    context: &CopyContext,
+    key: &str,
+    access: &VersionAccess<'_>,
+    copy: &WorkspaceEntry,
+) -> Result<(), Error> {
+    let target = context
+        .authority
+        .with_mut(|authority| authority.practice_storage_key(copy.handle.path_ref()))??;
+    // A version's copy that cannot be opened matters only when the practice store has nothing.
+    let version = access.practice_dir();
+    let stored = version.as_ref().ok().and_then(Option::as_ref);
+    if !context
+        .pgn_repository
+        .carry_practice(key, &target, stored)?
+    {
+        version?;
+    }
+    Ok(())
+}
+
 /// Creates a new file from one version, next to the original or (for a removed file) wherever
-/// the renderer chose. The version's practice progress is not carried into the copy.
+/// the renderer chose. The copy of a removed file gets the newest practice progress still stored
+/// for it; beside a file that still exists a copy has none, or each position would be asked twice.
 pub(crate) fn restore_version_as_copy_blocking(
     store: &VersionStore,
     context: &CopyContext,
@@ -329,6 +368,8 @@ pub(crate) fn restore_version_as_copy_blocking(
                     metadata,
                 },
             ) => {
+                // Asked before the copy exists, which may take the removed file's own path.
+                let removed = is_removed(&context.authority, &key)?;
                 let entry = crate::file_workspace::create_owned_workspace_file_blocking(
                     workspace.clone(),
                     parent,
@@ -344,11 +385,23 @@ pub(crate) fn restore_version_as_copy_blocking(
                     cancellation,
                     None,
                 )?;
+                let practice_missing = removed
+                    && carry_practice(context, &key, access, &entry)
+                        .inspect_err(|error| {
+                            log::warn!(
+                                "a removed file was restored without its practice progress: {}",
+                                error.diagnostic()
+                            );
+                        })
+                        .is_err();
                 crate::file_workspace::reconcile_workspace_collections(
                     &context.authority,
                     &workspace,
                 )?;
-                Ok(RestoredCopy::File { entry })
+                Ok(RestoredCopy::File {
+                    entry,
+                    practice_missing,
+                })
             }
             (
                 VersionKind::Database,
@@ -460,12 +513,7 @@ pub(crate) fn overview_blocking(
             VersionKind::Pgn => overview.pgn_bytes += summary.bytes as f64,
             VersionKind::Database => overview.database_bytes += summary.bytes as f64,
         }
-        // An entry outlives its file until a listing sees the folder again, so the file itself
-        // decides. A stored path that does not convert counts as live.
-        let removed = authority
-            .with_mut(|authority| authority.storage_key_paths(&summary.key))?
-            .is_ok_and(|paths| paths.iter().all(|path| is_missing_path(path)));
-        if !removed || summary.version_count == 0 {
+        if summary.version_count == 0 || !is_removed(authority, &summary.key)? {
             continue;
         }
         let versions = store.list(&summary.key)?;
