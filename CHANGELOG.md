@@ -2,6 +2,13 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Databases
+
+- Add database → Web offers Ajedrez Data Correspondence as a cleaned file, without repeated games and without unusable ones, such as games without moves: 1,584,389 games instead of 1,660,476. An installed copy offers Update, which, after a confirmation, deletes it (including games you added to it) and installs the new file.
+- Importing a PGN file no longer leaves out standard games that WinBoard or XBoard tagged as variant "normal".
+
 ## 1.21.0
 
 ### Repertoires and opening training

@@ -62,18 +62,20 @@
     {
         "title": "Ajedrez Data Correspondence",
         "description": "Correspondence games (ICCF, IECG, LSS) up to August 2024: ideas from lines prepared with the computer.",
-        "player_count": 41658,
-        "game_count": 1660476,
-        "storage_size": 457379840,
-        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-ajcorr-2024-08/AjedrezDataCorrespondence-2024-08.db3.zst",
-        "sha256": "28b0bd57c09dd063cb93e6f1ae2c7ed52111267f344be3455e0f0fc59be470ce",
-        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjmg2EzEsK8P9m0igRw2yMbTGeN+5+2KnVyJYH/697CQX1CVEjxAaFCS10Y/AFbnc7EkZrqf6b84gcE++irce/gY=\ntrusted comment: timestamp:1796467205\tfile:payload-28b0bd57c09dd063cb93e6f1ae2c7ed52111267f344be3455e0f0fc59be470ce.txt\ngGp8wzKn/kAxuc/O62dYdAD1EJMW55aaQFsWTilw3f60zSu94Zn7EtNeVOxCRmZy+o94fXCrU3l5zwj65J0bCQ==\n",
+        "player_count": 38782,
+        "game_count": 1584389,
+        "storage_size": 482054144,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-ajcorr-2024-08.2/AjedrezDataCorrespondence-2024-08.2.db3.zst",
+        "sha256": "3deeaff8cb7c30923fb510e00ec1c40d368631e9b53fbd7abf34016da9704b93",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjnar7q3rc0dk+3vD7UFWY4JUm1Cwl5S7I+XYq9D5fYhIgITBoYCsjiSi5weCorVg/hrY+OQLdzQamkBsonVRlgY=\ntrusted comment: timestamp:1798691611\tfile:payload-3deeaff8cb7c30923fb510e00ec1c40d368631e9b53fbd7abf34016da9704b93.txt\nWyPgGC0jvtBTQTj3gLgnsvks4/PsTxUzvw3EliaZpCadSwGywopAI2QUyKQzG0v3Yx/naQvliFFUbIesLra2Bw==\n",
         "credit": {
             "author": "Mario Lacunza (Ajedrez Data)",
             "website": "https://ajedrezdata.com",
             "permission": true,
             "release": "2024-08",
-            "convertedBy": "ChessRiddle Studio"
+            "edition": 2,
+            "convertedBy": "ChessRiddle Studio",
+            "cleaned": true
         }
     },
     {

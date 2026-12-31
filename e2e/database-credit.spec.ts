@@ -205,6 +205,11 @@ test("database-credit: the catalog offers the Lichess, reference, correspondence
     );
     const correspondence = catalogCard(dialog, "Ajedrez Data Correspondence");
     await expect(correspondence.getByText("Used with the author's permission")).toBeVisible();
+    await expect(
+        correspondence.getByText(
+            "August 2024 release, converted and cleaned by the ChessRiddle Studio project (duplicates and unusable games removed)",
+        ),
+    ).toBeVisible();
     await expect(correspondence.getByRole("link", { name: "ajedrezdata.com" })).toHaveAttribute(
         "href",
         "https://ajedrezdata.com",

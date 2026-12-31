@@ -1382,13 +1382,14 @@ describe("bundled default catalogs", () => {
 
     it("credits each hosted source as its licence or its author's permission requires", async () => {
         mocks.verifySignedBytes.mockResolvedValue(null);
-        const credit = async (title: string) =>
-            (await getDefaultDatabases()).find(
+        const databases = await getDefaultDatabases();
+        const entry = (title: string) =>
+            databases.find(
                 (db): db is DownloadableDatabaseInfo =>
                     !isCombinedCatalogEntry(db) && db.title === title,
-            )?.credit;
+            );
 
-        expect(await credit("Lichess Broadcasts")).toEqual({
+        expect(entry("Lichess Broadcasts")?.credit).toEqual({
             author: "Lichess.org",
             website: "https://database.lichess.org",
             license: {
@@ -1400,21 +1401,23 @@ describe("bundled default catalogs", () => {
             convertedBy: "ChessRiddle Studio",
             cleaned: true,
         });
-        expect(
-            (await getDefaultDatabases()).find((db) => db.title === "Lichess Broadcasts"),
-        ).toMatchObject({
-            downloadLink:
-                "https://github.com/felixabeck/chessriddle-studio/releases/download/data-lichess-broadcast-2026-11.2/LichessBroadcasts-2026-11.2.db3.zst",
-        });
+        expect(entry("Lichess Broadcasts")?.downloadLink).toBe(
+            "https://github.com/felixabeck/chessriddle-studio/releases/download/data-lichess-broadcast-2026-11.2/LichessBroadcasts-2026-11.2.db3.zst",
+        );
         // Mario Lacunza named no licence yet (permission by email, 2026-12-05).
-        expect(await credit("Ajedrez Data Correspondence")).toEqual({
+        expect(entry("Ajedrez Data Correspondence")?.credit).toEqual({
             author: "Mario Lacunza (Ajedrez Data)",
             website: "https://ajedrezdata.com",
             permission: true,
             release: "2024-08",
+            edition: 2,
             convertedBy: "ChessRiddle Studio",
+            cleaned: true,
         });
-        expect(await credit("TCEC Engine Games")).toMatchObject({
+        expect(entry("Ajedrez Data Correspondence")?.downloadLink).toBe(
+            "https://github.com/felixabeck/chessriddle-studio/releases/download/data-ajcorr-2024-08.2/AjedrezDataCorrespondence-2024-08.2.db3.zst",
+        );
+        expect(entry("TCEC Engine Games")?.credit).toMatchObject({
             author: "TCEC (Top Chess Engine Championship)",
             license: {
                 name: "CC BY-SA 3.0",

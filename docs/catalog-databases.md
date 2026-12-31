@@ -32,7 +32,9 @@ and behind "Remove Duplicates".
 
 The credit says so: `"cleaned": true` in the entry's `credit` shows "converted and cleaned by …
 (duplicates and unusable games removed)" (CC BY and BY-NC ask that changes be indicated). Author,
-link and licence stay as they are.
+link and licence stay as they are. Only TCEC 2026-06 was built before the cleanup existed and so
+carries no `cleaned`; it holds no empty and no repeated game (f-20261230-09), and its next release is
+built with the cleanup.
 
 **Re-issuing a release.** A new file of the same source release (for example the first cleaned
 file of a release first hosted uncleaned) gets a build id `YYYY-MM.N` with `N` ≥ 2: pass it to the
