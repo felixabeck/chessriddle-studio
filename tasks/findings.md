@@ -45149,7 +45149,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### After one board tab crashes, every other board tab shows the error page too
 
-* **ID:** f-20261230-104 · **Status:** open · **Area:** frontend-ui · **Root:** page-error-boundary · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-104 · **Status:** handled · **Area:** frontend-ui · **Root:** page-error-boundary · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/App.tsx:58-62` (one `defaultErrorComponent`), `src/components/tabs/BoardsPage.tsx:34-49` (no boundary around the tab's content), `src/components/tabs/TabCommands.tsx:223-225` (`goToBoards` does not navigate when "/" is shown), `:549-556` (`selectTab`), `src/components/ErrorComponent.tsx:45-55` (Reload)
@@ -45159,6 +45159,8 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Proof:** Browser test: crash in tab 2, select tab 1, its content is visible; back in tab 2, and only there, the error; Retry draws it once the cause is gone; close tab 2, no error page. An unsaved game in tab 1 is still marked unsaved.
 * **Prior art:** f-20261011-09 (handled) repaired one cause of such a crash, not the page that stays. How it was checked: a crash was provoked in WebKit on the mocked app: other tab selected and error still shown, the same after closing the crashed tab, gone after Settings and back. The reset rule was read in @tanstack/react-router (`CatchBoundary.js`, `Match.js`). What Reload loses is read from source, not reproduced.
 * **Root evidence:** Both follow from `src/App.tsx:58-62`: the router's default error page is the only boundary around a page. It resets only after a navigation and has no `defaultOnCatch`. `src/components/common/PanelErrorBoundary.tsx` does both, retry and log.
+* **Closed (2026-12-31, drain next-finding):** fixed in `3734b1e22`. `BoardsPage` wraps `TabSwitch`, inside the element keyed by tab id and beside `TimedRunOwner`, in the router's own `CatchBoundary`; the crash view offers Retry for this tab, and Reload stays as the second choice. A tab that becomes another kind of tab is drawn again by itself. Proof: `e2e/workspace-tabs.spec.ts` "a crash stays in its tab while the other tabs stay usable" (crash in tab 2, tab 1 usable, error again only in tab 2, Retry, close, tab 1 still asks as unsaved) and three cases in `BoardsPage.test.tsx`. Rejected: a third class boundary beside `PanelErrorBoundary` and `PrintErrorBoundary`; loading the crash view on demand (d-20261231-01, which also raises the largest-lazy ceiling).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0e1e38ec2e528634b1cf9dd597d1fa4da47e15d3cffa02f32c64370f952bdd4c","header_sha256":"a85f3f6cc25092f03526cb4923479631cc67d4cc84140c141d8116ebb521841d","header_status":"handled","input_sha256":"194fafe37500f0fadaba2d636721404f5837876a1d3b77fbd823806a70d51fce","kind":"mutation-receipt","operation":"0167081c8a417f111de77500eabbb7289b9397d0a369f23381aa643f37fc277a","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-104"],"target":"f-20261230-104","v":1} -->
 
 ### A crash of a page leaves no trace: nothing in the log, no stack, and an empty feedback form
 
