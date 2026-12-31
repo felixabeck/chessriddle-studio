@@ -2,7 +2,7 @@
 id: feedback
 title: Comentários, registos, limpeza de dados guardados e atualizações
 summary: Envie comentários, abra os registos da aplicação, recarregue ou limpe os dados guardados, consulte a versão da aplicação e instale atualizações.
-source: 0a13a812fb843c7e
+source: 18ee9cd7ae1c0b50
 ---
 
 Utilize [[feedback]] ({{label:Menu.Help.SendFeedback}}) para comunicar um erro, sugerir uma funcionalidade, enviar um elogio ou partilhar outras observações diretamente com o programador.
@@ -20,4 +20,4 @@ As ferramentas de resolução de problemas encontram-se em [[settings-category:a
 
 **Versão da aplicação e atualizações**:
 - Consulte a versão instalada, a versão do Tauri e o sistema operativo em {{label:Menu.Help}} -> {{label:Menu.Help.About}} (no macOS, no menu da aplicação), ou no fundo de [[page:settings]].
-- O Studio procura atualizações automaticamente após o arranque. Quando houver uma atualização disponível, uma caixa de confirmação pergunta se pretende transferi-la e instalá-la. Se tiver alterações por guardar, o reinício é adiado até guardar ou reiniciar a aplicação.
+- O Studio procura atualizações automaticamente após o arranque. Quando houver uma atualização disponível, uma caixa de confirmação pergunta se pretende transferi-la. Depois, um aviso mostra o progresso e, quando a atualização estiver pronta, o botão {{label:Updater.RestartNow}}. O Studio nunca reinicia sozinho. Se um separador puder ter alterações por guardar, o botão não reinicia o Studio: guarde as alterações e prima-o novamente. Sem o botão, no Linux e no macOS a nova versão arranca da próxima vez que abrir o Studio. No Windows ainda não está instalada, e o Studio volta então a propô-la.

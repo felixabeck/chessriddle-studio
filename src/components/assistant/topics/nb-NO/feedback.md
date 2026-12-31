@@ -2,7 +2,7 @@
 id: feedback
 title: Tilbakemelding, logger, fjerne lagrede data og oppdateringer
 summary: Send tilbakemelding, åpne programlogger, last inn på nytt eller fjern lagrede data, sjekk appversjon og installer oppdateringer.
-source: 0a13a812fb843c7e
+source: 18ee9cd7ae1c0b50
 ---
 
 Bruk [[feedback]] ({{label:Menu.Help.SendFeedback}}) til å melde fra om feil, foreslå funksjoner, sende ros eller dele andre tilbakemeldinger direkte med utvikleren.
@@ -20,4 +20,4 @@ Feilsøkingsverktøy ligger under [[settings-category:advanced]] ({{label:Settin
 
 **Appversjon og oppdateringer**:
 - Kontroller installert versjon, Tauri-versjon og operativsystem via {{label:Menu.Help}} -> {{label:Menu.Help.About}} (på macOS under programmenyen), eller nederst på [[page:settings]].
-- Studio ser automatisk etter oppdateringer etter oppstart. Når en oppdatering er tilgjengelig, spør en bekreftelsesdialog om du vil laste den ned og installere den. Hvis du har ulagrede endringer, utsettes omstarten til du lagrer eller starter appen på nytt.
+- Studio ser automatisk etter oppdateringer etter oppstart. Når en oppdatering er tilgjengelig, spør en bekreftelsesdialog om du vil laste den ned. Deretter viser et varsel fremdriften og, når oppdateringen er klar, knappen {{label:Updater.RestartNow}}. Studio starter aldri på nytt av seg selv. Hvis en fane kan ha ulagrede endringer, starter ikke knappen Studio på nytt: lagre endringene dine, og trykk på den igjen. Uten knappen starter den nye versjonen neste gang du åpner Studio på Linux og macOS. På Windows er den ikke installert ennå, og Studio tilbyr den igjen da.

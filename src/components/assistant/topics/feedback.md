@@ -19,4 +19,4 @@ Troubleshooting tools live in [[settings-category:advanced]] ({{label:Settings.A
 
 **App version and updates**:
 - Check the installed version, Tauri version, and operating system via {{label:Menu.Help}} -> {{label:Menu.Help.About}} (on macOS, under the application menu), or at the bottom of [[page:settings]].
-- Studio checks for updates automatically after startup. When an update is available, a confirmation dialog asks whether to download and install it. If you have unsaved changes, the restart is deferred until you save or restart the app.
+- Studio checks for updates automatically after startup. When an update is available, a confirmation dialog asks whether to download it. A notice then shows the progress and, once the update is ready, the {{label:Updater.RestartNow}} button. Studio never restarts by itself. If a tab may have unsaved changes, the button does not restart Studio: save your changes, then press it again. Without the button, the new version starts the next time you open Studio on Linux and macOS. On Windows it is not installed yet, and Studio offers it again then.

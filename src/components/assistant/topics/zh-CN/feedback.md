@@ -2,7 +2,7 @@
 id: feedback
 title: 反馈、日志、清除已保存的数据与更新
 summary: 发送反馈、打开应用日志、重新加载或清除已保存的数据、查看应用版本信息以及安装更新。
-source: 0a13a812fb843c7e
+source: 18ee9cd7ae1c0b50
 ---
 
 使用 [[feedback]] ({{label:Menu.Help.SendFeedback}}) 向开发者直接报告缺陷、提出功能建议、发送表扬或分享其他反馈。
@@ -20,4 +20,4 @@ source: 0a13a812fb843c7e
 
 **应用版本与更新**：
 - 通过 {{label:Menu.Help}} -> {{label:Menu.Help.About}}（在 macOS 上位于应用程序菜单下）或在 [[page:settings]] 最底部查看已安装版本、Tauri 版本和操作系统。
-- Studio 会在启动后自动检查更新。有可用更新时，确认对话框会询问是否下载并安装。如果您有未保存的更改，重启会推迟到您保存或重启应用之后。
+- Studio 会在启动后自动检查更新。有可用更新时，确认对话框会询问是否下载。随后会有通知显示进度，更新准备就绪后显示 {{label:Updater.RestartNow}} 按钮。Studio 绝不会自行重启。如果某个标签页可能有未保存的更改，该按钮不会重启 Studio：请先保存更改，然后再次点击。如果不使用该按钮，在 Linux 和 macOS 上，下次打开 Studio 时会启动新版本。在 Windows 上，新版本此时尚未安装，Studio 会再次提示。

@@ -2,7 +2,7 @@
 id: feedback
 title: Feedback, logboek, opgeslagen gegevens wissen en updates
 summary: Verstuur feedback, open het logboek van de app, laad de app opnieuw of wis opgeslagen gegevens, bekijk de appversie en installeer updates.
-source: 0a13a812fb843c7e
+source: 18ee9cd7ae1c0b50
 ---
 
 Gebruik [[feedback]] ({{label:Menu.Help.SendFeedback}}) om rechtstreeks aan de ontwikkelaar een fout te melden, een functie voor te stellen, een compliment te sturen of andere feedback te geven.
@@ -20,4 +20,4 @@ Hulpmiddelen bij problemen staan in [[settings-category:advanced]] ({{label:Sett
 
 **Appversie en updates**:
 - Bekijk de geïnstalleerde versie, de Tauri-versie en het besturingssysteem via {{label:Menu.Help}} -> {{label:Menu.Help.About}} (op macOS in het applicatiemenu), of onderaan [[page:settings]].
-- Studio controleert na het starten automatisch op updates. Is er een update beschikbaar, dan vraagt een venster of je die wilt downloaden en installeren. Heb je niet-opgeslagen wijzigingen, dan wordt de herstart uitgesteld totdat je opslaat of de app zelf opnieuw start.
+- Studio controleert na het starten automatisch op updates. Is er een update beschikbaar, dan vraagt een venster of je die wilt downloaden. Daarna toont een melding de voortgang en, zodra de update klaar is, de knop {{label:Updater.RestartNow}}. Studio start nooit vanzelf opnieuw. Heeft een tabblad mogelijk niet-opgeslagen wijzigingen, dan start de knop Studio niet opnieuw: sla je wijzigingen op en klik er nogmaals op. Zonder de knop start op Linux en macOS de nieuwe versie als je Studio de volgende keer opent. Op Windows is ze dan nog niet geïnstalleerd en biedt Studio ze opnieuw aan.

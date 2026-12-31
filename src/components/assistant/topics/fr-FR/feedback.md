@@ -2,7 +2,7 @@
 id: feedback
 title: Retours, journaux, effacement des données et mises à jour
 summary: Envoyez un retour, ouvrez les journaux de l’application, rechargez ou effacez les données enregistrées, consultez la version et installez les mises à jour.
-source: 0a13a812fb843c7e
+source: 18ee9cd7ae1c0b50
 ---
 
 Utilisez [[feedback]] ({{label:Menu.Help.SendFeedback}}) pour signaler un bug, proposer une fonctionnalité, envoyer un compliment ou transmettre tout autre retour directement au développeur.
@@ -20,4 +20,4 @@ Les outils de dépannage se trouvent dans [[settings-category:advanced]] ({{labe
 
 **Version de l’application et mises à jour** :
 - Consultez la version installée, la version de Tauri et le système d’exploitation via {{label:Menu.Help}} -> {{label:Menu.Help.About}} (sur macOS, dans le menu de l’application) ou tout en bas de [[page:settings]].
-- Studio recherche automatiquement les mises à jour après le démarrage. Lorsqu’une mise à jour est disponible, une boîte de confirmation vous demande si vous souhaitez la télécharger et l’installer. Si vous avez des modifications non enregistrées, le redémarrage est différé jusqu’à ce que vous enregistriez ou redémarriez l’application.
+- Studio recherche automatiquement les mises à jour après le démarrage. Lorsqu’une mise à jour est disponible, une boîte de confirmation vous demande si vous souhaitez la télécharger. Un avis affiche ensuite la progression puis, dès que la mise à jour est prête, le bouton {{label:Updater.RestartNow}}. Studio ne redémarre jamais de lui-même. Si un onglet contient peut-être des modifications non enregistrées, le bouton ne redémarre pas Studio : enregistrez vos modifications, puis cliquez de nouveau dessus. Sans ce bouton, la nouvelle version démarre à la prochaine ouverture de Studio sous Linux et macOS. Sous Windows, elle n’est pas encore installée et Studio la propose alors de nouveau.

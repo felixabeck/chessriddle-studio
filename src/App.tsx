@@ -1,12 +1,11 @@
 import { MantineProvider } from "@mantine/core";
-import { Notifications, notifications } from "@mantine/notifications";
+import { Notifications } from "@mantine/notifications";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
-import i18n from "@/i18n";
-import { ask, check, info, platform, relaunch, type Update, warn } from "@/platform/native";
+import { info, warn } from "@/platform/native";
 import { warnSafely } from "@/platform/errors";
 import { getDefaultStore, useAtomValue } from "jotai";
 import { ContextMenuProvider } from "mantine-contextmenu";
-import { useEffect, useMemo, useRef } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
 import {
@@ -15,9 +14,7 @@ import {
   pieceSizeAtom,
   referenceDbAtom,
   spellCheckAtom,
-  tabsAtom,
 } from "./state/atoms";
-import { isQuitGateInProgress, scanBlockingTabs, settleBeforeExit } from "./state/quitGate";
 
 import "@/styles/chessgroundBaseOverride.css";
 import "@/styles/chessgroundColorsOverride.css";
@@ -57,6 +54,18 @@ import { TooltipHost } from "./components/common/TooltipHost";
 import { FixedNoticeStack, fixedNoticeToastRoot } from "./components/home/FixedNoticeStack";
 import { installNativeContextMenuSuppression } from "./utils/nativeContextMenu";
 
+// Outside the entry chunk: nothing of an update runs before the startup is done.
+// Without its notice an update cannot be offered, but Studio itself must keep running.
+const UpdateNotice = lazy(() =>
+  import("./components/home/UpdateNotice").then(
+    (module) => ({ default: module.UpdateNotice }),
+    (e) => {
+      warnSafely(`Update notice could not be loaded: ${String(e)}`);
+      return { default: () => null };
+    },
+  ),
+);
+
 const router = createRouter({
   routeTree,
   defaultErrorComponent: ErrorComponent,
@@ -89,139 +98,6 @@ const preloadReferenceDb = async (
     }
   }
 };
-
-/** Upper bound for the startup update check; a slow or unreachable endpoint must not linger. */
-export const UPDATE_CHECK_TIMEOUT_MS = 15_000;
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs} ms`)), timeoutMs);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
-const t = i18n.t.bind(i18n);
-
-function shouldDeferUpdateRestart(): boolean {
-  if (isQuitGateInProgress()) {
-    info("Update restart deferred: a quit is already in progress");
-    return true;
-  }
-  try {
-    if (scanBlockingTabs(getDefaultStore().get(tabsAtom)).length > 0) {
-      info("Update restart deferred: unsaved work in open tabs");
-      return true;
-    }
-    return false;
-  } catch (e) {
-    warn(`Failed to inspect tabs before update restart: ${e}`);
-    return true;
-  }
-}
-
-/**
- * Stores what the page holds before an update ends the process. Call it before
- * `shouldDeferUpdateRestart`, so an edit made while it runs still defers the restart.
- */
-function settleBeforeRestart(): Promise<void> {
-  return settleBeforeExit(async () => {
-    const { drainWorkspaceSession } = await import("@/state/workspaceSession");
-    return drainWorkspaceSession();
-  }, warnSafely);
-}
-
-/** On Windows the updater plugin starts the installer and ends the process inside `install()` (tauri-plugin-updater `install_inner` calls `std::process::exit`), so nothing after it runs. */
-function installEndsProcess(): boolean {
-  return platform() === "windows";
-}
-
-async function installUpdate(update: Update, signal: AbortSignal) {
-  const accepted = await ask(t("Updater.Available", { version: update.version }), {
-    title: t("Updater.Title"),
-    kind: "info",
-  });
-  if (!accepted || signal.aborted) return;
-
-  const reportInstallFailure = (e: unknown) => {
-    if (signal.aborted) return;
-    warn(`Failed to install update ${update.version}: ${e}`);
-    notifications.show({
-      color: "danger",
-      title: t("Updater.InstallFailed"),
-      message: String(e),
-    });
-  };
-
-  try {
-    await update.download();
-  } catch (e) {
-    reportInstallFailure(e);
-    return;
-  }
-  if (installEndsProcess()) await settleBeforeRestart();
-  if (signal.aborted) return;
-  if (installEndsProcess() && shouldDeferUpdateRestart()) {
-    notifications.show({
-      color: "warning",
-      title: t("Updater.Postponed"),
-      message: t("Updater.SaveToInstall", { version: update.version }),
-      autoClose: false,
-    });
-    return;
-  }
-  try {
-    await update.install();
-  } catch (e) {
-    reportInstallFailure(e);
-    return;
-  }
-  // The plugin API takes no AbortSignal, so an install that settles after unmount is only
-  // prevented from relaunching; the transfer itself is not cancelled.
-  if (signal.aborted) return;
-  await settleBeforeRestart();
-  if (signal.aborted) return;
-  if (shouldDeferUpdateRestart()) {
-    notifications.show({
-      color: "success",
-      title: t("Updater.Installed"),
-      message: t("Updater.RestartToApply", { version: update.version }),
-      autoClose: false,
-    });
-    return;
-  }
-  await relaunch();
-}
-
-function closeUpdate(update: Update | null) {
-  if (!update) return;
-  void update.close().catch((e) => warn(`Failed to release update handle: ${e}`));
-}
-
-/** Runs after the window reveal and the startup sequence settled and never blocks the reveal;
- * every failure ends in `warn`. */
-async function checkForAppUpdate(signal: AbortSignal) {
-  let update: Update | null;
-  let pendingUpdate: Promise<Update | null> | undefined;
-  try {
-    pendingUpdate = check();
-    update = await withTimeout(pendingUpdate, UPDATE_CHECK_TIMEOUT_MS);
-  } catch (e) {
-    // The plugin check cannot be cancelled. Release any handle delivered after timeout,
-    // and consume a late rejection even after startup has unmounted.
-    void pendingUpdate?.then(closeUpdate, () => undefined);
-    if (!signal.aborted) warn(`Update check failed: ${e}`);
-    return;
-  }
-  if (!update) return;
-  try {
-    if (!signal.aborted) await installUpdate(update, signal);
-  } catch (e) {
-    if (!signal.aborted) warn(`Update failed: ${e}`);
-  } finally {
-    closeUpdate(update);
-  }
-}
 
 export function useAppStartup() {
   const initialized = useRef(false);
@@ -260,10 +136,12 @@ export function useAppStartup() {
 
     void startupSequence()
       .catch((startupError) => warn(`Application startup failed: ${String(startupError)}`))
-      .then(() => {
-        if (signal.aborted) return undefined;
-        return checkForAppUpdate(signal);
-      });
+      .then(async () => {
+        if (signal.aborted) return;
+        const { checkForAppUpdate } = await import("./state/appUpdate");
+        if (!signal.aborted) await checkForAppUpdate(signal);
+      })
+      .catch((e) => warnSafely(`Update check could not start: ${String(e)}`));
 
     return () => {
       controller.abort();
@@ -322,6 +200,9 @@ export default function App() {
           <FixedNoticeStack>
             <SessionPersistenceNotice />
             <AutomaticStockfishNotice />
+            <Suspense fallback={null}>
+              <UpdateNotice />
+            </Suspense>
           </FixedNoticeStack>
         </ContextMenuProvider>
       </MantineProvider>

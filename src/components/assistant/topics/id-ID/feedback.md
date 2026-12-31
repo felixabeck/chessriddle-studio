@@ -2,7 +2,7 @@
 id: feedback
 title: Masukan, log, menghapus data tersimpan, dan pembaruan
 summary: Kirim masukan, buka log aplikasi, muat ulang atau hapus data tersimpan, periksa versi aplikasi, dan pasang pembaruan.
-source: 0a13a812fb843c7e
+source: 18ee9cd7ae1c0b50
 ---
 
 Gunakan [[feedback]] ({{label:Menu.Help.SendFeedback}}) untuk melaporkan masalah, menyarankan fitur, mengirim pujian, atau menyampaikan masukan lain langsung kepada pengembang.
@@ -20,4 +20,4 @@ Alat untuk mengatasi masalah ada di [[settings-category:advanced]] ({{label:Sett
 
 **Versi aplikasi dan pembaruan**:
 - Periksa versi terpasang, versi Tauri, dan sistem operasi lewat {{label:Menu.Help}} -> {{label:Menu.Help.About}} (di macOS, di menu aplikasi), atau di bagian bawah [[page:settings]].
-- Studio memeriksa pembaruan secara otomatis setelah dimulai. Jika pembaruan tersedia, dialog konfirmasi menanyakan apakah pembaruan akan diunduh dan dipasang. Jika Anda memiliki perubahan yang belum disimpan, mulai ulang ditunda sampai Anda menyimpan atau memulai ulang aplikasi.
+- Studio memeriksa pembaruan secara otomatis setelah dimulai. Jika pembaruan tersedia, dialog konfirmasi menanyakan apakah pembaruan akan diunduh. Setelah itu, sebuah pemberitahuan menampilkan kemajuannya dan, setelah pembaruan siap, tombol {{label:Updater.RestartNow}}. Studio tidak pernah memulai ulang dengan sendirinya. Jika sebuah tab mungkin memiliki perubahan yang belum disimpan, tombol itu tidak memulai ulang Studio: simpan perubahan Anda, lalu tekan lagi. Tanpa tombol itu, di Linux dan macOS versi baru berjalan saat Anda membuka Studio berikutnya. Di Windows versi itu belum dipasang, dan Studio menawarkannya lagi saat itu.

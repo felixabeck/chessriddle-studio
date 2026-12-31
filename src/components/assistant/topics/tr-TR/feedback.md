@@ -2,7 +2,7 @@
 id: feedback
 title: Geri bildirim, kayıtlar, kaydedilmiş veriyi silme ve güncellemeler
 summary: Geri bildirim gönderme, uygulama kayıtlarını açma, kaydedilmiş veriyi yeniden yükleme veya silme, uygulama sürüm bilgisini kontrol etme ve güncellemeleri yükleme.
-source: 0a13a812fb843c7e
+source: 18ee9cd7ae1c0b50
 ---
 
 Bir hata bildirmek, özellik önermek, övgü göndermek veya diğer geri bildirimleri doğrudan geliştiriciyle paylaşmak için [[feedback]] ({{label:Menu.Help.SendFeedback}}) kullanın.
@@ -20,4 +20,4 @@ Sorun giderme araçları [[settings-category:advanced]] ({{label:Settings.Advanc
 
 **Uygulama sürümü ve güncellemeler**:
 - Yüklü sürümü, Tauri sürümünü ve işletim sistemini {{label:Menu.Help}} -> {{label:Menu.Help.About}} (macOS'ta uygulama menüsü altında) üzerinden veya [[page:settings]] sayfasının en altında kontrol edin.
-- Studio başlangıçtan sonra güncellemeleri otomatik olarak denetler. Bir güncelleme kullanılabilir olduğunda, bir onay iletişim kutusu indirilip yüklenmesini isteyip istemediğinizi sorar. Kaydedilmemiş değişiklikleriniz varsa, siz kaydedene veya uygulamayı yeniden başlatana kadar yeniden başlatma ertelenir.
+- Studio başlangıçtan sonra güncellemeleri otomatik olarak denetler. Bir güncelleme kullanılabilir olduğunda, bir onay iletişim kutusu indirilmesini isteyip istemediğinizi sorar. Ardından bir bildirim ilerlemeyi ve güncelleme hazır olduğunda {{label:Updater.RestartNow}} düğmesini gösterir. Studio hiçbir zaman kendiliğinden yeniden başlamaz. Bir sekmede kaydedilmemiş değişiklikler olabilirse düğme Studio'yu yeniden başlatmaz: değişikliklerinizi kaydedin, ardından düğmeye yeniden basın. Düğmeyi kullanmazsanız Linux ve macOS'ta yeni sürüm, Studio'yu bir sonraki açışınızda başlar. Windows'ta henüz kurulmamıştır ve Studio onu o zaman yeniden önerir.

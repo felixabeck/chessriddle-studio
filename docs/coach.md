@@ -443,6 +443,7 @@ By-hand features without a Coach tool, each with its reason. A new feature adds 
 - Pausing the training of a whole repertoire file or chapter: the `[Training "paused"]` tag is written by the Library's file command, which no Coach tool calls yet. The Coach pauses a single line (`write_game_comments`, `training`).
 - Opening a tab behind the shown one (wheel click or Ctrl/Cmd+click): `open_in_studio` shows what the player asked to see, and an answer's links open behind it by the same gesture.
 - Layouts, tab arrangement and print.
+- Downloading an update of Studio and restarting for it: a restart ends whatever runs, so only the player presses the notice's "Restart now".
 - Keyboard shortcuts and drawing keys: the player presses the keys in Settings, where a clash with another shortcut shows at once.
 - The working folders: each is a place on this computer the player picks in the system's dialog.
 - The Coach's own model, effort and engine: the model belongs to the Coach's connection, which is on the closed list, and the player chooses which engine runs for it.
