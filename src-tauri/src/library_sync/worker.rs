@@ -4645,7 +4645,7 @@ mod tests {
         let deadline = Instant::now() + HANG_GUARD;
         while let Err(error) = std::fs::rename(&staged, path) {
             assert!(
-                Instant::now() < deadline,
+                error.kind() != std::io::ErrorKind::NotFound && Instant::now() < deadline,
                 "could not replace {}: {error}",
                 path.display()
             );
@@ -4869,11 +4869,11 @@ mod tests {
         assert_eq!(server.put_count.load(Ordering::SeqCst), 1);
 
         // Edit file on disk: periodic scan detects revision change and replaces it.
-        std::fs::write(
-            harness.workspace_dir.join("Alpha.pgn"),
+        edit_while_syncing(
+            &harness.workspace_dir.join("Alpha.pgn"),
             b"[Event \"T\"]\n\n1. e4 c5 *\n",
         )
-        .unwrap();
+        .await;
         wait_for_count(
             &server.put_count,
             "periodic scan did not upload edit",
@@ -4883,7 +4883,7 @@ mod tests {
 
         // Remove file from disk: two consecutive complete scans (at least one interval apart)
         // must trigger exactly one DELETE even though the fingerprint stops changing after miss 1.
-        std::fs::remove_file(harness.workspace_dir.join("Alpha.pgn")).unwrap();
+        remove_while_syncing(&harness, &harness.workspace_dir.join("Alpha.pgn")).await;
         wait_for_count(
             &server.delete_count,
             "removed file was not deleted after two periodic scans",
@@ -5260,11 +5260,13 @@ mod tests {
             "an automatic run resent the name"
         );
 
-        std::fs::rename(
-            harness.workspace_dir.join("Refused.pgn"),
-            harness.workspace_dir.join("Accepted.pgn"),
-        )
-        .unwrap();
+        change_while_syncing(&harness, || {
+            std::fs::rename(
+                harness.workspace_dir.join("Refused.pgn"),
+                harness.workspace_dir.join("Accepted.pgn"),
+            )
+        })
+        .await;
         wait_for_state(&harness.owner, &harness.workspace, |s| {
             status_of(s, "Accepted") == Some(LibrarySyncFileStatus::Synced)
         })
@@ -5420,7 +5422,7 @@ mod tests {
         // A "Sync now" whose run answers B_Bad (422) and then stops on a later busy file does
         // not upload B_Bad again in the automatic backoff runs that follow.
         let puts_named = |name: &str| puts_named(&server, name);
-        std::fs::write(harness.workspace_dir.join("C_Full1.pgn"), b"1. c4 e5 *\n").unwrap();
+        edit_while_syncing(&harness.workspace_dir.join("C_Full1.pgn"), b"1. c4 e5 *\n").await;
         *server.busy_put_name.lock().unwrap() = Some("C_Full1".into());
         let bad_puts_before = puts_named("B_Bad");
         let busy_puts_before = puts_named("C_Full1");
@@ -5963,7 +5965,7 @@ mod tests {
         // Remove the file immediately (well within one scan_interval of the last complete scan)
         // and trigger `sync_now`. That run stores the new empty fingerprint without incrementing
         // `missed_scans` yet; later periodic scans must still run and delete the server file.
-        std::fs::remove_file(harness.workspace_dir.join("Alpha.pgn")).unwrap();
+        remove_while_syncing(&harness, &harness.workspace_dir.join("Alpha.pgn")).await;
         let lists_before = server.list_count.load(Ordering::SeqCst);
         harness
             .owner
@@ -6323,11 +6325,11 @@ mod tests {
         // 1. Rejection-clear site: edit file so it retries, allow upload, and make state_dir
         // unwritable inside `mock_put` (after the pre-PUT state write succeeded) so the
         // rejection-clear `persist_state` fails and enters LocalError with the old file on disk.
-        std::fs::write(
-            harness.workspace_dir.join("Alpha.pgn"),
+        edit_while_syncing(
+            &harness.workspace_dir.join("Alpha.pgn"),
             b"[Event \"Fixed\"]\n\n1. e4 c5 *\n",
         )
-        .unwrap();
+        .await;
         *server.reject_invalid_pgn_name.lock().unwrap() = None;
         let state_dir_for_put = harness.state_dir.path().to_path_buf();
         *server.on_put_success.lock().unwrap() = Some(Box::new(move || {
@@ -6371,11 +6373,11 @@ mod tests {
         assert!(entry.base.is_some());
 
         // Editing the file again uploads it and saves the answer.
-        std::fs::write(
-            harness.workspace_dir.join("Alpha.pgn"),
+        edit_while_syncing(
+            &harness.workspace_dir.join("Alpha.pgn"),
             b"[Event \"Fixed 2\"]\n\n1. d4 d5 *\n",
         )
-        .unwrap();
+        .await;
         let puts_before_second = server.put_count.load(Ordering::SeqCst);
         harness
             .owner
@@ -6407,7 +6409,7 @@ mod tests {
             .next()
             .unwrap()
             .clone();
-        std::fs::remove_file(harness.workspace_dir.join("Alpha.pgn")).unwrap();
+        remove_while_syncing(&harness, &harness.workspace_dir.join("Alpha.pgn")).await;
         harness.owner.shutdown().await;
         let mut persisted = stored_state(&harness.state_dir);
         persisted.entries.get_mut(&entry_id).unwrap().missed_scans = ABSENCE_DELETE_THRESHOLD;
@@ -6513,7 +6515,7 @@ mod tests {
         // stores the new empty fingerprint and enters backoff. Subsequent periodic scans during
         // the backoff window must NOT override backoff or hit the server.
         server.fail_all_500.store(true, Ordering::SeqCst);
-        std::fs::remove_file(harness.workspace_dir.join("Alpha.pgn")).unwrap();
+        remove_while_syncing(&harness, &harness.workspace_dir.join("Alpha.pgn")).await;
         wait_for_state(&harness.owner, &harness.workspace, |s| {
             s.state == LibrarySyncState::ServerError
         })
@@ -6580,7 +6582,7 @@ mod tests {
 
         // Remove Alpha in folder 1 and trigger a run so folder 1 has an unmatched entry.
         let lists_before_absence = server.list_count.load(Ordering::SeqCst);
-        std::fs::remove_file(harness.workspace_dir.join("Alpha.pgn")).unwrap();
+        remove_while_syncing(&harness, &harness.workspace_dir.join("Alpha.pgn")).await;
         harness
             .owner
             .sync_now(harness.workspace.clone())
@@ -9551,11 +9553,13 @@ mod tests {
         wait_for_state(&b.owner, &b.workspace, |s| s.files.len() == 1).await;
 
         // B renames its copy and uploads the new name; A keeps its own file name.
-        std::fs::rename(
-            b.workspace_dir.join("Alpha.pgn"),
-            b.workspace_dir.join("Renamed.pgn"),
-        )
-        .unwrap();
+        change_while_syncing(&b, || {
+            std::fs::rename(
+                b.workspace_dir.join("Alpha.pgn"),
+                b.workspace_dir.join("Renamed.pgn"),
+            )
+        })
+        .await;
         wait_for_state(&b.owner, &b.workspace, |_| {
             server.files.lock().unwrap()[&id].name == "Renamed"
         })
@@ -9822,7 +9826,7 @@ mod tests {
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
         assert!(server.files.lock().unwrap().contains_key(&id));
         // Deleting the deselected file on A later sends no second removal.
-        std::fs::remove_file(a.workspace_dir.join("Alpha.pgn")).unwrap();
+        remove_while_syncing(&a, &a.workspace_dir.join("Alpha.pgn")).await;
         let lists = server.list_count.load(Ordering::SeqCst);
         wait_for_state(&a.owner, &a.workspace, |_| {
             server.list_count.load(Ordering::SeqCst) >= lists + 4
@@ -9914,7 +9918,7 @@ mod tests {
                 }
                 Removal::Untick => untick_only_item(&a, &server).await,
                 Removal::Trash => {
-                    std::fs::remove_file(a.workspace_dir.join("Alpha.pgn")).unwrap();
+                    remove_while_syncing(&a, &a.workspace_dir.join("Alpha.pgn")).await;
                 }
             }
             let handle = wait_until_removed_elsewhere(&b).await;
@@ -10021,7 +10025,7 @@ mod tests {
                 untick_only_item(&a, &server).await;
             }
             let path = a.workspace_dir.join("Alpha.pgn");
-            std::fs::remove_file(&path).unwrap();
+            remove_while_syncing(&a, &path).await;
             wait_for_state(&a.owner, &a.workspace, |_| {
                 stored_state(&a.state_dir).entries.is_empty()
             })
@@ -10320,22 +10324,27 @@ mod tests {
         (harness, id)
     }
 
-    /// Changes the Databases folder on disk while the worker scans it. Windows refuses to move or
-    /// delete a database that a pooled connection or a running scan holds open, so idle
-    /// connections go first and the change repeats within the hang guard.
+    /// Moves or deletes synced files while the worker scans their folder. Windows refuses that
+    /// while anything holds the file open without sharing deletion: a pooled database connection, a
+    /// scan reading a path's identity (`windows_identity`), or another program. So idle connections
+    /// go first and the change repeats within the hang guard. A plain `std::fs` call with an
+    /// `unwrap` made `rust-windows-test` red (CI run 53037395820).
     async fn change_while_syncing(harness: &TestHarness, change: impl Fn() -> std::io::Result<()>) {
         let deadline = Instant::now() + HANG_GUARD;
         loop {
             harness.database_repository.retire_idle_entries_for_test();
             match change() {
                 Ok(()) => return,
-                Err(error) => assert!(Instant::now() < deadline, "change refused: {error}"),
+                Err(error) => assert!(
+                    error.kind() != std::io::ErrorKind::NotFound && Instant::now() < deadline,
+                    "change refused: {error}"
+                ),
             }
             tokio::time::sleep(POLL_INTERVAL).await;
         }
     }
 
-    async fn remove_database(harness: &TestHarness, path: &std::path::Path) {
+    async fn remove_while_syncing(harness: &TestHarness, path: &std::path::Path) {
         change_while_syncing(harness, || std::fs::remove_file(path)).await;
     }
 
@@ -10848,7 +10857,7 @@ mod tests {
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
         assert_eq!(only_server_id(&server), id);
 
-        remove_database(&b, &other.join("club.db3")).await;
+        remove_while_syncing(&b, &other.join("club.db3")).await;
         wait_for_count(&server.delete_count, "the removed database's copy", |n| {
             n == 1
         })
@@ -10883,7 +10892,7 @@ mod tests {
         assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
 
-        remove_database(&b, &other.join("club.db3")).await;
+        remove_while_syncing(&b, &other.join("club.db3")).await;
         wait_for_count(&server.delete_count, "the removed database's copy", |n| {
             n == 1
         })
@@ -11009,7 +11018,7 @@ mod tests {
                 && server.files.lock().unwrap().len() == 1
         })
         .await;
-        remove_database(&b, &b.db_dir.join("club.db3")).await;
+        remove_while_syncing(&b, &b.db_dir.join("club.db3")).await;
         wait_for_count(&server.delete_count, "the removed database's copy", |n| {
             n == 2
         })
@@ -11827,7 +11836,7 @@ mod tests {
         let a = device(&origin, &[("Alpha.pgn", ALPHA_PGN), ("Beta.pgn", BETA_PGN)]).await;
         turn_on_synced(&a).await;
         turn_off_keep(&a).await;
-        std::fs::remove_file(a.workspace_dir.join("Beta.pgn")).unwrap();
+        remove_while_syncing(&a, &a.workspace_dir.join("Beta.pgn")).await;
         turn_on_synced(&a).await;
         past_absence(&a, &server).await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
@@ -11955,7 +11964,7 @@ mod tests {
             let file = snapshot.files[0].handle.clone();
             match ending {
                 "delete" => {
-                    std::fs::remove_file(b.workspace_dir.join("Alpha.pgn")).unwrap();
+                    remove_while_syncing(&b, &b.workspace_dir.join("Alpha.pgn")).await;
                     past_absence(&b, &server).await;
                     assert!(stored_state(&b.state_dir).entries.is_empty());
                 }
