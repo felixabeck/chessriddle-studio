@@ -11,9 +11,16 @@ const native = vi.hoisted(() => ({
   osType: vi.fn(),
 }));
 const notifyUnlessCancelled = vi.hoisted(() => vi.fn());
+const licenseText = vi.hoisted(() => vi.fn<() => string>());
 let translatedErrorTitle = "Common.Error";
 
 vi.mock("@/platform/native", () => native);
+// One mock for the whole file: `vi.doMock` per test raced with an import another test had left open.
+vi.mock("../../THIRD-PARTY-NOTICES.txt?raw", () => ({
+  get default() {
+    return licenseText();
+  },
+}));
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -81,6 +88,7 @@ beforeEach(() => {
   native.OSVersion.mockResolvedValue("1.0.0");
   native.osType.mockResolvedValue("Linux");
   notifyUnlessCancelled.mockReset();
+  licenseText.mockReset().mockReturnValue("THIRD-PARTY NOTICES");
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -131,38 +139,26 @@ test("reports metadata failure and renders translated unknown values", async () 
   expect(container.textContent).toContain("Common.Unknown");
 });
 
-// The licence texts come through Vitest's module loader, which took more than a second while all
-// cores were busy. The bound only ends a test that hangs.
-const LOAD = { timeout: 20_000 };
-const LOAD_TEST = { timeout: 30_000 };
-
 const licensesDialog = () =>
   container.querySelector('[role="dialog"][aria-label="About.OpenSourceLicenses"]');
 
-async function openLicenses() {
-  const button = [...container.querySelectorAll("button")].find(
+const licensesButton = () =>
+  [...container.querySelectorAll("button")].find(
     ({ textContent }) => textContent === "About.OpenSourceLicenses",
   );
-  await act(async () => button?.click());
+
+async function openLicenses() {
+  await act(async () => licensesButton()?.click());
 }
 
-test(
-  "shows the bundled licence texts, with both notices of the ChessBase reader",
-  LOAD_TEST,
-  async () => {
-    await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
-    expect(licensesDialog()).toBeNull();
+test("loads the licence texts when they are opened, and shows them", async () => {
+  await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
+  expect(licensesDialog()).toBeNull();
+  expect(licenseText).not.toHaveBeenCalled();
 
-    await openLicenses();
-    await vi.waitFor(() => {
-      expect(licensesDialog()?.textContent).toContain("THIRD-PARTY NOTICES");
-    }, LOAD);
-    expect(licensesDialog()?.textContent).toContain("Copyright (c) 2026 cbvault Contributors");
-    expect(licensesDialog()?.textContent).toContain(
-      "Copyright (c) 2026 the oschess-cb-bridge contributors",
-    );
-  },
-);
+  await openLicenses();
+  await vi.waitFor(() => expect(licensesDialog()?.textContent).toContain("THIRD-PARTY NOTICES"));
+});
 
 test("closing About closes the licence texts with it", async () => {
   const setOpened = vi.fn();
@@ -177,47 +173,37 @@ test("closing About closes the licence texts with it", async () => {
   expect(licensesDialog()).toBeNull();
 });
 
-const NOTICES = "../../THIRD-PARTY-NOTICES.txt?raw";
+function failToLoad(error: Error) {
+  licenseText.mockImplementation(() => {
+    throw error;
+  });
+}
 
-test("a failed load closes the licence texts and is reported", LOAD_TEST, async () => {
-  vi.doMock(NOTICES, () => Promise.reject(new Error("chunk unavailable")));
-  try {
-    await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
-    await openLicenses();
-    await vi.waitFor(() => expect(notifyUnlessCancelled).toHaveBeenCalledOnce(), LOAD);
-    expect(notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", expect.any(Error));
-    expect(licensesDialog()).toBeNull();
-  } finally {
-    vi.doUnmock(NOTICES);
-  }
+test("a failed load closes the licence texts and is reported", async () => {
+  const failure = new Error("chunk unavailable");
+  failToLoad(failure);
+  await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
+  await openLicenses();
+  await vi.waitFor(() => expect(notifyUnlessCancelled).toHaveBeenCalled());
+  expect(notifyUnlessCancelled).toHaveBeenCalledExactlyOnceWith("Common.Error", failure);
+  expect(licensesDialog()).toBeNull();
 });
 
-test(
-  "a load that fails after the licence texts were closed is not reported",
-  LOAD_TEST,
-  async () => {
-    const load = deferred<never>();
-    const requested = vi.fn(() => load.promise);
-    vi.doMock(NOTICES, requested);
-    try {
-      await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
-      await openLicenses();
-      await vi.waitFor(() => expect(requested).toHaveBeenCalled(), LOAD);
-      await act(async () =>
-        container
-          .querySelector<HTMLButtonElement>('[aria-label="Close About.OpenSourceLicenses"]')
-          ?.click(),
-      );
-      await act(async () => {
-        load.reject(new Error("late failure"));
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      });
-      expect(notifyUnlessCancelled).not.toHaveBeenCalled();
-    } finally {
-      vi.doUnmock(NOTICES);
-    }
-  },
-);
+test("a load that fails after the licence texts were closed is not reported", async () => {
+  failToLoad(new Error("late failure"));
+  await act(async () => root.render(<AboutModal opened setOpened={vi.fn()} />));
+  // Both clicks happen before the import can settle: nothing is awaited between them.
+  act(() => licensesButton()?.click());
+  expect(licensesDialog()).not.toBeNull();
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Close About.OpenSourceLicenses"]')
+      ?.click(),
+  );
+  await vi.waitFor(() => expect(licenseText).toHaveBeenCalled());
+  await act(async () => undefined);
+  expect(notifyUnlessCancelled).not.toHaveBeenCalled();
+});
 
 test("does not update or notify after unmount", async () => {
   let rejectVersion: (error: Error) => void = () => undefined;
@@ -311,12 +297,10 @@ test("keeps newer metadata when an obsolete successful load completes later", as
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+  const promise = new Promise<T>((resolvePromise) => {
     resolve = resolvePromise;
-    reject = rejectPromise;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 }
 
 // The test above renders through a mocked `t`, so it proves the notice is rendered and that the
