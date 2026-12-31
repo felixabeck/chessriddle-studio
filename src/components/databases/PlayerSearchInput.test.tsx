@@ -45,7 +45,7 @@ vi.mock("@mantine/core", () => ({
   ),
 }));
 
-import { PlayerSearchInput } from "./PlayerSearchInput";
+import { PlayerSearchInput, playerSource } from "./PlayerSearchInput";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -189,6 +189,63 @@ test.each(["file replacement", "unmount", "clear"])(
     expect(mocks.queryPlayers).not.toHaveBeenCalled();
   },
 );
+
+test("a refreshed listing's equal handle keeps the running search, its suggestions and the choice", async () => {
+  vi.useFakeTimers();
+  mocks.getPlayer.mockResolvedValue({ id: 1, name: "Renumbered" });
+  mocks.queryPlayers.mockResolvedValue({ data: [{ id: 1, name: "Ada" }], count: 1 });
+  function Chosen({ database }: { database: DatabaseHandle }) {
+    const [value, setValue] = useState<number>();
+    return <PlayerSearchInput label="Player" file={database} value={value} setValue={setValue} />;
+  }
+  await act(async () => root.render(<Chosen database={file("db")} />));
+  await enterName("Ad");
+  await act(async () => root.render(<Chosen database={file("db")} />));
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  await act(async () => root.render(<Chosen database={file("db")} />));
+  expect(container.querySelector("output")!.textContent).toBe("Ada");
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-player="Ada"]')!.click());
+  await act(async () => root.render(<Chosen database={file("db")} />));
+  expect(container.querySelector("input")!.value).toBe("Ada");
+  expect(mocks.getPlayer).not.toHaveBeenCalled();
+});
+
+test("a typed name is offered when higher rated players fill the suggestions", async () => {
+  vi.useFakeTimers();
+  const longer = ["Li, Chao", "Li, Di", "Li, Min", "Li, Shi", "Li, Yang"];
+  mocks.queryPlayers.mockImplementation(
+    async (_file: DatabaseHandle, query: { nameMatch: string }) => ({
+      data:
+        query.nameMatch === "exact"
+          ? [{ id: 9, name: "Li" }]
+          : longer.map((name, id) => ({ id: id + 1, name })),
+      count: null,
+    }),
+  );
+  await render(file("db"));
+  await enterName("Li");
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect([...container.querySelectorAll("[data-player]")].map((node) => node.textContent)).toEqual([
+    "Li",
+    ...longer,
+  ]);
+  // Already among the suggestions: no second query. In another case: asked for, listed once.
+  mocks.queryPlayers.mockClear();
+  await enterName("Li, Chao");
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(mocks.queryPlayers).toHaveBeenCalledOnce();
+  mocks.queryPlayers.mockImplementation(
+    async (_file: DatabaseHandle, query: { nameMatch: string }) => ({
+      data:
+        query.nameMatch === "exact"
+          ? [{ id: 2, name: "Li, Di" }]
+          : longer.map((name, id) => ({ id: id + 1, name })),
+      count: null,
+    }),
+  );
+  const found = await playerSource.search(file("db"), "li, di", new AbortController().signal);
+  expect(found.map((player) => player.id)).toEqual([2, 1, 3, 4, 5]);
+});
 
 test("file replacement cancels the active native search and refuses its stale result", async () => {
   let resolve!: (value: { data: Array<{ id: number; name: string }>; count: number }) => void;

@@ -4075,6 +4075,13 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
       ),
     { timeoutMs: FILES_PROBE_TIMEOUT_MS },
   );
+  // Only a player the file's index knows can be replaced.
+  const player = await reachableStableCoordinates(
+    session,
+    "linked Library player-edit suggestion",
+    `[...document.querySelectorAll('[role="option"]')].find(node => node.textContent.trim() === 'Player')`,
+  );
+  await clickAt(session, player.x, player.y);
   const save = await reachableStableCoordinates(
     session,
     "linked Library player-edit Replace",

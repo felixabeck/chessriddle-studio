@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { DatabaseHandle } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { NAME_SEARCH_DEBOUNCE_MS } from "@/utils/db";
+import { capabilityKey } from "@/utils/pathCapabilities";
 
 export type DatabaseNameSearchSource<T extends { id: number }> = {
     /** Label of a stored id, or `undefined` when the record has no name to show. */
@@ -34,6 +35,10 @@ export function useDatabaseNameSearch<T extends { id: number }>({
     const [data, setData] = useState<T[]>([]);
     const sourceRef = useRef(source);
     sourceRef.current = source;
+    // A listing refresh hands over an equal handle as a new object; that is not another database.
+    const fileKey = capabilityKey(file);
+    const fileRef = useRef(file);
+    fileRef.current = file;
     const lookupVersion = useRef(0);
     const lookupController = useRef<AbortController | null>(null);
     const searchVersion = useRef(0);
@@ -73,7 +78,7 @@ export function useDatabaseNameSearch<T extends { id: number }>({
         keepTypedTextOnClear.current = false;
         chosenId.current = undefined;
         setData([]);
-    }, [file]);
+    }, [fileKey]);
 
     useEffect(() => {
         cancelLookup();
@@ -93,7 +98,7 @@ export function useDatabaseNameSearch<T extends { id: number }>({
         const controller = new AbortController();
         lookupController.current = controller;
         sourceRef.current
-            .lookup(file, value, controller.signal)
+            .lookup(fileRef.current, value, controller.signal)
             .then((label) => {
                 if (lookupVersion.current !== version) return;
                 // No label leaves the field empty rather than naming an earlier value.
@@ -104,7 +109,7 @@ export function useDatabaseNameSearch<T extends { id: number }>({
                 setText("");
                 notifyUnlessCancelled(t("Common.Error"), cause);
             });
-    }, [file, t, value]);
+    }, [fileKey, t, value]);
 
     /** Typed text: clears a chosen value unless `match` names a suggestion, and refreshes suggestions. */
     function change(typed: string, match?: T) {
@@ -130,7 +135,11 @@ export function useDatabaseNameSearch<T extends { id: number }>({
         searchTimer.current = setTimeout(async () => {
             if (searchVersion.current !== version || controller.signal.aborted) return;
             try {
-                const records = await sourceRef.current.search(file, typed, controller.signal);
+                const records = await sourceRef.current.search(
+                    fileRef.current,
+                    typed,
+                    controller.signal,
+                );
                 if (searchVersion.current === version && !controller.signal.aborted)
                     setData(records);
             } catch (cause) {

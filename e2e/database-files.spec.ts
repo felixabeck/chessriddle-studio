@@ -2270,8 +2270,15 @@ test("database-files: fixed-coordinate file double-click stays on the requested 
     }
 });
 
-/** The player replacement of a linked file, in its dialog: both fields and the action fit. */
-async function assertReplacePlayerDialog(page: Page) {
+const foundPlayer = {
+    result: { data: [{ id: 1, name: "First White", elo: 1500, game_count: 1 }], count: null },
+};
+
+/**
+ * The player replacement of a linked file, in its dialog: both fields and the action fit, and a
+ * typed name that is no found player cannot be replaced.
+ */
+async function assertReplacePlayerDialog(page: Page, capture?: () => Promise<unknown>) {
     await chooseLibraryDetailAction(page, "Replace player name");
     const dialog = page.getByRole("dialog", { name: "Replace player name", exact: true });
     for (const name of ["Existing player name", "Replacement player name"]) {
@@ -2280,7 +2287,21 @@ async function assertReplacePlayerDialog(page: Page) {
         await expect(field).toBeInViewport({ ratio: 1 });
         await expect(dialog.getByText(name, { exact: true })).toBeVisible();
     }
-    await expect(dialog.getByRole("button", { name: "Replace", exact: true })).toBeDisabled();
+    const existing = dialog.getByRole("textbox", { name: "Existing player name", exact: true });
+    const replace = dialog.getByRole("button", { name: "Replace", exact: true });
+    await dialog
+        .getByRole("textbox", { name: "Replacement player name", exact: true })
+        .fill("New name");
+    await existing.fill("White First");
+    const suggestion = page.getByRole("option", { name: "First White", exact: true });
+    await expect(suggestion).toBeInViewport({ ratio: 1 });
+    await expect(replace).toBeDisabled();
+    await capture?.();
+    // By keyboard: the pointer would stay over a Library row and mark it in the page's screenshot.
+    await existing.press("ArrowDown");
+    await existing.press("Enter");
+    await expect(existing).toHaveValue("First White");
+    await expect(replace).toBeEnabled();
     await assertNothingClipped(dialog, { mode: "reachable" });
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
@@ -2315,6 +2336,7 @@ for (const surface of [
             commands: {
                 // The Library lists its folder again when the test comes back to it.
                 ...filesWorkspaceCommands([[file], [file]], gameOpeningCommands),
+                get_players: foundPlayer,
                 list_workspace_databases: { result: { entries: [], unread: [] } },
                 linked_collections_supported: { result: true },
                 list_linked_collections: { result: [collection] },
@@ -2358,7 +2380,9 @@ for (const surface of [
             await expect(action).toBeInViewport({ ratio: 1 });
             await assertNothingClipped(action, { mode: "reachable" });
         }
-        await assertReplacePlayerDialog(page);
+        await assertReplacePlayerDialog(page, () =>
+            capture(`library-replace-player-${surface.name}`),
+        );
         await assertNothingClipped(detail, { mode: "reachable" });
         await assertButtonGlyphsUnclipped(detail);
         await assertNoHorizontalOverflow();
@@ -2416,6 +2440,7 @@ for (const surface of [
             const repair = missing ? "Remove from Library" : "Rebuild search index";
             const base = {
                 ...filesWorkspaceCommands([[replacement]], gameOpeningCommands),
+                get_players: foundPlayer,
                 list_workspace_databases: { result: { entries: [], unread: [] } },
                 linked_collections_supported: { result: true },
                 list_linked_collections: { result: [unavailable] },
@@ -2537,6 +2562,7 @@ for (const surface of [
         };
         const base = {
             ...filesWorkspaceCommands([[file]], gameOpeningCommands),
+            get_players: foundPlayer,
             linked_collections_supported: { result: true },
             list_linked_collections: { result: [original] },
             collection_for_database: { result: original },

@@ -12,7 +12,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import useSWR, { SWRConfig } from "swr";
 import { fileWriteRevision } from "@/platform/fileWrites";
-import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
+import { startFileRevisionPoll } from "@/state/fileFreshness";
+import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { CollectionDescriptor } from "@/bindings";
 import { chooseLibraryMenuItem, libraryMenuButton } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -32,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   rebuildLinkedCollection: vi.fn(),
   appendCollectionGames: vi.fn(),
   editLinkedCollection: vi.fn(),
+  getPlayers: vi.fn(),
+  getPlayer: vi.fn(),
   getDatabaseWorkspace: vi.fn(),
   createWorkspaceDatabase: vi.fn(),
   restoreCollectionArchive: vi.fn(),
@@ -52,12 +55,9 @@ vi.mock("react-i18next", async () => {
     string,
     string
   >;
-  return {
-    useTranslation: () => ({
-      t: (key: string, options?: { defaultValue?: string }) =>
-        english[key] ?? options?.defaultValue ?? key,
-    }),
-  };
+  const t = (key: string, options?: { defaultValue?: string }) =>
+    english[key] ?? options?.defaultValue ?? key;
+  return { useTranslation: () => ({ t }) };
 });
 const source = {
   type: "file" as const,
@@ -156,6 +156,7 @@ beforeEach(() => {
   });
   mocks.createWorkspaceDatabase.mockResolvedValue({ id: { id: "restored" }, kind: "database" });
   mocks.migrateLinkedCollection.mockResolvedValue(collection);
+  mocks.getPlayers.mockResolvedValue({ data: [{ id: 7, name: "Carlsen, Magnus" }], count: null });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -207,20 +208,6 @@ test("linked controls dispatch file-domain append, confirmed bulk edits, rebuild
     empty: false,
     duplicates: true,
   });
-  await choose("Collections.ReplacePlayer");
-  await fill("Collections.PlayerFrom", "Player");
-  await fill("Collections.PlayerTo", "Edited Player");
-  mocks.editLinkedCollection.mockRejectedValueOnce(new Error("file changed"));
-  await act(async () => button("Collections.ReplacePlayer.Confirm").click());
-  // A refusal keeps the names.
-  expect(input("Collections.PlayerTo").value).toBe("Edited Player");
-  await act(async () => button("Collections.ReplacePlayer.Confirm").click());
-  expect(mocks.editLinkedCollection).toHaveBeenLastCalledWith(
-    collection.id,
-    collection.generation,
-    { kind: "renamePlayer", from: "Player", to: "Edited Player" },
-  );
-  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
   await choose("Collections.Rebuild");
   expect(mocks.rebuildLinkedCollection).toHaveBeenCalledWith(collection.id, true);
   await act(async () => button("Collections.Restore").click());
@@ -228,6 +215,152 @@ test("linked controls dispatch file-domain append, confirmed bulk edits, rebuild
     id: { id: "restored" },
     kind: "database",
   });
+});
+
+const suggestions = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+
+test("Replace player name takes only a player found in the file, in the file's own spelling", async () => {
+  await render(
+    <MissingCollectionDetail
+      collections={[]}
+      collection={collection}
+      workspace={workspace}
+      files={[sourceFile]}
+    />,
+  );
+  await choose("Collections.ReplacePlayer");
+  await fill("Collections.PlayerTo", "Carlsen, M.");
+  await fill("Collections.PlayerFrom", "Magnus Carlsen");
+  await vi.waitFor(() => expect(suggestions()).toHaveLength(1));
+  expect(mocks.getPlayers).toHaveBeenLastCalledWith(
+    collection.database,
+    expect.objectContaining({ name: "Magnus Carlsen" }),
+    expect.anything(),
+  );
+  // The typed name is in no game.
+  expect(button("Collections.ReplacePlayer.Confirm").disabled).toBe(true);
+
+  await act(async () => suggestions()[0]!.click());
+  expect(input("Collections.PlayerFrom").value).toBe("Carlsen, Magnus");
+  // Both names are needed.
+  await fill("Collections.PlayerTo", "");
+  expect(button("Collections.ReplacePlayer.Confirm").disabled).toBe(true);
+  await fill("Collections.PlayerTo", "Carlsen, M.");
+  mocks.editLinkedCollection.mockRejectedValueOnce(new Error("file changed"));
+  await act(async () => button("Collections.ReplacePlayer.Confirm").click());
+  // A refusal keeps the dialog and both names.
+  expect(input("Collections.PlayerFrom").value).toBe("Carlsen, Magnus");
+  expect(input("Collections.PlayerTo").value).toBe("Carlsen, M.");
+
+  // Editing the chosen name takes the choice back.
+  await fill("Collections.PlayerFrom", "Carlsen, Magnus ");
+  expect(button("Collections.ReplacePlayer.Confirm").disabled).toBe(true);
+  await vi.waitFor(() => expect(mocks.getPlayers).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(suggestions()).toHaveLength(1));
+  await act(async () => suggestions()[0]!.click());
+
+  await act(async () => button("Collections.ReplacePlayer.Confirm").click());
+  expect(mocks.editLinkedCollection).toHaveBeenCalledTimes(2);
+  expect(mocks.editLinkedCollection).toHaveBeenLastCalledWith(
+    collection.id,
+    collection.generation,
+    { kind: "renamePlayer", from: "Carlsen, Magnus", to: "Carlsen, M." },
+  );
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+});
+
+async function openWithChosenPlayer() {
+  await choose("Collections.ReplacePlayer");
+  await fill("Collections.PlayerFrom", "Carlsen");
+  await vi.waitFor(() => expect(suggestions()).toHaveLength(1));
+  await act(async () => suggestions()[0]!.click());
+  await fill("Collections.PlayerTo", "Carlsen, M.");
+  expect(button("Collections.ReplacePlayer.Confirm").disabled).toBe(false);
+}
+
+test("a dismissed player replacement opens empty again", async () => {
+  await render(
+    <MissingCollectionDetail
+      collections={[]}
+      collection={collection}
+      workspace={workspace}
+      files={[sourceFile]}
+    />,
+  );
+  await openWithChosenPlayer();
+  await act(async () =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+  );
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await choose("Collections.ReplacePlayer");
+  await vi.waitFor(() => expect(dialogButton("Collections.ReplacePlayer.Confirm")).toBeDefined());
+  expect(input("Collections.PlayerFrom").value).toBe("");
+  expect(input("Collections.PlayerTo").value).toBe("");
+  // The old id could name another player in a rebuilt index.
+  expect(mocks.getPlayer).not.toHaveBeenCalled();
+});
+
+/** Runs the app's file check on demand; the returned function has it read `next`. */
+function pollCollections() {
+  let focus = () => undefined as void;
+  onTestFinished(
+    startFileRevisionPoll({
+      getTabs: () => [],
+      fileRevision: vi.fn(),
+      subscribeFocus: (callback) => {
+        focus = callback;
+        return () => undefined;
+      },
+    }),
+  );
+  return async (next: CollectionDescriptor) => {
+    mocks.collectionForDatabase.mockResolvedValue(next);
+    await act(async () => focus());
+  };
+}
+
+test("a player replacement whose index goes away closes and does not come back by itself", async () => {
+  const readCollection = pollCollections();
+  await render(
+    <MissingCollectionDetail
+      collections={[]}
+      collection={collection}
+      workspace={workspace}
+      files={[sourceFile]}
+    />,
+  );
+  await openWithChosenPlayer();
+  await readCollection({ ...collection, status: "retired", database: null });
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await readCollection(collection);
+  await vi.waitFor(() => expect(button("Collections.SearchGames").disabled).toBe(false));
+  // A dialog that came back would mount with its opening transition, a few frames later.
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("a file that changes behind the open player replacement takes the chosen player back", async () => {
+  const readCollection = pollCollections();
+  await render(
+    <MissingCollectionDetail
+      collections={[]}
+      collection={collection}
+      workspace={workspace}
+      files={[sourceFile]}
+    />,
+  );
+  await openWithChosenPlayer();
+  await readCollection({ ...collection, generation: "two" });
+  await vi.waitFor(() => expect(input("Collections.PlayerFrom").value).toBe(""));
+  expect(input("Collections.PlayerTo").value).toBe("Carlsen, M.");
+  expect(button("Collections.ReplacePlayer.Confirm").disabled).toBe(true);
+  expect(mocks.editLinkedCollection).not.toHaveBeenCalled();
+  // Text that is not chosen yet goes too, with the suggestions of the old index.
+  await fill("Collections.PlayerFrom", "Carlsen");
+  await vi.waitFor(() => expect(suggestions()).toHaveLength(1));
+  await readCollection({ ...collection, generation: "three" });
+  await vi.waitFor(() => expect(input("Collections.PlayerFrom").value).toBe(""));
+  expect(suggestions()).toHaveLength(0);
 });
 
 test("an action that changes the file tells its views after the listing refresh, others do not", async () => {

@@ -5,7 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { useSWRConfig } from "swr";
-import type { AccountIdentity, CollectionDescriptor, FileWorkspaceHandle } from "@/bindings";
+import type {
+  AccountIdentity,
+  CollectionDescriptor,
+  DatabaseHandle,
+  FileWorkspaceHandle,
+} from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { normalizeError } from "@/platform/errors";
 import { recordFileWrite } from "@/platform/fileWrites";
@@ -26,6 +31,7 @@ import { GameCleanupConfirm, gameCleanupActions } from "./gameCleanup";
 import { LibraryDetailHeader, MENU_ICON_SIZE, type LibraryMenuGroup } from "./LibraryDetailHeader";
 import NewGameButton from "@/components/boards/NewGameButton";
 import ExplainedAction from "@/components/library/ExplainedAction";
+import { PlayerSearchInput } from "@/components/databases/PlayerSearchInput";
 import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
 import { forgetDeletedDatabase } from "@/components/databases/forgetDeletedDatabase";
 
@@ -385,6 +391,8 @@ export function LinkedCollectionActions({
 export function useLinkedCollectionMenu(linked: LinkedCollectionController, name: string) {
   const { t } = useTranslation();
   const [dialog, setDialog] = useState<"empty" | "duplicates" | "player" | null>(null);
+  // Without an index there is no player to choose; the pane says what is wrong with the file.
+  if (dialog === "player" && linked.current.database === null) setDialog(null);
   const close = () => setDialog(null);
   const disabled = !linked.ready || linked.pending;
   const groups: LibraryMenuGroup[] = [
@@ -440,6 +448,8 @@ export function useLinkedCollectionMenu(linked: LinkedCollectionController, name
       />
       <ReplacePlayerDialog
         opened={dialog === "player"}
+        database={linked.current.database}
+        generation={linked.current.generation}
         pending={linked.pending}
         onClose={close}
         onReplace={linked.replacePlayer}
@@ -449,58 +459,84 @@ export function useLinkedCollectionMenu(linked: LinkedCollectionController, name
   return { groups, dialogs };
 }
 
-function ReplacePlayerDialog({
-  opened,
-  pending,
-  onClose,
-  onReplace,
-}: {
-  opened: boolean;
+type ReplacePlayerProps = {
+  /** The state of the file its index was read from. */
+  generation: string;
   pending: boolean;
   onClose: () => void;
   onReplace: (from: string, to: string) => Promise<boolean>;
-}) {
+};
+
+function ReplacePlayerDialog({
+  opened,
+  database,
+  ...form
+}: ReplacePlayerProps & { opened: boolean; database: DatabaseHandle | null }) {
   const { t } = useTranslation();
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
   return (
     <AppModal
       opened={opened}
-      onClose={onClose}
-      pending={pending}
+      onClose={form.onClose}
+      pending={form.pending}
       title={t("Collections.ReplacePlayer")}
     >
-      <Stack miw={0}>
-        <Text size="sm">{t("Collections.ReplacePlayer.Desc")}</Text>
-        <TextInput
-          data-autofocus
-          label={t("Collections.PlayerFrom")}
-          value={from}
-          onChange={(event) => setFrom(event.currentTarget.value)}
-        />
-        <TextInput
-          label={t("Collections.PlayerTo")}
-          value={to}
-          onChange={(event) => setTo(event.currentTarget.value)}
-        />
-        <Button
-          {...libraryButtonProps}
-          loading={pending}
-          disabled={!from || !to}
-          // A refused replacement keeps the dialog and the typed names.
-          onClick={() =>
-            void onReplace(from, to).then((replaced) => {
-              if (!replaced) return;
-              setFrom("");
-              setTo("");
-              onClose();
-            })
-          }
-        >
-          {t("Collections.ReplacePlayer.Confirm")}
-        </Button>
-      </Stack>
+      {database && <ReplacePlayerForm database={database} {...form} />}
     </AppModal>
+  );
+}
+
+/** The dialog unmounts it on closing, so it always opens empty. */
+function ReplacePlayerForm({
+  database,
+  generation,
+  pending,
+  onClose,
+  onReplace,
+}: ReplacePlayerProps & { database: DatabaseHandle }) {
+  const { t } = useTranslation();
+  const [playerId, setPlayerId] = useState<number>();
+  // The file's own spelling: the replacement matches it exactly.
+  const [from, setFrom] = useState<string | null>(null);
+  const [to, setTo] = useState("");
+  // A choice holds for the index it was made in: a changed file may no longer have the player, and
+  // its new index numbers the players anew.
+  const index = `${databaseHandleKey(database)}:${generation}`;
+  const [chosenIn, setChosenIn] = useState(index);
+  if (chosenIn !== index) {
+    setChosenIn(index);
+    setPlayerId(undefined);
+    setFrom(null);
+  }
+  return (
+    <Stack miw={0}>
+      <Text size="sm">{t("Collections.ReplacePlayer.Desc")}</Text>
+      <PlayerSearchInput
+        key={index}
+        isField
+        takesFocus
+        label={t("Collections.PlayerFrom")}
+        file={database}
+        value={playerId}
+        setValue={setPlayerId}
+        onNameChange={setFrom}
+      />
+      <TextInput
+        label={t("Collections.PlayerTo")}
+        value={to}
+        onChange={(event) => setTo(event.currentTarget.value)}
+      />
+      <Button
+        {...libraryButtonProps}
+        loading={pending}
+        disabled={!from || !to}
+        // A refused replacement keeps the dialog and both names.
+        onClick={() => {
+          if (from) void onReplace(from, to).then((replaced) => replaced && onClose());
+        }}
+      >
+        {t("Collections.ReplacePlayer.Confirm")}
+      </Button>
+    </Stack>
   );
 }
 
