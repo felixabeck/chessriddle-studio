@@ -1647,6 +1647,8 @@ pub(crate) mod tests {
             .begin_job_step(id.clone(), 0, "step".into())
             .await
             .unwrap();
+        // Windows moves no file that is still open.
+        store.shutdown().await;
         let coach = dir.path().join("coach");
         let backups = coach.join("backups");
         std::fs::create_dir_all(&backups).unwrap();
