@@ -60,9 +60,76 @@ test("parseGuideBlocks parses ordered lists alongside paragraphs and unordered l
 
   expect(blocks).toEqual([
     { kind: "paragraph", text: "Intro paragraph." },
-    { kind: "unordered-list", items: ["Bullet one", "Bullet two"] },
-    { kind: "ordered-list", items: ["First step", "Second step"] },
+    { kind: "unordered-list", items: [{ text: "Bullet one" }, { text: "Bullet two" }] },
+    {
+      kind: "ordered-list",
+      items: [
+        { text: "First step", number: 1 },
+        { text: "Second step", number: 2 },
+      ],
+    },
   ]);
+});
+
+test("parseGuideBlocks puts indented items under the item above them, each keeping its own kind", () => {
+  const blocks = parseGuideBlocks(
+    [
+      "- Parent one",
+      "  - Child one",
+      "    - Deeper item",
+      "  1. Numbered child",
+      " - Parent two",
+      "\t- Tabbed child",
+    ].join("\n"),
+  );
+
+  expect(blocks).toEqual([
+    {
+      kind: "unordered-list",
+      items: [
+        {
+          text: "Parent one",
+          children: [
+            { kind: "unordered-list", items: [{ text: "Child one" }, { text: "Deeper item" }] },
+            { kind: "ordered-list", items: [{ text: "Numbered child", number: 1 }] },
+          ],
+        },
+        {
+          text: "Parent two",
+          children: [{ kind: "unordered-list", items: [{ text: "Tabbed child" }] }],
+        },
+      ],
+    },
+  ]);
+});
+
+test("parseGuideBlocks starts a normal list for indented items without an open list", () => {
+  expect(parseGuideBlocks("Intro.\n  - One\n  - Two\n - Three")).toEqual([
+    { kind: "paragraph", text: "Intro." },
+    { kind: "unordered-list", items: [{ text: "One" }, { text: "Two" }, { text: "Three" }] },
+  ]);
+});
+
+const allTopicFiles = import.meta.glob<string>("../topics/**/*.md", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+test("no shipped topic, in any language, shows a list item as a paragraph", () => {
+  const blocks = Object.entries(allTopicFiles).flatMap(([path, source]) =>
+    parseGuideBlocks(source).map((block) => ({ path, block })),
+  );
+  const strayItems = blocks.filter(
+    ({ block }) => block.kind === "paragraph" && /(^|\s)- /.test(block.text),
+  );
+  expect(strayItems).toEqual([]);
+  const nested = blocks
+    .filter(({ block }) => block.kind !== "paragraph" && block.items.some((item) => item.children))
+    .map(({ path }) => path);
+  const puzzleTopics = Object.keys(allTopicFiles).filter((path) => path.endsWith("/puzzles.md"));
+  expect(puzzleTopics.length).toBeGreaterThan(1);
+  expect([...new Set(nested)]).toEqual(puzzleTopics);
 });
 
 test("parseGuideInline splits inline code spans without stripping inner emphasis markers", () => {
@@ -118,6 +185,25 @@ test("GuideTopicBody renders ordered lists, inline code, and bold/italic emphasi
   const renderedText = host.textContent ?? "";
   expect(renderedText).not.toContain("`");
   expect(renderedText).not.toContain("**");
+});
+
+test("PlainMarkupBody draws child items inside their parent and keeps written move numbers", async () => {
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <PlainMarkupBody
+          body={"- Plans\n  - **Attack** the king\n- Endings\n\n12. Nf3 was better\n15. Bd3 too"}
+        />
+      </MantineProvider>,
+    ),
+  );
+
+  const outer = host.querySelector("ul")!;
+  expect([...outer.children].map((node) => node.tagName)).toEqual(["LI", "LI"]);
+  expect(outer.querySelector(":scope > li > ul > li")!.textContent).toBe("Attack the king");
+  expect([...host.querySelectorAll<HTMLLIElement>("ol > li")].map((li) => li.value)).toEqual([
+    12, 15,
+  ]);
 });
 
 test("PlainMarkupBody shares block and inline rendering while keeping HTML and Guide link targets as plain text", async () => {

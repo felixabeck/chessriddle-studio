@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
     assertNothingClipped,
     expect,
+    goToLibrary,
     goToSettings,
     test,
     waitForTransitionsSettled,
@@ -163,3 +164,59 @@ test("board-settings-preview: a playable board's destination square still takes 
     const destination = board.locator("cg-board square.move-dest:visible").first();
     await expect(destination).toHaveCSS("pointer-events", "auto");
 });
+
+for (const { name, width, fontSize, border } of [
+    { name: "at normal text size", width: 1280, fontSize: 100, border: false },
+    { name: "with a board border", width: 1280, fontSize: 100, border: true },
+    { name: "at 130 % text", width: 1280, fontSize: 130, border: false },
+    // The painted board is rounded down from its box, by the most in this window.
+    { name: "in an 820 px window", width: 820, fontSize: 100, border: false },
+]) {
+    test(`board-settings-preview: the page keeps its place after other pages ${name}`, async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.addInitScript(
+            ([size, on]) => {
+                localStorage.setItem("font-size", JSON.stringify(size));
+                localStorage.setItem("board-border", JSON.stringify(on));
+            },
+            [fontSize, border] as const,
+        );
+        const { look } = await openBoardSettings(page);
+        const scrollArea = page.locator(".mantine-ScrollArea-viewport").filter({ has: look });
+        const offset = () => scrollArea.evaluate((element) => element.scrollTop);
+        const rootFont = await page.evaluate(() =>
+            parseFloat(getComputedStyle(document.documentElement).fontSize),
+        );
+        expect(rootFont).toBeCloseTo((16 * fontSize) / 100, 2);
+        await expect(page.getByRole("switch", { name: "Board Border", exact: true })).toBeChecked({
+            checked: border,
+        });
+        await waitForTransitionsSettled(page);
+        const bottom = await scrollArea.evaluate(
+            (element) => element.scrollHeight - element.clientHeight,
+        );
+        // Far enough below 350 that a page cut short by the preview's ranks would show.
+        expect(bottom).toBeGreaterThan(600);
+        for (const target of [350, bottom]) {
+            // The offset is recorded on the scroll event, which fires before the second frame.
+            const start = await scrollArea.evaluate(async (element, top) => {
+                element.scrollTop = top;
+                for (let frame = 0; frame < 2; frame++) {
+                    await new Promise((resolve) => requestAnimationFrame(resolve));
+                }
+                return element.scrollTop;
+            }, target);
+            expect(start).toBe(target);
+            for (let visit = 1; visit <= 3; visit++) {
+                await goToLibrary(page);
+                await expect(look).toHaveCount(0);
+                await goToSettings(page);
+                await expect(look.locator("cg-board")).toBeVisible();
+                await waitForTransitionsSettled(page);
+                expect(await offset(), `visit ${visit}`).toBe(start);
+            }
+        }
+    });
+}

@@ -65,6 +65,10 @@
   margin-bottom: 0;
 }
 
+.listItem > .list {
+  margin-block: 0.25rem 0;
+}
+
 .listItem + .listItem {
   margin-top: 0.25rem;
 }

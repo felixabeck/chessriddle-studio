@@ -576,6 +576,17 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "dark" },
         },
         {
+            // The desktop app renders in WebKitGTK. No screenshots in this test.
+            name: "board-settings-preview-webkit",
+            testMatch: /board-settings-preview\.spec\.ts/,
+            grep: /keeps its place/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1280, height: 800 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "board-settings-preview",
             testMatch: /board-settings-preview\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },

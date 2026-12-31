@@ -84,8 +84,6 @@ export function MiniBoard({
         drawable={{
           enabled: !interactive,
           visible: true,
-          defaultSnapToValidMove: true,
-          eraseOnEmptySquareClick: true,
           ...(shapes && { shapes }),
         }}
       />

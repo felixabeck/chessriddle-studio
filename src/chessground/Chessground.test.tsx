@@ -6,7 +6,12 @@ import { defaults } from "@lichess-org/chessground/state";
 import { afterEach, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { getDefaultStore } from "jotai";
-import { boardAnimationSpeedAtom, moveMethodAtom } from "@/state/atoms";
+import {
+  boardAnimationSpeedAtom,
+  eraseDrawablesOnClickAtom,
+  moveMethodAtom,
+  snapArrowsAtom,
+} from "@/state/atoms";
 import { Chessground } from "./Chessground";
 
 const { api, createChessground } = vi.hoisted(() => {
@@ -93,25 +98,53 @@ async function renderDrawable(drawable: Config["drawable"]) {
   return config.drawable!.onChange!;
 }
 
-test.each([true, false])(
-  "passes the erase preference %s to the board and forwards every drawing change",
-  async (eraseOnEmptySquareClick) => {
-    const onChange = vi.fn();
-    const changeShapes = await renderDrawable({
-      eraseOnEmptySquareClick,
-      shapes: [{ orig: "h5", dest: "h5", brush: "cyan" }],
-      onChange,
-    });
-    expect(createChessground.mock.calls[0][1].drawable).toMatchObject({
-      eraseOnEmptySquareClick,
-      // A square mark saved with its own square as the end is no arrow.
-      shapes: [{ orig: "h5", dest: undefined, brush: "cyan" }],
-    });
+test("forwards every drawing change and passes a square mark without an end", async () => {
+  const onChange = vi.fn();
+  const changeShapes = await renderDrawable({
+    shapes: [{ orig: "h5", dest: "h5", brush: "cyan" }],
+    onChange,
+  });
+  // A square mark saved with its own square as the end is no arrow.
+  expect(createChessground.mock.calls[0][1].drawable?.shapes).toEqual([
+    { orig: "h5", dest: undefined, brush: "cyan" },
+  ]);
 
-    await act(async () => changeShapes([]));
+  await act(async () => changeShapes([]));
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith([]);
-    expect(api.setShapes).not.toHaveBeenCalled();
+  expect(onChange).toHaveBeenCalledExactlyOnceWith([]);
+  expect(api.setShapes).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["without a drawable", undefined],
+  ["with automatic arrows", { autoShapes: [{ orig: "e2", dest: "e4", brush: "green" }] }],
+] satisfies [string, Config["drawable"]][])(
+  "a board %s follows Snap Arrows and Erase Drawables On Click, also when they change",
+  async (_name, drawable) => {
+    const atoms = getDefaultStore();
+    try {
+      atoms.set(snapArrowsAtom, false);
+      atoms.set(eraseDrawablesOnClickAtom, false);
+      await renderDrawable(drawable);
+      expect(createChessground.mock.calls[0][1].drawable).toMatchObject({
+        defaultSnapToValidMove: false,
+        eraseOnEmptySquareClick: false,
+      });
+
+      await act(async () => atoms.set(snapArrowsAtom, true));
+      expect(api.set.mock.lastCall![0].drawable).toMatchObject({
+        defaultSnapToValidMove: true,
+        eraseOnEmptySquareClick: false,
+      });
+      await act(async () => atoms.set(eraseDrawablesOnClickAtom, true));
+      expect(api.set.mock.lastCall![0].drawable).toMatchObject({
+        defaultSnapToValidMove: true,
+        eraseOnEmptySquareClick: true,
+      });
+    } finally {
+      atoms.set(snapArrowsAtom, true);
+      atoms.set(eraseDrawablesOnClickAtom, true);
+    }
   },
 );
 

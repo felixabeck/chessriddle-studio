@@ -17,9 +17,11 @@ import {
   boardAnimationSpeedAtom,
   boardImageAtom,
   boardWoodTextureAtom,
+  eraseDrawablesOnClickAtom,
   lastMoveHighlightColorAtom,
   lastMoveHighlightOpacityAtom,
   moveMethodAtom,
+  snapArrowsAtom,
 } from "@/state/atoms";
 import { WOOD_TEXTURE_IMAGE } from "@/state/boardSurround";
 import { lastMoveHighlightBackground } from "@/state/lastMoveHighlight";
@@ -160,6 +162,8 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
 
   const moveMethod = useAtomValue(moveMethodAtom);
   const animationSpeed = useAtomValue(boardAnimationSpeedAtom);
+  const snapArrows = useAtomValue(snapArrowsAtom);
+  const eraseDrawablesOnClick = useAtomValue(eraseDrawablesOnClickAtom);
   const configRef = useRef<Config>(props);
   const appliedConfigRef = useRef<Config>(configRef.current);
   const callbacksRef = useRef(new Map<string, ConfigCallback>());
@@ -172,6 +176,8 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
     // While setting up, a king moves alone. Sent both ways: chessground keeps the last value.
     autoCastle: !freeEditing,
     drawable: {
+      defaultSnapToValidMove: snapArrows,
+      eraseOnEmptySquareClick: eraseDrawablesOnClick,
       ...props.drawable,
       // Every board must know every colour the drawing modifiers can produce.
       brushes: { ...props.drawable?.brushes, ...pgnDrawingBrushes },
@@ -310,7 +316,7 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
     }
     lastAppliedRef.current = snap;
     divergedRef.current = false;
-  }, [props, moveMethod, animationSpeed]);
+  }, [props, moveMethod, animationSpeed, snapArrows, eraseDrawablesOnClick]);
 
   const boardImage = useAtomValue(boardImageAtom);
   const woodTexture = useAtomValue(boardWoodTextureAtom);

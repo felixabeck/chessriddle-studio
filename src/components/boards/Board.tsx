@@ -58,7 +58,6 @@ import {
   showCoordinatesAtom,
   showDestsAtom,
   showVariationArrowsAtom,
-  snapArrowsAtom,
   invisibleFamily,
   matchesReviewFocus,
   reviewFocusFamily,
@@ -521,7 +520,6 @@ function Board({
   const annotations = nagGlyphs(shownNags(currentNode, showEngineMarks));
 
   const onWheel = useMoveWheel({ goToNext, goToPrevious });
-  const [snapArrows] = useAtom(snapArrowsAtom);
   const showComments = useAtomValue(useTabAtom(showCommentsFamily));
 
   const setBoardFen = useCallback(
@@ -810,7 +808,6 @@ function Board({
                   drawable={{
                     enabled: !reading,
                     visible: true,
-                    defaultSnapToValidMove: snapArrows,
                     ...nodeDrawables,
                     autoShapes: shapes,
                     brushes: continuationBrushes,

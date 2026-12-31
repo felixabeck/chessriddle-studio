@@ -127,8 +127,19 @@
    on whole ranks at any width. */
 .shiftedBoard {
   position: relative;
-  height: var(---cg-height, 0px);
-  margin-top: calc(var(---cg-height, 0px) * -5 / 8);
+  /* Until Chessground publishes that size, the box itself (a square of the full width, so a
+     percentage margin equals its height) reserves the place: the saved scroll offset is restored
+     before the board is measured. */
+  width: 100%;
+  aspect-ratio: 1;
+  height: var(---cg-height, auto);
+  margin-top: calc(var(---cg-height, 100%) * -5 / 8);
+}
+
+/* The measured board is up to three pixels smaller than the reserved place. Scroll anchoring would
+   move the restored offset by that much on every return to the page. */
+.categoryViewport {
+  overflow-anchor: none;
 }
 
 /* A code the user types elsewhere: large, evenly spaced and selectable. */

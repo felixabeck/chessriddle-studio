@@ -1272,7 +1272,11 @@ export default function Page() {
         >
           <GroupedSidebarTabs groups={sidebarGroups} compact={compactTabs} />
           <Stack flex={1} className={shellClasses.content}>
-            <ScrollArea className={shellClasses.scroll} viewportRef={categoryViewportRef}>
+            <ScrollArea
+              className={shellClasses.scroll}
+              classNames={{ viewport: classes.categoryViewport }}
+              viewportRef={categoryViewportRef}
+            >
               {categories.map((category) => {
                 const title = (
                   <Text size="lg" fw={500} className={`${classes.title} wrap-anywhere`}>

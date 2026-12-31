@@ -2,8 +2,31 @@ import type { ReactNode } from "react";
 import { CoachText } from "@/components/panels/coach/CoachText";
 import { HelpTargetLink } from "../HelpTargetLink";
 import type { HelpTargetActions, HelpTargetEntry } from "../targets";
-import { parseGuideBlocks, parseGuideInline, parseInlineCode } from "./guideBody";
+import { type GuideList, parseGuideBlocks, parseGuideInline, parseInlineCode } from "./guideBody";
 import classes from "./GuidePage.module.css";
+
+function StructuredList({
+  list,
+  renderInline,
+}: {
+  list: GuideList;
+  renderInline: (text: string) => ReactNode;
+}) {
+  const ListTag = list.kind === "ordered-list" ? "ol" : "ul";
+  return (
+    <ListTag className={classes.list}>
+      {list.items.map((item, index) => (
+        // The written number: a note's "12. Nf3" is a move, not the first step of a list.
+        <li key={index} className={classes.listItem} value={item.number}>
+          {renderInline(item.text)}
+          {item.children?.map((child, childIndex) => (
+            <StructuredList key={childIndex} list={child} renderInline={renderInline} />
+          ))}
+        </li>
+      ))}
+    </ListTag>
+  );
+}
 
 function StructuredTextBlocks({
   body,
@@ -25,16 +48,7 @@ function StructuredTextBlocks({
             </p>
           );
         }
-        const ListTag = block.kind === "ordered-list" ? "ol" : "ul";
-        return (
-          <ListTag key={index} className={classes.list}>
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex} className={classes.listItem}>
-                {renderInline(item)}
-              </li>
-            ))}
-          </ListTag>
-        );
+        return <StructuredList key={index} list={block} renderInline={renderInline} />;
       })}
     </div>
   );
