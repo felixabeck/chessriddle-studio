@@ -1,12 +1,15 @@
 import { atom, getDefaultStore } from "jotai";
 import i18n from "@/i18n";
 import { normalizeError, warnSafely } from "@/platform/errors";
-import { ask, check, platform, relaunch, type DownloadEvent, type Update } from "@/platform/native";
+import { ask, check, platform, relaunch, type Update } from "@/platform/native";
 import { tabsAtom } from "./atoms";
 import { isQuitGateInProgress, scanBlockingTabs, settleBeforeExit } from "./quitGate";
 
 /** Upper bound for the startup update check; a slow or unreachable endpoint must not linger. */
 export const UPDATE_CHECK_TIMEOUT_MS = 15_000;
+
+/** What the plugin reports while it downloads. */
+export type DownloadEvent = Parameters<NonNullable<Parameters<Update["download"]>[0]>>[0];
 
 /** What `UpdateNotice` shows about the update the player accepted. */
 export type AppUpdate = { version: string } & (

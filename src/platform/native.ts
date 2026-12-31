@@ -13,4 +13,4 @@ export {
     version as OSVersion,
 } from "@tauri-apps/plugin-os";
 export { exit, relaunch } from "@tauri-apps/plugin-process";
-export { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
+export { check, type Update } from "@tauri-apps/plugin-updater";

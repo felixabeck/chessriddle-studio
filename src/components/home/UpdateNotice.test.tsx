@@ -3,8 +3,12 @@ import { getDefaultStore } from "jotai";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { DownloadEvent } from "@/platform/native";
-import { appUpdateAtom, checkForAppUpdate, UPDATE_CHECK_TIMEOUT_MS } from "@/state/appUpdate";
+import {
+  appUpdateAtom,
+  checkForAppUpdate,
+  type DownloadEvent,
+  UPDATE_CHECK_TIMEOUT_MS,
+} from "@/state/appUpdate";
 import { tabsAtom } from "@/state/atoms";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { UpdateNotice } from "./UpdateNotice";
