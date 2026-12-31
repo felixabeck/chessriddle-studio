@@ -44905,7 +44905,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A deleted repertoire restored from Settings has lost its practice progress, although Studio still stores it
 
-* **ID:** f-20261230-80 · **Status:** open · **Area:** native-fs · **Root:** removed-file-restore-is-a-bare-copy · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-80 · **Status:** handled · **Area:** native-fs · **Root:** removed-file-restore-is-a-bare-copy · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src-tauri/src/version_history/commands.rs:305-352 (the copy leaves the practice progress out); src-tauri/src/pgn.rs:2624-2645 (each version saves the cards); src-tauri/src/practice.rs:453-459, :1336-1350 (practice files are bound to the file's key), :2353-2405, :2459-2500 (save and restore under the same key); src/components/settings/VersionHistorySetting.tsx:77-116, :186-205
@@ -44922,6 +44922,11 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
   * **Product impact:** With A the player goes on training where they stopped. With B every position starts as new, but the player knows it beforehand.
   * **Session:** 86479d6f-3a83-4358-a28f-b9f061e44249
 * **Decision made:** A: Yes. The restored repertoire has the newest practice progress Studio still stores. A copy of a file that still exists stays without progress. — Felix: Felix, 2026-12-31: "Record all the decisions as you recommend so that the drain can pick them up later."
+* **Handled:** 2026-12-31, commit "fix(library): give a restored removed repertoire its practice progress back" (option A, Felix's decision). `practice::carry_file_state` reads the newest healthy progress of the removed file under its old key and writes cards, due dates and reviews under the new file's key, with a new epoch, under the practice locks. Order: the file's own deck in the practice store, the one in the version's copy, then the per-game decks of older builds in the same two places. The old data stays unchanged. A failure removes what was partly written, keeps the restored file and sets `RestoredCopy::File.practiceMissing`, which Settings shows as a warning (20 catalogues).
+* **Removed means:** no file is left at any path of the key when the restore starts (the rule of the Settings list), asked before the copy is created because the copy may take the old path. A copy of a file that still exists, or that came back since the list was read, has no progress.
+* **Rejected:** Carrying the deck map: per-game decks are numbered by their game instead, and Studio merges them by position when it first opens the file. Giving the new file the old key: a file on a disconnected drive is listed as removed too.
+* **Closing proof:** three tests in `practice.rs` (newest progress, independent copies, damaged or missing deck, per-game decks, failure leaves nothing), `a_removed_repertoire_is_copied_back_with_its_practice_progress` (both sources, old name, version fallback, unreadable progress), a page test for the warning.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"4f3d0980e6d78ff8711c43e7f9924ea5dd546c254b87634def217e19a2ebc5b0","header_sha256":"e5c9fdcbd9629588488a487fbc1406e29466650a355745c7b002b511df51e64f","header_status":"handled","input_sha256":"26ddef71d6f2fe9df4613c9a35489b7b18128cb0fad60ff784dee3faa3012cd9","kind":"mutation-receipt","operation":"b00208c8c0b680c85e43b22278f8b2db5d6a9b9a67406dde3355c17ee57dcf90","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-80"],"target":"f-20261230-80","v":1} -->
 
 ### In the application menu the longest entry touches its shortcut, for example "Hide the headerctrl+shift+f"
 
