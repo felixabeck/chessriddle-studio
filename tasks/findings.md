@@ -44742,7 +44742,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The Overview of a tournament-database player mixes ratings of online games into Peak, Latest, average opponent and performance
 
-* **ID:** f-20261230-66 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-66 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src-tauri/src/db/player_statistics.rs:82-106 (ColorStatsData and LatestRatingData have no online flag) and :455-486; src/components/home/PersonalCardPanels/overviewStatistics.ts:245-284; src/components/home/PersonalCardPanels/OverviewPanel.tsx:163-188.
@@ -44751,6 +44751,11 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Add online to ColorStatsData and LatestRatingData and to the keys they are collected under, and regenerate the bindings. In deriveOverviewStatistics leave the online rows out of peak, latest, average opponent, performance and the count of rated games when the player also has over-the-board games. Results, the games chart and openings keep counting all games. Decide it from all games of the player, before the time control filter, so that a filter does not switch the rule. A player with online games alone keeps all figures, as in the Ratings tab.
 * **Proof:** Rust test: one tournament and one online game with the same Site and TimeControl text give two colour rows and two latest rows. Unit test with the figures above: Peak 2700, Latest 2700, average opponent 2600. A player with online games alone is unchanged.
 * **Prior art:** d-20261218-21 sets this rule for the Ratings tab after Felix said that one graph for all of it is wrong. d-20261108-13 and d-20261108-14 created the two row types before that. Run in jsdom: deriveOverviewStatistics returned 3150, 3150 and 2800; the native side was read from source.
+* **Done (5e2774f25):** `ColorStatsData` and `LatestRatingData` carry `online`, which is part of the keys they are collected under. `deriveOverviewStatistics` takes `leaveOutOnlineRatings`; the Overview sets it on a tournament database card when the player has a game over the board, decided from all games before the filters. Results, months and openings count every game.
+* **Scope:** the rule applies where the Ratings tab separates online games (a database card without a Website filter). The user's own card and a linked opponent's online games keep their figures; the scales among online games stay with f-20261230-67.
+* **Rejected:** deciding it from the filtered games (a time control filter would bring the online ratings back).
+* **Proof:** Rust test with one tournament and one online game of the same Site and TimeControl: two colour rows and two latest rows. Unit and panel tests: Peak 2700, Latest 2700, average opponent 2600; online games alone unchanged; the panel test is red with the rule switched off. Container e2e: 187 passed, no snapshot moved.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"34c319c72235debe7908a79159dcbde35599dc04161c133ecf2f5e477b5b59ce","header_sha256":"63a3a38ec129dfd62ea92cefc981493cf0207a3e6884995dfab03a6f5ecec130","header_status":"handled","input_sha256":"3409c7b711ad4e90450dfc9997a16e7840d6a9fe5419a095ef3fb7c9ab0c5605","kind":"mutation-receipt","operation":"664e435094b4d833e8cfb4227a6bde879548afe3acc8d5162902acfc2c1bf6fb","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-66"],"target":"f-20261230-66","v":1} -->
 
 ### The player Overview shows one Peak, one Latest, one average opponent and one performance across rating scales that cannot be compared
 
