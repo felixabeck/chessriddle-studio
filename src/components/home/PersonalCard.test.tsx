@@ -139,6 +139,7 @@ const colors = (won: number) => [
     rated_drawn: 0,
     rated_lost: 0,
     opponent_elo_sum: 0,
+    event_classes: [],
     online: false,
   },
 ];

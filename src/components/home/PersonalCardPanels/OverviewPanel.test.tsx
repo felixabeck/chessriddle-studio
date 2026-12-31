@@ -64,6 +64,7 @@ test("Overview headline real ResultsChart hover labels are Wins and Losses in en
             rated_drawn: 0,
             rated_lost: 0,
             opponent_elo_sum: 0,
+            event_classes: [],
             online: false,
           },
         ],
@@ -129,6 +130,7 @@ test("the time control filter combines classical and rapid for the figures and t
     rated_drawn: 0,
     rated_lost: 0,
     opponent_elo_sum: 0,
+    event_classes: [],
     online: false,
   });
   const info: PlayerGameInfo = {
@@ -224,6 +226,7 @@ function mixedInfo(): PlayerGameInfo {
           rated_drawn: 0,
           rated_lost: 0,
           opponent_elo_sum: opponent,
+          event_classes: [],
           online,
         })),
         latest: games.map(({ online, time_control, date, elo }, index) => ({
@@ -232,6 +235,7 @@ function mixedInfo(): PlayerGameInfo {
           time: null,
           game_id: index + 1,
           player_elo: elo,
+          event_classes: [],
           online,
         })),
       },
@@ -300,5 +304,43 @@ test.each([
   const info = mixedInfo();
   info.site_stats_data[0].site = "Lichess";
   const text = await renderOverview({ ...props, info });
+  expect(text("overview-ratings")).toContain("Lichess · BlitzPeak: 3150Latest: 3150");
+});
+
+test("the own card names each website and time control until a filter leaves one", async () => {
+  const restoreScrollIntoView = stubScrollIntoView();
+  const info = mixedInfo();
+  info.site_stats_data[0].site = "Lichess";
+  const text = await renderOverview({ info });
+  expect(
+    [...container!.querySelector("[data-testid='overview-ratings']")!.children].map(
+      (line) => line.textContent,
+    ),
+  ).toEqual(["Lichess · BlitzPeak: 3150Latest: 3150", "Lichess · ClassicalPeak: 2700Latest: 2700"]);
+  expect(text("overview-opponents")).toBeUndefined();
+
+  await act(async () => container!.querySelector<HTMLInputElement>("input[readonly]")!.click());
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((element) => element.textContent === "Blitz")!
+      .click(),
+  );
   expect(text("overview-ratings")).toBe("Peak: 3150Latest: 3150");
+  expect(text("overview-opponents")).toContain("3000");
+  restoreScrollIntoView();
+});
+
+test("a tournament player's standard and blitz ratings have a line each and no average", async () => {
+  const info = mixedInfo();
+  const [site] = info.site_stats_data;
+  for (const rows of [site.daily, site.colors, site.latest]) {
+    for (const row of rows) row.online = false;
+  }
+  const text = await renderOverview({ isDatabase: true, info });
+  expect(
+    [...container!.querySelector("[data-testid='overview-ratings']")!.children].map(
+      (line) => line.textContent,
+    ),
+  ).toEqual(["StandardPeak: 2700Latest: 2700", "BlitzPeak: 3150Latest: 3150"]);
+  expect(text("overview-opponents")).toBeUndefined();
 });

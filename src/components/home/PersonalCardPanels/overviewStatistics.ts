@@ -11,6 +11,7 @@ import type { Color } from "chessops";
 import type { AccountSite } from "@/utils/session";
 import { fidePerformanceRating } from "@/utils/fideRating";
 import { getTimeControl, type PlayerTimeControl } from "@/utils/timeControl";
+import type { RatingScale, RatingScalesOf } from "./ratingScales";
 
 export type OpeningStats = {
     name: string;
@@ -38,12 +39,25 @@ export type ColorOverview = {
     performance: number | null;
 };
 
+/** The player's own ratings on one scale; `null` without a rated game (on a complete date). */
+export type ScaleRatings = {
+    scale: RatingScale;
+    peak: number | null;
+    latest: number | null;
+};
+
 export type OverviewStatistics = {
+    /**
+     * `averageOpponent` and `performance` are `null` in all three while the ratings are of several
+     * scales: a figure over scales that cannot be compared would mean nothing.
+     */
     total: ColorOverview;
     white: ColorOverview;
     black: ColorOverview;
-    peakRating: number | null;
-    latestRating: number | null;
+    /** One entry per scale the player has a rating on, in display order. */
+    ratings: ScaleRatings[];
+    /** Whether the player's or the opponents' ratings are of several scales. */
+    severalScales: boolean;
     months: MonthResults[];
     whiteOpenings: OpeningStats[];
     blackOpenings: OpeningStats[];
@@ -248,18 +262,24 @@ export function hasOverTheBoardGames(info: Pick<PlayerGameInfo, "site_stats_data
 }
 
 /**
- * With `leaveOutOnlineRatings`, online games count in the results, months and openings but in no
- * rating figure.
+ * Every game counts in the results, months and openings; `scalesOf` tells which scales its ratings
+ * belong to.
  */
 export function deriveOverviewStatistics(
     sites: SiteStatsData[],
-    { leaveOutOnlineRatings = false }: { leaveOutOnlineRatings?: boolean } = {},
+    scalesOf: RatingScalesOf,
 ): OverviewStatistics {
-    const includeRatings = (row: { online: boolean }) => !(leaveOutOnlineRatings && row.online);
     const white = emptyColor();
     const black = emptyColor();
-    let peakRating: number | null = null;
-    let latest: LatestRatingData | null = null;
+    const scales = new Map<
+        string,
+        { scale: RatingScale; peak: number | null; latest: LatestRatingData | null }
+    >();
+    const ratingsOn = (scale: RatingScale) => {
+        const ratings = scales.get(scale.id) ?? { scale, peak: null, latest: null };
+        scales.set(scale.id, ratings);
+        return ratings;
+    };
     const daily: DailyStatsData[] = [];
     const openings: OpeningStatsData[] = [];
 
@@ -267,30 +287,46 @@ export function deriveOverviewStatistics(
         daily.push(...site.daily);
         openings.push(...site.openings);
         for (const row of site.colors) {
-            addColor(row.is_player_white ? white : black, row, includeRatings(row));
+            const rowScales = scalesOf(site.site, row);
+            addColor(row.is_player_white ? white : black, row, rowScales.length > 0);
+            // Opponents' ratings count as a scale too, even one the player has no rating on.
+            if (row.rated_won + row.rated_drawn + row.rated_lost > 0) rowScales.forEach(ratingsOn);
         }
         for (const row of site.daily) {
-            if (
-                includeRatings(row) &&
-                row.max_player_elo !== null &&
-                (peakRating === null || row.max_player_elo > peakRating)
-            ) {
-                peakRating = row.max_player_elo;
+            if (row.max_player_elo === null) continue;
+            for (const scale of scalesOf(site.site, row)) {
+                const ratings = ratingsOn(scale);
+                ratings.peak = Math.max(ratings.peak ?? row.max_player_elo, row.max_player_elo);
             }
         }
         for (const row of site.latest) {
-            if (includeRatings(row) && (latest === null || compareLatestRating(row, latest) > 0)) {
-                latest = row;
+            for (const scale of scalesOf(site.site, row)) {
+                const ratings = ratingsOn(scale);
+                if (ratings.latest === null || compareLatestRating(row, ratings.latest) > 0) {
+                    ratings.latest = row;
+                }
             }
         }
     }
 
+    const severalScales = scales.size > 1;
     return {
-        total: summarizeColor(mergeColors(white, black)),
-        white: summarizeColor(white),
-        black: summarizeColor(black),
-        peakRating,
-        latestRating: latest?.player_elo ?? null,
+        total: summarizeColor(mergeColors(white, black), severalScales),
+        white: summarizeColor(white, severalScales),
+        black: summarizeColor(black, severalScales),
+        ratings: Array.from(scales.values())
+            .filter(({ peak, latest }) => peak !== null || latest !== null)
+            .sort(
+                (a, b) =>
+                    a.scale.group.localeCompare(b.scale.group) ||
+                    a.scale.position - b.scale.position,
+            )
+            .map(({ scale, peak, latest }) => ({
+                scale,
+                peak,
+                latest: latest?.player_elo ?? null,
+            })),
+        severalScales,
         months: extractMonthlyResults(daily),
         whiteOpenings: aggregateOpenings(openings, "white").slice(0, TOP_OPENINGS),
         blackOpenings: aggregateOpenings(openings, "black").slice(0, TOP_OPENINGS),
@@ -342,9 +378,10 @@ function mergeColors(a: ColorAccum, b: ColorAccum): ColorAccum {
     };
 }
 
-function summarizeColor(accum: ColorAccum): ColorOverview {
+function summarizeColor(accum: ColorAccum, severalScales: boolean): ColorOverview {
     const ratedGames = accum.ratedWon + accum.ratedDrawn + accum.ratedLost;
-    const averageOpponent = ratedGames === 0 ? null : accum.opponentEloSum / ratedGames;
+    const averageOpponent =
+        severalScales || ratedGames === 0 ? null : accum.opponentEloSum / ratedGames;
     return {
         games: accum.won + accum.drawn + accum.lost,
         won: accum.won,

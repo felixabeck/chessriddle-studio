@@ -12493,6 +12493,73 @@ mod tests {
         assert_eq!(latest, [(false, 2700), (true, 3150)]);
     }
 
+    /// Without a time control the event's name decides the rating kind, so games of a blitz event
+    /// share no colour or latest row with those of a tournament.
+    #[test]
+    fn player_statistics_keep_event_classes_in_their_own_colour_and_latest_rows() {
+        let (_dir, app, handle, database) = blocking_database_case();
+        let player_id = {
+            let state = app.state::<AppState>();
+            let mut db = state
+                .database_repository
+                .connection(&test_target(&database), None)
+                .unwrap();
+            let player = create_player(&mut db, "Player").unwrap().id;
+            let opponent = create_player(&mut db, "Opponent").unwrap().id;
+            let site = create_site(&mut db, "Berlin GER").unwrap().id;
+            for (event, date, player_elo, opponent_elo) in [
+                ("City Open", "2024.05.01", 2700, 2600),
+                ("City Blitz", "2024.06.01", 2550, 2500),
+            ] {
+                let event_id = create_event(&mut db, event, None).unwrap().id;
+                insert_player_statistics_game(
+                    &mut db,
+                    PlayerStatisticsGame {
+                        player_id: player,
+                        opponent_id: opponent,
+                        event_id,
+                        site_id: site,
+                        is_player_white: true,
+                        player_elo: Some(player_elo),
+                        opponent_elo: Some(opponent_elo),
+                        moves: Vec::new(),
+                        date: Some(date),
+                        result: Some("1-0"),
+                        time_control: None,
+                        fen: None,
+                    },
+                );
+            }
+            player
+        };
+
+        let info = load_player_statistics(&app, handle, player_id);
+        assert_eq!(info.site_stats_data.len(), 1);
+        let group = &info.site_stats_data[0];
+        let colors: Vec<_> = group
+            .colors
+            .iter()
+            .map(|color| {
+                (
+                    color.event_classes.as_slice(),
+                    color.rated_won,
+                    color.opponent_elo_sum,
+                )
+            })
+            .collect();
+        let blitz = [ReviewTimeClass::Blitz];
+        assert_eq!(
+            colors,
+            [([].as_slice(), 1, 2600.0), (blitz.as_slice(), 1, 2500.0)]
+        );
+        let latest: Vec<_> = group
+            .latest
+            .iter()
+            .map(|latest| (latest.event_classes.as_slice(), latest.player_elo))
+            .collect();
+        assert_eq!(latest, [([].as_slice(), 2700), (blitz.as_slice(), 2550)]);
+    }
+
     #[test]
     fn player_statistics_name_the_fide_id_only_when_every_game_agrees() {
         for (ids, expected) in [

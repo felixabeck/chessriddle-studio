@@ -95,6 +95,8 @@ pub struct ColorStatsData {
     pub rated_lost: u32,
     pub opponent_elo_sum: f64,
     /// As in `DailyStatsData`.
+    pub event_classes: Vec<ReviewTimeClass>,
+    /// As in `DailyStatsData`.
     pub online: bool,
 }
 
@@ -105,6 +107,8 @@ pub struct LatestRatingData {
     pub time: Option<String>,
     pub game_id: i32,
     pub player_elo: i32,
+    /// As in `DailyStatsData`.
+    pub event_classes: Vec<ReviewTimeClass>,
     /// As in `DailyStatsData`.
     pub online: bool,
 }
@@ -384,6 +388,17 @@ struct PlayerStatisticsColor {
     player: String,
     time_control: String,
     is_player_white: bool,
+    event_classes: u8,
+    online: bool,
+}
+
+/// What one latest rating is the latest of.
+#[derive(PartialEq, Eq, Hash)]
+struct PlayerStatisticsLatest {
+    site: String,
+    player: String,
+    time_control: String,
+    event_classes: u8,
     online: bool,
 }
 
@@ -417,9 +432,9 @@ pub(super) struct PlayerStatisticsColorAccumulator {
     opponent_elo_sum: f64,
 }
 
-/// The result holds one record per distinct `PlayerStatisticsDay`, `PlayerStatisticsColor` and
-/// (site, player, time_control, colour, opening), plus the latest rating per time control, online
-/// games apart. Apart from the Lichess URL normalisation,
+/// The result holds one record per distinct `PlayerStatisticsDay`, `PlayerStatisticsColor`,
+/// `PlayerStatisticsLatest` and (site, player, time_control, colour, opening). Apart from the
+/// Lichess URL normalisation,
 /// site and time_control are kept verbatim, so a database whose games carry per-game Site or
 /// TimeControl strings yields one small record per game. Move blobs are never retained.
 #[derive(Default)]
@@ -428,8 +443,7 @@ pub(super) struct PlayerStatisticsAccumulator {
     daily: HashMap<PlayerStatisticsDay, PlayerStatisticsDailyAccumulator>,
     openings: HashMap<(String, String, String, bool, String), PlayerStatisticsOutcomeCounts>,
     colors: HashMap<PlayerStatisticsColor, PlayerStatisticsColorAccumulator>,
-    /// By site, player, time control and whether the games were played online.
-    latest: HashMap<(String, String, String, bool), LatestRatingData>,
+    latest: HashMap<PlayerStatisticsLatest, LatestRatingData>,
 }
 
 impl PlayerStatisticsAccumulator {
@@ -475,11 +489,18 @@ impl PlayerStatisticsAccumulator {
                 time,
                 game_id,
                 player_elo,
+                event_classes: time_classes_in(event_classes),
                 online,
             };
             let latest = self
                 .latest
-                .entry((site.clone(), player.clone(), time_control.clone(), online))
+                .entry(PlayerStatisticsLatest {
+                    site: site.clone(),
+                    player: player.clone(),
+                    time_control: time_control.clone(),
+                    event_classes,
+                    online,
+                })
                 .or_insert_with(|| candidate.clone());
             if candidate.chronology() > latest.chronology() {
                 *latest = candidate;
@@ -493,6 +514,7 @@ impl PlayerStatisticsAccumulator {
                 player: player.clone(),
                 time_control: time_control.clone(),
                 is_player_white,
+                event_classes,
                 online,
             })
             .or_default();
@@ -564,11 +586,12 @@ impl PlayerStatisticsAccumulator {
                 rated_drawn: color.rated_outcomes.drawn,
                 rated_lost: color.rated_outcomes.lost,
                 opponent_elo_sum: color.opponent_elo_sum,
+                event_classes: time_classes_in(key.event_classes),
                 online: key.online,
             });
         }
-        for ((site, player, _, _), latest) in self.latest {
-            player_statistics_site_group(&mut grouped, &site, &player)
+        for (key, latest) in self.latest {
+            player_statistics_site_group(&mut grouped, &key.site, &key.player)
                 .latest
                 .push(latest);
         }
@@ -592,11 +615,13 @@ impl PlayerStatisticsAccumulator {
                 left.time_control
                     .cmp(&right.time_control)
                     .then_with(|| left.is_player_white.cmp(&right.is_player_white))
+                    .then_with(|| left.event_classes.cmp(&right.event_classes))
                     .then_with(|| left.online.cmp(&right.online))
             });
             group.latest.sort_unstable_by(|left, right| {
                 left.time_control
                     .cmp(&right.time_control)
+                    .then_with(|| left.event_classes.cmp(&right.event_classes))
                     .then_with(|| left.online.cmp(&right.online))
             });
         }

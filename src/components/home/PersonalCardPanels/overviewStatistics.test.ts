@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { PlayerTimeControl } from "@/utils/timeControl";
 import { describe, expect, test } from "vitest";
 import type {
@@ -28,6 +29,9 @@ import {
     statisticsSites,
     websiteOf,
 } from "./overviewStatistics";
+import { officialRatingScales, websiteRatingScales } from "./ratingScales";
+import { EVERY_TIME_CONTROL } from "./timeControlOptions";
+import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
 
 function color(
     partial: Partial<ColorStatsData> & Pick<ColorStatsData, "is_player_white">,
@@ -41,6 +45,7 @@ function color(
         rated_drawn: 0,
         rated_lost: 0,
         opponent_elo_sum: 0,
+        event_classes: [],
         online: false,
         ...partial,
     };
@@ -65,6 +70,7 @@ function latest(
     return {
         time_control: "600+0",
         time: null,
+        event_classes: [],
         online: false,
         ...partial,
     };
@@ -129,7 +135,7 @@ const mixedResultSites: SiteStatsData[] = [
 
 describe("mixed-result fixture", () => {
     test("White 2W 1D 1L 62.5%, Black 0W 1D 1L 25%, total 2W 2D 2L 50%", () => {
-        const stats = deriveOverviewStatistics(mixedResultSites);
+        const stats = deriveOverviewStatistics(mixedResultSites, websiteRatingScales);
         expect(formatScorePercent(stats.white.won, stats.white.drawn, stats.white.lost)).toBe(
             "62.5%",
         );
@@ -165,12 +171,11 @@ describe("mixed-result fixture", () => {
 
 describe("zero and one-colour cases", () => {
     test("zero games yields empty colour rows and no ratings", () => {
-        const stats = deriveOverviewStatistics([site()]);
+        const stats = deriveOverviewStatistics([site()], websiteRatingScales);
         expect(stats.total.games).toBe(0);
         expect(stats.white.games).toBe(0);
         expect(stats.black.games).toBe(0);
-        expect(stats.peakRating).toBeNull();
-        expect(stats.latestRating).toBeNull();
+        expect(stats.ratings).toEqual([]);
         expect(stats.total.averageOpponent).toBeNull();
         expect(stats.total.performance).toBeNull();
         expect(stats.months).toEqual([]);
@@ -179,11 +184,14 @@ describe("zero and one-colour cases", () => {
     });
 
     test("only White games leave Black at zero", () => {
-        const stats = deriveOverviewStatistics([
-            site({
-                colors: [color({ is_player_white: true, won: 1, drawn: 0, lost: 0 })],
-            }),
-        ]);
+        const stats = deriveOverviewStatistics(
+            [
+                site({
+                    colors: [color({ is_player_white: true, won: 1, drawn: 0, lost: 0 })],
+                }),
+            ],
+            websiteRatingScales,
+        );
         expect(stats.white.games).toBe(1);
         expect(stats.black.games).toBe(0);
         expect(stats.total.games).toBe(1);
@@ -195,20 +203,23 @@ describe("zero and one-colour cases", () => {
 
 describe("rated opponents and FIDE performance", () => {
     test("games without rated opponents produce no performance line", () => {
-        const stats = deriveOverviewStatistics([
-            site({
-                colors: [
-                    color({
-                        is_player_white: true,
-                        won: 2,
-                        drawn: 0,
-                        lost: 0,
-                        rated_won: 0,
-                        opponent_elo_sum: 0,
-                    }),
-                ],
-            }),
-        ]);
+        const stats = deriveOverviewStatistics(
+            [
+                site({
+                    colors: [
+                        color({
+                            is_player_white: true,
+                            won: 2,
+                            drawn: 0,
+                            lost: 0,
+                            rated_won: 0,
+                            opponent_elo_sum: 0,
+                        }),
+                    ],
+                }),
+            ],
+            websiteRatingScales,
+        );
         expect(stats.total.ratedGames).toBe(0);
         expect(stats.total.averageOpponent).toBeNull();
         expect(stats.total.performance).toBeNull();
@@ -221,43 +232,50 @@ describe("rated opponents and FIDE performance", () => {
 
 describe("latest rating chronology", () => {
     test("an unrated day never sets the peak", () => {
-        const stats = deriveOverviewStatistics([
-            site({
-                daily: [
-                    daily({ date: "2026.03.01", won: 1, max_player_elo: 1800 }),
-                    daily({ date: "2026.03.02", lost: 1, max_player_elo: null }),
-                ],
-            }),
-        ]);
-        expect(stats.peakRating).toBe(1800);
-        const unrated = deriveOverviewStatistics([
-            site({ daily: [daily({ date: "2026.03.02", lost: 1, max_player_elo: null })] }),
-        ]);
-        expect(unrated.peakRating).toBeNull();
+        const stats = deriveOverviewStatistics(
+            [
+                site({
+                    daily: [
+                        daily({ date: "2026.03.01", won: 1, max_player_elo: 1800 }),
+                        daily({ date: "2026.03.02", lost: 1, max_player_elo: null }),
+                    ],
+                }),
+            ],
+            websiteRatingScales,
+        );
+        expect(stats.ratings[0].peak).toBe(1800);
+        const unrated = deriveOverviewStatistics(
+            [site({ daily: [daily({ date: "2026.03.02", lost: 1, max_player_elo: null })] })],
+            websiteRatingScales,
+        );
+        expect(unrated.ratings).toEqual([]);
     });
 
     test("same-day decline keeps peak 1800 and latest 1750", () => {
-        const stats = deriveOverviewStatistics([
-            site({
-                daily: [daily({ date: "2026.03.01", won: 1, lost: 1, max_player_elo: 1800 })],
-                latest: [
-                    latest({
-                        date: "2026.03.01",
-                        time: "10:00:00",
-                        game_id: 1,
-                        player_elo: 1800,
-                    }),
-                    latest({
-                        date: "2026.03.01",
-                        time: "18:00:00",
-                        game_id: 2,
-                        player_elo: 1750,
-                    }),
-                ],
-            }),
-        ]);
-        expect(stats.peakRating).toBe(1800);
-        expect(stats.latestRating).toBe(1750);
+        const stats = deriveOverviewStatistics(
+            [
+                site({
+                    daily: [daily({ date: "2026.03.01", won: 1, lost: 1, max_player_elo: 1800 })],
+                    latest: [
+                        latest({
+                            date: "2026.03.01",
+                            time: "10:00:00",
+                            game_id: 1,
+                            player_elo: 1800,
+                        }),
+                        latest({
+                            date: "2026.03.01",
+                            time: "18:00:00",
+                            game_id: 2,
+                            player_elo: 1750,
+                        }),
+                    ],
+                }),
+            ],
+            websiteRatingScales,
+        );
+        expect(stats.ratings[0].peak).toBe(1800);
+        expect(stats.ratings[0].latest).toBe(1750);
     });
 
     test("missing time orders before a present time on the same date", () => {
@@ -276,15 +294,28 @@ describe("latest rating chronology", () => {
                 latest({ date: "2026.03.01", time: "12:00:00", game_id: 2, player_elo: 1750 }),
             ),
         ).toBeLessThan(0);
-        const stats = deriveOverviewStatistics([
-            site({
-                latest: [
-                    latest({ date: "2026.03.01", time: "12:00:00", game_id: 1, player_elo: 1800 }),
-                    latest({ date: "2026.03.01", time: "12:00:00", game_id: 2, player_elo: 1750 }),
-                ],
-            }),
-        ]);
-        expect(stats.latestRating).toBe(1750);
+        const stats = deriveOverviewStatistics(
+            [
+                site({
+                    latest: [
+                        latest({
+                            date: "2026.03.01",
+                            time: "12:00:00",
+                            game_id: 1,
+                            player_elo: 1800,
+                        }),
+                        latest({
+                            date: "2026.03.01",
+                            time: "12:00:00",
+                            game_id: 2,
+                            player_elo: 1750,
+                        }),
+                    ],
+                }),
+            ],
+            websiteRatingScales,
+        );
+        expect(stats.ratings[0].latest).toBe(1750);
     });
 });
 
@@ -349,13 +380,13 @@ describe("filtering", () => {
                 expect(filtered[0][key]).toEqual(info.site_stats_data[0][key]);
                 expect(filtered[1][key]).toEqual([]);
             }
-            const stats = deriveOverviewStatistics(filtered);
+            const stats = deriveOverviewStatistics(filtered, websiteRatingScales);
             expect(stats.total.games).toBe(2);
             expect(stats.months).toEqual([
                 { name: "2026-01", count: 2, won: 2, drawn: 0, lost: 0 },
             ]);
             expect(stats.whiteOpenings.map((row) => row.name)).toEqual(["Chess.com Opening"]);
-            expect(stats.latestRating).toBe(1800);
+            expect(stats.ratings[0].latest).toBe(1800);
         },
     );
 
@@ -432,28 +463,31 @@ describe("filtering", () => {
             expect.objectContaining({ opening: "Rapid Opening" }),
         ]);
         expect(filtered[0].latest).toEqual([expect.objectContaining({ player_elo: 1800 })]);
-        const stats = deriveOverviewStatistics(filtered);
+        const stats = deriveOverviewStatistics(filtered, websiteRatingScales);
         expect(stats.white.won).toBe(1);
-        expect(stats.latestRating).toBe(1800);
+        expect(stats.ratings[0].latest).toBe(1800);
         expect(stats.whiteOpenings.map((row) => row.name)).toEqual(["Rapid Opening"]);
     });
 });
 
 describe("aggregateOpenings", () => {
     test("Overview returns exactly the three most-played openings in order per colour", () => {
-        const stats = deriveOverviewStatistics([
-            site({
-                openings: [true, false].flatMap((is_player_white) =>
-                    [2, 5, 1, 4, 3].map((games) =>
-                        opening({
-                            is_player_white,
-                            opening: `${is_player_white ? "White" : "Black"} Opening ${games}`,
-                            won: games,
-                        }),
+        const stats = deriveOverviewStatistics(
+            [
+                site({
+                    openings: [true, false].flatMap((is_player_white) =>
+                        [2, 5, 1, 4, 3].map((games) =>
+                            opening({
+                                is_player_white,
+                                opening: `${is_player_white ? "White" : "Black"} Opening ${games}`,
+                                won: games,
+                            }),
+                        ),
                     ),
-                ),
-            }),
-        ]);
+                }),
+            ],
+            websiteRatingScales,
+        );
         expect(stats.whiteOpenings.map(({ name, games }) => ({ name, games }))).toEqual([
             { name: "White Opening 5", games: 5 },
             { name: "White Opening 4", games: 4 },
@@ -731,6 +765,208 @@ describe("online statistics", () => {
     });
 });
 
+const OVER_THE_BOARD = officialRatingScales(fideRatingSystem);
+
+/** The rating lines as shown: label, peak and latest. */
+function ratingLines(stats: ReturnType<typeof deriveOverviewStatistics>) {
+    return stats.ratings.map(({ scale, peak, latest }) => [
+        scale.label(((key: string) => key) as TFunction),
+        peak,
+        latest,
+    ]);
+}
+
+describe("ratings of several scales", () => {
+    const rated = (
+        website: string,
+        time_control: string,
+        date: string,
+        elo: number,
+        opponent: number,
+        partial: Partial<Pick<DailyStatsData, "event_classes" | "online">> = {},
+    ) =>
+        site({
+            site: website,
+            daily: [daily({ time_control, date, won: 1, max_player_elo: elo, ...partial })],
+            colors: [
+                color({
+                    time_control,
+                    is_player_white: true,
+                    won: 1,
+                    rated_won: 1,
+                    opponent_elo_sum: opponent,
+                    ...partial,
+                }),
+            ],
+            latest: [latest({ time_control, date, game_id: 1, player_elo: elo, ...partial })],
+        });
+    const accounts = [
+        rated("Lichess", "600+0", "2026.01.01", 1600, 1500),
+        rated("Lichess", "180+0", "2026.03.01", 2100, 2000),
+        rated("Lichess", "180+2", "2026.04.01", 2050, 2000),
+        rated("Chess.com", "600", "2026.02.01", 1400, 1300),
+    ];
+
+    test("each website and time control has its own peak and latest, and nothing is averaged", () => {
+        const stats = deriveOverviewStatistics(accounts, websiteRatingScales);
+        expect(ratingLines(stats)).toEqual([
+            ["Chess.com · TimeControl.Rapid", 1400, 1400],
+            ["Lichess · TimeControl.Blitz", 2100, 2050],
+            ["Lichess · TimeControl.Rapid", 1600, 1600],
+        ]);
+        expect(stats.severalScales).toBe(true);
+        for (const side of [stats.total, stats.white, stats.black]) {
+            expect(side.averageOpponent).toBeNull();
+            expect(side.performance).toBeNull();
+        }
+        expect(stats.total.games).toBe(4);
+    });
+
+    test("filters that leave one scale bring the averages back", () => {
+        const filtered = filterPlayerStats(
+            { site_stats_data: accounts },
+            { website: "Lichess", account: "All accounts", timeControls: ["blitz"] },
+        );
+        const stats = deriveOverviewStatistics(filtered, websiteRatingScales);
+        expect(stats.severalScales).toBe(false);
+        expect(ratingLines(stats)).toEqual([["Lichess · TimeControl.Blitz", 2100, 2050]]);
+        expect(stats.total.averageOpponent).toBe(2000);
+        expect(stats.total.performance).toBe(2800);
+    });
+
+    test("opponents rated on a second scale are not averaged with the first", () => {
+        const [rapid, blitz] = accounts;
+        const stats = deriveOverviewStatistics(
+            [rapid, { ...blitz, daily: [], latest: [] }],
+            websiteRatingScales,
+        );
+        expect(ratingLines(stats)).toEqual([["Lichess · TimeControl.Rapid", 1600, 1600]]);
+        expect(stats.severalScales).toBe(true);
+        expect(stats.total.averageOpponent).toBeNull();
+    });
+
+    test("unrated games on a second scale leave the averages of the first", () => {
+        const [, blitz] = accounts;
+        const unrated = site({
+            daily: [daily({ date: "2026.05.01", lost: 1 })],
+            colors: [color({ is_player_white: true, lost: 1 })],
+        });
+        const stats = deriveOverviewStatistics([blitz, unrated], websiteRatingScales);
+        expect(stats.severalScales).toBe(false);
+        expect(stats.total.averageOpponent).toBe(2000);
+        expect(stats.total.games).toBe(2);
+    });
+
+    test("a game of a Rapid & Blitz event counts under both kinds", () => {
+        const stats = deriveOverviewStatistics(
+            [
+                rated("Berlin GER", "", "2026.02.01", 2550, 2500, {
+                    event_classes: ["blitz", "rapid"],
+                }),
+            ],
+            OVER_THE_BOARD,
+        );
+        expect(ratingLines(stats)).toEqual([
+            ["Databases.FIDE.Rapid", 2550, 2550],
+            ["Databases.FIDE.Blitz", 2550, 2550],
+        ]);
+        expect(stats.total.averageOpponent).toBeNull();
+    });
+
+    test("Chess.com keeps its own bounds, and games without a time control come last", () => {
+        const stats = deriveOverviewStatistics(
+            [
+                rated("Chess.com", "", "2026.01.01", 1000, 1000),
+                rated("Chess.com", "300+5", "2026.01.02", 1500, 1500),
+                rated("Chess.com", "1800", "2026.01.03", 1700, 1700),
+                rated("Chess.com", "1/86400", "2026.01.04", 1900, 1900),
+            ],
+            websiteRatingScales,
+        );
+        expect(ratingLines(stats)).toEqual([
+            ["Chess.com · TimeControl.Blitz", 1500, 1500],
+            ["Chess.com · TimeControl.Rapid", 1700, 1700],
+            ["Chess.com · TimeControl.Daily", 1900, 1900],
+            ["Chess.com · TimeControl.NotStated", 1000, 1000],
+        ]);
+    });
+
+    test.each(["Chess.com", "Lichess", "https://www.chess.com/game/live/1", "chess.com INT"])(
+        "one choice in the time control filter leaves one scale of %s",
+        (website) => {
+            const info = {
+                site_stats_data: ["60+0", "300+5", "600+0", "1800", "1/86400", ""].map(
+                    (timeControl) => rated(website, timeControl, "2026.01.01", 1500, 1400),
+                ),
+            };
+            let games = 0;
+            for (const timeControl of EVERY_TIME_CONTROL) {
+                const filtered = filterPlayerStats(info, {
+                    website: "All websites",
+                    account: "All accounts",
+                    timeControls: [timeControl],
+                });
+                const stats = deriveOverviewStatistics(filtered, websiteRatingScales);
+                games += stats.total.games;
+                expect(stats.severalScales).toBe(false);
+            }
+            expect(games).toBe(6);
+        },
+    );
+
+    test("games over the board take the FIDE kinds, by the event's name without a time control", () => {
+        const stats = deriveOverviewStatistics(
+            [
+                rated("Berlin GER", "", "2026.02.01", 2550, 2500, { event_classes: ["blitz"] }),
+                rated("Paris FRA", "", "2026.01.01", 2700, 2600),
+                rated("Berlin GER", "5400+30", "2026.03.01", 2690, 2600),
+                rated("Lichess", "180+0", "2026.04.01", 3150, 3000, { online: true }),
+            ],
+            OVER_THE_BOARD,
+        );
+        expect(ratingLines(stats)).toEqual([
+            ["Databases.FIDE.Standard", 2700, 2690],
+            ["Databases.FIDE.Blitz", 2550, 2550],
+        ]);
+        expect(stats.total.averageOpponent).toBeNull();
+    });
+
+    test("every page of one website is one scale, and an unnamed website is called online", () => {
+        const online = { online: true };
+        const titled = { ...online, event_classes: ["blitz" as const] };
+        const stats = deriveOverviewStatistics(
+            [
+                rated(
+                    "https://www.chess.com/game/live/1",
+                    "180+1",
+                    "2026.01.01",
+                    2900,
+                    2800,
+                    online,
+                ),
+                rated(
+                    "https://www.chess.com/game/live/2",
+                    "180+1",
+                    "2026.01.02",
+                    2950,
+                    2800,
+                    online,
+                ),
+                rated("chess.com INT", "", "2026.01.03", 2920, 2800, titled),
+                rated("https://play.example.org/a/1", "180+1", "2026.01.01", 2500, 2400, online),
+                rated("https://play.example.org/a/2", "180+1", "2026.01.02", 2480, 2400, online),
+                rated("?", "180+1", "2026.01.01", 2300, 2200, online),
+            ],
+            websiteRatingScales,
+        );
+        expect(ratingLines(stats)).toEqual([
+            ["Databases.OpeningTree.Online · TimeControl.Blitz", 2300, 2300],
+            ["Chess.com · TimeControl.Blitz", 2950, 2920],
+            ["play.example.org · TimeControl.Blitz", 2500, 2480],
+        ]);
+    });
+});
+
 describe("online games of a tournament database player", () => {
     const TOURNAMENT = { time_control: "5400+30" };
     const ONLINE = { time_control: "180+2", online: true };
@@ -768,9 +1004,9 @@ describe("online games of a tournament database player", () => {
     ];
 
     test("leaves online ratings out of every rating figure and counts the games", () => {
-        const stats = deriveOverviewStatistics(sites, { leaveOutOnlineRatings: true });
-        expect(stats.peakRating).toBe(2700);
-        expect(stats.latestRating).toBe(2700);
+        const stats = deriveOverviewStatistics(sites, OVER_THE_BOARD);
+        expect(stats.ratings[0].peak).toBe(2700);
+        expect(stats.ratings[0].latest).toBe(2700);
         expect(stats.total).toEqual({
             games: 2,
             won: 1,

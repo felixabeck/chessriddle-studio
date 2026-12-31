@@ -14,6 +14,7 @@ import {
 import type { NameType, ValueType } from "recharts/types/component/DefaultTooltipContent";
 import type { DatabaseHandle, Player, PlayerGameInfo } from "@/bindings";
 import type { AccountSite } from "@/utils/session";
+import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
 import LastGamesList from "./LastGamesList";
 import ResultsChart from "./ResultsChart";
 import filterClasses from "./StatisticsFilters.module.css";
@@ -31,10 +32,13 @@ import {
   siteTimeControls,
   websiteOf,
 } from "./overviewStatistics";
+import { officialRatingScales, websiteRatingScales } from "./ratingScales";
 import { useTimeControlFilter } from "./useTimeControlFilter";
 
 /** Beyond this many months the chart shows years. */
 const MAX_MONTH_BARS = 36;
+
+const FIDE_SCALES = officialRatingScales(fideRatingSystem);
 
 function statesMonth({ name }: MonthResults): boolean {
   return /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(name);
@@ -123,13 +127,14 @@ function OverviewPanel({
   const timeControlFilter = useTimeControlFilter(info, website, account);
   const timeControls = timeControlFilter.selected;
 
-  // As in the Ratings tab, a tournament database's online games are rated on other scales, unless
-  // the player has no others there. Decided from all games, so that a filter does not switch it.
-  const leaveOutOnlineRatings =
+  // As in the Ratings tab, a tournament database's games are rated on the official scales, unless
+  // the player has online games alone there. Decided from all games, so that a filter does not
+  // switch it.
+  const overTheBoard =
     isDatabase === true && onlineSites === undefined && hasOverTheBoardGames(info);
   const stats = deriveOverviewStatistics(
     filterPlayerStats(info, { website, account, timeControls }),
-    { leaveOutOnlineRatings },
+    overTheBoard ? FIDE_SCALES : websiteRatingScales,
   );
 
   return (
@@ -186,22 +191,31 @@ function OverviewPanel({
         gamesLabel={t("Common.Games")}
       />
 
-      {(stats.peakRating !== null || stats.latestRating !== null) && (
-        <Group justify="center" gap="lg" wrap="wrap" data-testid="overview-ratings">
-          {stats.peakRating !== null && (
-            <Text size="sm">
-              {t("Home.Personal.Overview.PeakRating")}: {stats.peakRating}
-            </Text>
-          )}
-          {stats.latestRating !== null && (
-            <Text size="sm">
-              {t("Home.Personal.Overview.LatestRating")}: {stats.latestRating}
-            </Text>
-          )}
-        </Group>
+      {stats.ratings.length > 0 && (
+        <Stack gap={4} data-testid="overview-ratings">
+          {stats.ratings.map(({ scale, peak, latest }) => (
+            <Group key={scale.id} justify="center" gap="lg" wrap="wrap" style={{ rowGap: 0 }}>
+              {stats.severalScales && (
+                <Text size="sm" fw={500} className="wrap-anywhere">
+                  {scale.label(t)}
+                </Text>
+              )}
+              {peak !== null && (
+                <Text size="sm">
+                  {t("Home.Personal.Overview.PeakRating")}: {peak}
+                </Text>
+              )}
+              {latest !== null && (
+                <Text size="sm">
+                  {t("Home.Personal.Overview.LatestRating")}: {latest}
+                </Text>
+              )}
+            </Group>
+          ))}
+        </Stack>
       )}
 
-      {stats.total.ratedGames > 0 && (
+      {stats.total.averageOpponent !== null && (
         <Stack gap={4} data-testid="overview-opponents">
           <OpponentLine color={stats.total} />
           {stats.white.ratedGames > 0 && (

@@ -3253,6 +3253,7 @@ const colorOf = (time_control: string, won: number) => ({
     rated_drawn: 0,
     rated_lost: 0,
     opponent_elo_sum: 0,
+    event_classes: [],
     online: false,
 });
 /** A player with classical, rapid and blitz games and games without a stated time control. */
@@ -5620,6 +5621,7 @@ test("database-files: the card's Overview and Ratings switch to a linked opponen
         rated_drawn: 0,
         rated_lost: lost,
         opponent_elo_sum: (won + lost) * 2000,
+        event_classes: [],
         online: false,
     });
     const onlineStatistics = {
@@ -5674,7 +5676,14 @@ test("database-files: the card's Overview and Ratings switch to a linked opponen
 
     await source.getByText("Online · 19", { exact: true }).click();
     await expect(preview.getByTestId("overview-headline")).toContainText("19 Games");
-    await expect(preview.getByTestId("overview-ratings")).toContainText("Peak: 2140");
+    // Ratings of different websites and time controls are different scales: one line each, and no
+    // average over them.
+    await expect(preview.getByTestId("overview-ratings").locator("> *")).toHaveText([
+        "Chess.com · RapidPeak: 1890",
+        "Lichess · BlitzPeak: 2140",
+        "Lichess · RapidPeak: 1980",
+    ]);
+    await expect(preview.getByTestId("overview-opponents")).toHaveCount(0);
     // The online games come from two sites, so the Website filter appears.
     await expect(overview.getByRole("textbox", { name: "Website", exact: true })).toHaveValue(
         "All websites",

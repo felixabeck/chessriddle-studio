@@ -4560,6 +4560,10 @@ export type ColorStatsData = { time_control: string; is_player_white: boolean; w
 /**
  * As in `DailyStatsData`.
  */
+event_classes: ReviewTimeClass[]; 
+/**
+ * As in `DailyStatsData`.
+ */
 online: boolean }
 /**
  * Persistence result paired with a committed path identifier. `DurabilityUncertain` means the
@@ -5408,6 +5412,10 @@ export type KnownPair = { a: number; title: string;
  */
 reason: string }
 export type LatestRatingData = { time_control: string; date: string; time: string | null; game_id: number; player_elo: number; 
+/**
+ * As in `DailyStatsData`.
+ */
+event_classes: ReviewTimeClass[]; 
 /**
  * As in `DailyStatsData`.
  */

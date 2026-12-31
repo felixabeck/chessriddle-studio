@@ -11,8 +11,10 @@ const LICHESS: readonly PlayerTimeControl[] = [
 ];
 const CHESSCOM: readonly PlayerTimeControl[] = ["bullet", "blitz", "rapid", "daily"];
 const EVERY_SITE: readonly PlayerTimeControl[] = [...LICHESS, "daily"];
+/** Every category there is, in display order. */
+export const EVERY_TIME_CONTROL: readonly PlayerTimeControl[] = [...EVERY_SITE, "not_stated"];
 
-const LABEL_KEYS: Record<PlayerTimeControl, string> = {
+export const TIME_CONTROL_LABEL_KEYS: Record<PlayerTimeControl, string> = {
     ...TIME_CLASS_NAME_KEYS,
     ultra_bullet: "TimeControl.UltraBullet",
     correspondence: "TimeControl.Correspondence",
@@ -33,6 +35,6 @@ export function timeControlOptions(
         website === "Chess.com" ? CHESSCOM : website === "Lichess" ? LICHESS : EVERY_SITE;
     return [...categories, ...(offerNotStated ? (["not_stated"] as const) : [])].map((value) => ({
         value,
-        label: t(LABEL_KEYS[value]),
+        label: t(TIME_CONTROL_LABEL_KEYS[value]),
     }));
 }
