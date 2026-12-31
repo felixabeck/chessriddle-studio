@@ -119,18 +119,16 @@ export async function refreshDatabaseGameQueriesOrNotify(args: {
     cache: Cache;
     mutate: ScopedMutator;
     refreshFailedTitle: string;
-    shouldNotify?: () => boolean;
 }): Promise<void> {
-    const canNotify = args.shouldNotify ?? (() => true);
     try {
         const refreshed = await refreshDatabaseGameQueries(args.file, args.cache, args.mutate);
         for (const result of refreshed) {
-            if (result.status === "rejected" && canNotify()) {
+            if (result.status === "rejected") {
                 notifyUnlessCancelled(args.refreshFailedTitle, result.reason, "database");
             }
         }
     } catch (error) {
-        if (canNotify()) notifyUnlessCancelled(args.refreshFailedTitle, error, "database");
+        notifyUnlessCancelled(args.refreshFailedTitle, error, "database");
     }
 }
 

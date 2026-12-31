@@ -2154,6 +2154,7 @@
     "Databases.Game.DiscardChangesTitle": "変更を破棄しますか？",
     "Databases.Game.EditData": "対局データを編集",
     "Databases.Game.EditLinkedDisabled": "対局データを編集（リンクされたコレクションでは読み取り専用）",
+    "Databases.Game.EditStaleNotSaved": "この対局は別の場所で変更されたため、変更は保存されませんでした。",
     "Databases.Game.EditStaleReloaded": "この対局は別の場所で変更されました。入力内容を残したまま、最新のデータを読み込みました。",
     "Databases.Game.EloRangeError": "Elo は {{min}} から {{max}} の間にしてください。",
     "Databases.Game.Event": "大会",

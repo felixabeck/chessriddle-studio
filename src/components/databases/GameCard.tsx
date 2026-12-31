@@ -15,6 +15,7 @@ import { useDeleteDatabaseGame } from "./useDeleteDatabaseGame";
 function GameCard({
   game,
   file,
+  databaseTitle,
   onOpen,
   onOpenInBackground,
   onEdit,
@@ -24,6 +25,8 @@ function GameCard({
 }: {
   game?: NormalizedGame;
   file: DatabaseHandle;
+  /** Names the database in the notices of a delete. */
+  databaseTitle: string;
   onOpen: (game: NormalizedGame) => void | Promise<void>;
   onOpenInBackground?: (game: NormalizedGame) => void | Promise<void>;
   onEdit?: (game: NormalizedGame) => void;
@@ -69,7 +72,7 @@ function GameCard({
             color="danger"
             disabled={!game}
             pending={deleting}
-            onClick={() => game && requestDelete(game, file)}
+            onClick={() => game && requestDelete(game, { file, title: databaseTitle })}
           >
             <Trash2 size="1.2rem" strokeWidth={2} />
           </IconAction>

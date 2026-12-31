@@ -2246,6 +2246,7 @@
     "Databases.Game.DiscardChangesTitle": "Wijzigingen weggooien?",
     "Databases.Game.EditData": "Partijgegevens bewerken",
     "Databases.Game.EditLinkedDisabled": "Partijgegevens bewerken (alleen-lezen bij gekoppelde collecties)",
+    "Databases.Game.EditStaleNotSaved": "Deze partij is elders gewijzigd, daarom zijn je wijzigingen niet opgeslagen.",
     "Databases.Game.EditStaleReloaded": "Deze partij is ergens anders gewijzigd. Je invoer is bewaard; de huidige gegevens zijn opnieuw geladen.",
     "Databases.Game.EloRangeError": "De Elo moet tussen {{min}} en {{max}} liggen.",
     "Databases.Game.Event": "Toernooi",

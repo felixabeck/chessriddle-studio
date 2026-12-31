@@ -101,7 +101,7 @@ function GameTable() {
 
   const tabId = useStore(store, (s) => s.id);
   const file = useStore(store, (s) => s.database?.file)!;
-  const databaseTitle = useStore(store, (s) => s.database?.title);
+  const databaseTitle = useStore(store, (s) => s.database?.title)!;
   const positionSearch = usePositionSearchBoard();
   const query = useStore(store, (s) => s.games.query);
   const listMode = useStore(store, (s) => s.games.listMode);
@@ -140,6 +140,7 @@ function GameTable() {
   const showTimeControl = query.options?.sort === "timeControl" || timeControlListed;
   const { editTarget, openEditModal, closeEditModal } = useEditGameData({
     file,
+    databaseTitle,
     selectedGame: game,
     isActive,
   });
@@ -660,6 +661,7 @@ function GameTable() {
           <GameCard
             game={game}
             file={file}
+            databaseTitle={databaseTitle}
             onOpen={gameOpen.activate}
             onOpenInBackground={gameOpen.openInBackground}
             onEdit={openEditModal}

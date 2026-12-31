@@ -17,6 +17,8 @@ import { saveDbGameHeaders } from "./databaseMutation";
 
 export type EditGameDataTarget = {
   file: DatabaseHandle;
+  /** Names the database in the notices of a save. */
+  databaseTitle: string;
   gameId: number;
 };
 
@@ -278,7 +280,7 @@ export function EditGameDataModal({
         expectedStamp,
         cache,
         mutate: globalMutate,
-        refreshFailedTitle: t("Databases.Game.SavedRefreshFailed"),
+        refreshFailedTitle: `${snapshotTarget.databaseTitle}: ${t("Databases.Game.SavedRefreshFailed")}`,
         onSaved: () => {
           if (mountedRef.current && saveSeqRef.current === saveSeq) {
             onCloseRef.current();
@@ -287,9 +289,19 @@ export function EditGameDataModal({
       });
       if (mountedRef.current) onSavedRefreshedRef.current?.(snapshotTarget);
     } catch (error) {
-      if (!mountedRef.current || saveSeqRef.current !== saveSeq) return;
       const appError = errorUnlessCancelled(error);
       if (!appError) return;
+      if (!mountedRef.current || saveSeqRef.current !== saveSeq) {
+        // The dialog that would show the refusal is gone, so every failure becomes a notice.
+        const fallback =
+          appError.backendCategory === "stale-game"
+            ? t("Databases.Game.EditStaleNotSaved")
+            : appError.backendCategory === "missing-resource"
+              ? t("Databases.Game.NoLongerExists")
+              : undefined;
+        notifyUnlessCancelled(snapshotTarget.databaseTitle, error, "database", fallback);
+        return;
+      }
       if (appError.backendCategory === "stale-game") {
         loadGame(snapshotTarget.file, snapshotTarget.gameId, "stale-reload");
         return;
@@ -310,7 +322,7 @@ export function EditGameDataModal({
         );
         return;
       }
-      notifyUnlessCancelled(t("Common.Error"), error, "database");
+      notifyUnlessCancelled(snapshotTarget.databaseTitle, error, "database");
     } finally {
       if (saveSeqRef.current === saveSeq) {
         savingRef.current = false;

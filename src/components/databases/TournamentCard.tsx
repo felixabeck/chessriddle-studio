@@ -46,6 +46,7 @@ const gameSortByAccessor: Record<string, GameSort> = {
 function TournamentCard({ tournament, file }: { tournament: Event; file: DatabaseHandle }) {
   const { t } = useTranslation();
   const store = useContext(DatabaseViewStateContext)!;
+  const databaseTitle = useStore(store, (s) => s.database?.title)!;
   const tournamentsActiveTab = useStore(store, (s) => s.tournaments.activeTab);
   const setTournamentsActiveTab = useStore(store, (s) => s.setTournamentsActiveTab);
   const showTournamentGames = useStore(store, (s) => s.showTournamentGames);
@@ -108,6 +109,7 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
   const selectedGame = records.find((game) => game.id === selectedGameId);
   const { editTarget, openEditModal, closeEditModal } = useEditGameData({
     file,
+    databaseTitle,
     selectedGame,
     isActive: tournamentsTabShown && tournamentsActiveTab === "games",
   });
@@ -297,7 +299,9 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
                             variant="subtle"
                             color="danger"
                             pending={deletion.deleting}
-                            onClick={() => deletion.requestDelete(game, file)}
+                            onClick={() =>
+                              deletion.requestDelete(game, { file, title: databaseTitle })
+                            }
                           >
                             <Trash2 size="1rem" strokeWidth={2} />
                           </IconAction>

@@ -32,6 +32,13 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
   };
 });
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notification } }));
+vi.mock("@/i18n", async (original) => ({
+  ...(await original<typeof import("@/i18n")>()),
+  default: {
+    t: (key: string, options?: { defaultValue?: string }) =>
+      (english.translation as Record<string, string>)[key] ?? options?.defaultValue ?? key,
+  },
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, string>) =>
@@ -100,7 +107,8 @@ describe("database game deletion with real SWR revalidation", () => {
     moves: "1. e4 *",
     stamp: "f".repeat(64),
   } as NormalizedGame;
-  const refreshTitle = "The game was deleted, but the database view could not be refreshed.";
+  const refreshTitle =
+    "Club games: The game was deleted, but the database view could not be refreshed.";
 
   function fetcher(view: (typeof views)[number], database = file) {
     const key = queryKeys.find((key) => key[0] === view && key[1] === database)!;
@@ -187,6 +195,7 @@ describe("database game deletion with real SWR revalidation", () => {
               <GameCard
                 game={selected ?? undefined}
                 file={selectedFile}
+                databaseTitle={selectedFile === file ? "Club games" : "Other games"}
                 pending={pending}
                 onOpen={onOpen}
                 onOpenInBackground={onOpenInBackground}
@@ -422,7 +431,7 @@ describe("database game deletion with real SWR revalidation", () => {
     await render();
     await clickDelete();
     expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ title: "Error", message: "Deletion refused" }),
+      expect.objectContaining({ title: "Club games", message: "Deletion refused" }),
     );
     expectRefreshes(file, 1);
     expectOtherQueriesUntouched();
@@ -454,7 +463,7 @@ describe("database game deletion with real SWR revalidation", () => {
       await clickDelete();
       expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
-          title: "Error",
+          title: "Club games",
           message:
             "The database changed in the meantime, so no game was deleted. The list is being reloaded.",
         }),
@@ -467,28 +476,35 @@ describe("database game deletion with real SWR revalidation", () => {
     },
   );
 
-  test("a linked collection's missing resource keeps its own message and re-reads nothing", async () => {
-    const locator = {
-      collection: "22222222-2222-4222-8222-222222222222",
-      generation: "source-generation",
-      ordinal: 4,
-      stamp: "a".repeat(64),
-    };
-    mocks.editLinkedCollection.mockRejectedValueOnce(
-      new TauriCommandError({
-        tag: "backend-error",
-        category: "missing-resource",
-        message: "The collection is not available",
-      }),
-    );
-    await render({ ...game, linked: locator });
-    await clickDelete();
-    expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ title: "Error", message: "The collection is not available" }),
-    );
-    expectRefreshes(file, 1);
-    expect(onDeleted).not.toHaveBeenCalled();
-  });
+  test.each([undefined, "missing"] as const)(
+    "a linked collection's missing resource keeps its own message and re-reads nothing (root failure: %s)",
+    async (rootFailure) => {
+      const locator = {
+        collection: "22222222-2222-4222-8222-222222222222",
+        generation: "source-generation",
+        ordinal: 4,
+        stamp: "a".repeat(64),
+      };
+      mocks.editLinkedCollection.mockRejectedValueOnce(
+        new TauriCommandError({
+          tag: "backend-error",
+          category: "missing-resource",
+          message: "The collection is not available",
+          rootFailure,
+        }),
+      );
+      await render({ ...game, linked: locator });
+      await clickDelete();
+      expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: "Club games",
+          message: "The collection is not available",
+        }),
+      );
+      expectRefreshes(file, 1);
+      expect(onDeleted).not.toHaveBeenCalled();
+    },
+  );
 
   test("real native cancellation is silent and terminal, while connection aborted is visible", async () => {
     mocks.deleteDbGame.mockRejectedValueOnce(cancellationError());
@@ -506,7 +522,10 @@ describe("database game deletion with real SWR revalidation", () => {
     );
     await clickDelete();
     expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ title: "Error", message: "connection aborted" }),
+      expect.objectContaining({
+        title: "Club games",
+        message: "The service did not answer. Check your internet connection, then try again.",
+      }),
     );
     expect(deleteButton().disabled).toBe(false);
   });
@@ -652,24 +671,89 @@ describe("database game deletion with real SWR revalidation", () => {
     expect(deleteButton().disabled).toBe(false);
   });
 
-  test.each(["success", "failure"])(
-    "card unmount during native %s retains refresh identity without notification",
-    async (outcome) => {
+  test.each([
+    { outcome: "success", refreshes: 2, message: undefined },
+    { outcome: "failure", refreshes: 1, message: "Deletion refused" },
+    { outcome: "cancellation", refreshes: 1, message: undefined },
+    {
+      outcome: "stale game",
+      refreshes: 2,
+      message:
+        "The database changed in the meantime, so no game was deleted. The list is being reloaded.",
+    },
+  ])(
+    "a card left for another database during native $outcome reports only a failure, under its own database's name",
+    async ({ outcome, refreshes, message }) => {
       const native = deferred();
       mocks.deleteDbGame.mockReturnValueOnce(native.promise);
       await render();
       await clickDelete();
+      // The card first shows another database, then goes away.
+      await render({ ...game, id: 99 }, otherFile);
       await render({ ...game, id: 99 }, otherFile, false);
       await act(async () => {
         if (outcome === "success") native.resolve();
-        else native.reject(new Error("Deletion refused"));
+        else if (outcome === "failure") native.reject(new Error("Deletion refused"));
+        else if (outcome === "cancellation") native.reject(cancellationError());
+        else
+          native.reject(
+            new TauriCommandError({
+              tag: "backend-error",
+              category: "stale-game",
+              message: "native text",
+            }),
+          );
       });
-      expectRefreshes(file, outcome === "success" ? 2 : 1);
+      expectRefreshes(file, refreshes);
       expectOtherQueriesUntouched();
-      expect(mocks.notification).not.toHaveBeenCalled();
+      expect(
+        mocks.notification.mock.calls.map(([notice]) => [
+          notice.color,
+          notice.title,
+          notice.message,
+        ]),
+      ).toEqual(message ? [["danger", "Club games", message]] : []);
       expect(onDeleted.mock.calls).toEqual(outcome === "success" ? [[file, 42]] : []);
+      expect(onDeleteRefreshed).not.toHaveBeenCalled();
     },
   );
+
+  test("a failed reload after a stale delete is reported with the database's name", async () => {
+    await render();
+    mocks.deleteDbGame.mockRejectedValueOnce(
+      new TauriCommandError({
+        tag: "backend-error",
+        category: "stale-game",
+        message: "native text",
+      }),
+    );
+    fetcher("games").mockRejectedValueOnce(new Error("Games refresh failed"));
+    await clickDelete();
+    await vi.waitFor(() => expect(mocks.notification).toHaveBeenCalledTimes(2));
+    expect(mocks.notification).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Club games", message: "Games refresh failed" }),
+    );
+  });
+
+  test("a delete that finds the database folder gone says so in translated words", async () => {
+    await render();
+    mocks.deleteDbGame.mockRejectedValueOnce(
+      new TauriCommandError({
+        tag: "backend-error",
+        category: "missing-resource",
+        message: "native text",
+        rootFailure: "missing",
+      }),
+    );
+    await clickDelete();
+    expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        title: "Club games",
+        message: "This database folder is no longer available. Choose another.",
+      }),
+    );
+    expectRefreshes(file, 1);
+  });
 
   test("pencil button is disabled without selection or for a linked game, and opens edit for local games", async () => {
     const onEdit = vi.fn();
@@ -700,7 +784,7 @@ describe("database game deletion with real SWR revalidation", () => {
     );
   });
 
-  test("card unmount during refresh owns late real fetch failures without notification", async () => {
+  test("a list that cannot be re-read after the card was left is reported once with the database's name", async () => {
     await render();
     const related = deferred<unknown>();
     fetcher("tournaments").mockReturnValueOnce(related.promise);
@@ -709,7 +793,10 @@ describe("database game deletion with real SWR revalidation", () => {
     await act(async () => related.reject(new Error("Related refresh failed")));
     expectRefreshes();
     expectOtherQueriesUntouched();
-    expect(mocks.notification).not.toHaveBeenCalled();
+    expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: refreshTitle, message: "Related refresh failed" }),
+    );
+    expect(onDeleteRefreshed).not.toHaveBeenCalled();
     expect(mocks.deleteDbGame).toHaveBeenCalledOnce();
   });
 });

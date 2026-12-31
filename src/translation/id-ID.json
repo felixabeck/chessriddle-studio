@@ -2154,6 +2154,7 @@
     "Databases.Game.DiscardChangesTitle": "Buang perubahan?",
     "Databases.Game.EditData": "Edit data partai",
     "Databases.Game.EditLinkedDisabled": "Edit data partai (hanya baca untuk koleksi tertaut)",
+    "Databases.Game.EditStaleNotSaved": "Partai ini diubah di tempat lain, jadi perubahan Anda tidak disimpan.",
     "Databases.Game.EditStaleReloaded": "Partai ini diubah di tempat lain. Isian Anda dipertahankan; data terkini telah dimuat ulang.",
     "Databases.Game.EloRangeError": "Elo harus antara {{min}} dan {{max}}.",
     "Databases.Game.Event": "Turnamen",

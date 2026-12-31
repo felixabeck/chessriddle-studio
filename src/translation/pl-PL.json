@@ -2430,6 +2430,7 @@
     "Databases.Game.DiscardChangesTitle": "Odrzucić zmiany?",
     "Databases.Game.EditData": "Edytuj dane partii",
     "Databases.Game.EditLinkedDisabled": "Edytuj dane partii (tylko do odczytu dla powiązanych kolekcji)",
+    "Databases.Game.EditStaleNotSaved": "Ta partia została zmieniona w innym miejscu, dlatego twoje zmiany nie zostały zapisane.",
     "Databases.Game.EditStaleReloaded": "Ta partia została zmieniona w innym miejscu. Twoje wpisy zostały zachowane; załadowano bieżące dane.",
     "Databases.Game.EloRangeError": "Ranking Elo musi mieścić się między {{min}} a {{max}}.",
     "Databases.Game.Event": "Turniej",

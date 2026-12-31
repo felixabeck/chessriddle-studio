@@ -2430,6 +2430,7 @@
     "Databases.Game.DiscardChangesTitle": "Скасувати зміни?",
     "Databases.Game.EditData": "Редагувати дані партії",
     "Databases.Game.EditLinkedDisabled": "Редагувати дані партії (лише для читання для пов’язаних колекцій)",
+    "Databases.Game.EditStaleNotSaved": "Цю партію змінено в іншому місці, тому ваші зміни не збережено.",
     "Databases.Game.EditStaleReloaded": "Цю партію було змінено в іншому місці. Ваші записи збережено; поточні дані перезавантажено.",
     "Databases.Game.EloRangeError": "Рейтинг Ело має бути в межах від {{min}} до {{max}}.",
     "Databases.Game.Event": "Турнір",

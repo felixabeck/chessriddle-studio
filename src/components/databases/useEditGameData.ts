@@ -13,10 +13,12 @@ import type { EditGameDataTarget } from "./EditGameDataModal";
  */
 export function useEditGameData({
     file,
+    databaseTitle,
     selectedGame,
     isActive,
 }: {
     file: DatabaseHandle;
+    databaseTitle: string;
     selectedGame: NormalizedGame | undefined;
     isActive: boolean;
 }) {
@@ -24,9 +26,9 @@ export function useEditGameData({
     const openEditModal = useCallback(
         (targetGame: NormalizedGame | undefined) => {
             if (!targetGame || targetGame.linked) return;
-            setEditTarget({ file, gameId: targetGame.id });
+            setEditTarget({ file, databaseTitle, gameId: targetGame.id });
         },
-        [file],
+        [file, databaseTitle],
     );
     const closeEditModal = useCallback(() => setEditTarget(null), []);
 

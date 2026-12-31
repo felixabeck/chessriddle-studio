@@ -7,10 +7,14 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { errorUnlessCancelled } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import type { SuccessDatabaseInfo } from "@/utils/db";
 import { forgetDeletedGame } from "./databaseTabGames";
 import { refreshDatabaseGameQueriesOrNotify } from "./databaseMutation";
 
-type DeleteSnapshot = { game: NormalizedGame; file: DatabaseHandle };
+type DeleteSnapshot = {
+    game: NormalizedGame;
+    database: Pick<SuccessDatabaseInfo, "file" | "title">;
+};
 
 /**
  * The "Delete game" flow every database game list shares: the confirm dialog's target, the
@@ -20,8 +24,9 @@ type DeleteSnapshot = { game: NormalizedGame; file: DatabaseHandle };
  * `onDeleted` runs once the game is gone and before the refresh, while the list still shows its
  * old rows; `onRefreshed` runs after the refresh settled, failed or not. Neither runs after a
  * failed delete. A delete is refused when the listed game changed, no longer exists or its number
- * now belongs to another game; the lists are then refreshed too. Notices stop once the owner
- * unmounts.
+ * now belongs to another game; the lists are then refreshed too. The delete goes on after
+ * the owner unmounted, and a failure is still reported; every notice names the database, because
+ * another one may be on screen by then.
  */
 export function useDeleteDatabaseGame({
     onDeleted,
@@ -43,13 +48,19 @@ export function useDeleteDatabaseGame({
         };
     }, []);
 
-    const requestDelete = useCallback((game: NormalizedGame, file: DatabaseHandle) => {
-        setSnapshot({ game, file });
-    }, []);
+    const requestDelete = useCallback(
+        (game: NormalizedGame, database: DeleteSnapshot["database"]) => {
+            setSnapshot({ game, database });
+        },
+        [],
+    );
 
     const confirmDelete = async () => {
         if (!snapshot || deletionPending.current) return;
-        const { game, file } = snapshot;
+        const {
+            game,
+            database: { file, title },
+        } = snapshot;
         deletionPending.current = true;
         setDeleting(true);
         const refreshLists = (refreshFailedTitle: string) =>
@@ -58,7 +69,6 @@ export function useDeleteDatabaseGame({
                 cache,
                 mutate: globalMutate,
                 refreshFailedTitle,
-                shouldNotify: () => mounted.current,
             });
         try {
             try {
@@ -83,17 +93,16 @@ export function useDeleteDatabaseGame({
                         !failure.rootFailure &&
                         !game.linked)
                 ) {
-                    if (mounted.current) {
-                        notifications.show({
-                            color: "danger",
-                            title: t("Common.Error"),
-                            message: t("Databases.Game.DeleteStale"),
-                        });
-                    }
-                    await refreshLists(t("Common.Error"));
+                    notifications.show({
+                        color: "danger",
+                        title,
+                        message: t("Databases.Game.DeleteStale"),
+                    });
+                    await refreshLists(title);
                     return;
                 }
-                if (mounted.current) notifyUnlessCancelled(t("Common.Error"), error);
+                // A linked game lives in a PGN file, not in the database folder.
+                notifyUnlessCancelled(title, error, game.linked ? undefined : "database");
                 return;
             }
 
@@ -101,7 +110,7 @@ export function useDeleteDatabaseGame({
             if (!game.linked) forgetDeletedGame(file, game.id);
             onDeleted?.(file, game.id);
 
-            await refreshLists(t("Databases.Game.DeletedRefreshFailed"));
+            await refreshLists(`${title}: ${t("Databases.Game.DeletedRefreshFailed")}`);
             if (mounted.current) onRefreshed?.(file, game.id);
         } finally {
             deletionPending.current = false;

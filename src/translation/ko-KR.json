@@ -2154,6 +2154,7 @@
     "Databases.Game.DiscardChangesTitle": "변경 사항을 버리시겠습니까?",
     "Databases.Game.EditData": "대국 정보 편집",
     "Databases.Game.EditLinkedDisabled": "대국 정보 편집 (연결된 컬렉션은 읽기 전용)",
+    "Databases.Game.EditStaleNotSaved": "이 대국이 다른 곳에서 변경되어 변경 사항이 저장되지 않았습니다.",
     "Databases.Game.EditStaleReloaded": "이 대국이 다른 곳에서 변경되었습니다. 입력한 내용은 유지되며 현재 데이터를 다시 불러왔습니다.",
     "Databases.Game.EloRangeError": "Elo는 {{min}}에서 {{max}} 사이여야 합니다.",
     "Databases.Game.Event": "토너먼트",

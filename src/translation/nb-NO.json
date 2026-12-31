@@ -2246,6 +2246,7 @@
     "Databases.Game.DiscardChangesTitle": "Forkaste endringer?",
     "Databases.Game.EditData": "Rediger partidata",
     "Databases.Game.EditLinkedDisabled": "Rediger partidata (skrivebeskyttet for tilknyttede samlinger)",
+    "Databases.Game.EditStaleNotSaved": "Dette partiet ble endret et annet sted, så endringene dine ble ikke lagret.",
     "Databases.Game.EditStaleReloaded": "Dette partiet ble endret et annet sted. Oppføringene dine er beholdt; gjeldende data ble lastet inn på nytt.",
     "Databases.Game.EloRangeError": "Elo må være mellom {{min}} og {{max}}.",
     "Databases.Game.Event": "Turnering",

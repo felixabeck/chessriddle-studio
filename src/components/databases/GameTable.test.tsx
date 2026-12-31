@@ -876,6 +876,17 @@ test.each(["ArrowUp", "ArrowDown"])(
   },
 );
 
+test("a refused deletion is reported with the name of the open database", async () => {
+  mocks.deleteDbGame.mockRejectedValueOnce(new Error("disk full"));
+  await render();
+  await act(async () => row(0).click());
+  await requestDelete();
+  await confirmDelete();
+  expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ title: "Fixture", message: "disk full" }),
+  );
+});
+
 test("a pending deletion does not clear the replacement database selection", async () => {
   let resolveDelete!: () => void;
   mocks.deleteDbGame.mockImplementationOnce(

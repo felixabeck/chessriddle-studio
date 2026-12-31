@@ -117,6 +117,7 @@ vi.mock("zustand", async (original) => ({
   ...(await original<typeof import("zustand")>()),
   useStore: (_store: unknown, selector: (state: unknown) => unknown) =>
     selector({
+      database: { title: "Club games" },
       activeTab: mocks.databaseTab,
       tournaments: { activeTab: mocks.tournamentsTab },
       setTournamentsActiveTab: vi.fn(),
@@ -1274,6 +1275,18 @@ test("deleting a linked game re-reads the card at once", async () => {
   );
   expect(mocks.deleteDbGame).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledTimes(2));
+});
+
+test("a delete refused after the card was left is reported with the database's name", async () => {
+  deleteFromNative(games());
+  const native = Promise.withResolvers<void>();
+  mocks.deleteDbGame.mockReturnValueOnce(native.promise);
+  await render(file("left-delete"));
+  await deleteRow(10);
+  await act(async () => root.render(null));
+  const refusal = new Error("disk full");
+  await act(async () => native.reject(refusal));
+  expect(mocks.notify).toHaveBeenCalledExactlyOnceWith("Club games", refusal, "database");
 });
 
 test("a failed re-read after a delete drops the pending reselect", async () => {

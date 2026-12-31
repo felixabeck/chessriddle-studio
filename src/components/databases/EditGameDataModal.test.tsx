@@ -83,6 +83,7 @@ function setNativeInputValue(field: HTMLInputElement, value: string) {
 
 describe("EditGameDataModal", () => {
   const file: DatabaseHandle = { id: { id: "db-1" }, kind: "database" };
+  const target: EditGameDataTarget = { file, databaseTitle: "Club games", gameId: 42 };
   const baseGame: NormalizedGame = {
     id: 42,
     stamp: "stamp-v1",
@@ -134,7 +135,7 @@ describe("EditGameDataModal", () => {
   });
 
   async function render(
-    target: EditGameDataTarget | null = { file, gameId: 42 },
+    current: EditGameDataTarget | null = target,
     showModal = true,
     onSavedRefreshed?: (saved: EditGameDataTarget) => void,
   ) {
@@ -152,7 +153,7 @@ describe("EditGameDataModal", () => {
             <GamesSubscriber />
             {showModal && (
               <EditGameDataModal
-                target={target}
+                target={current}
                 onClose={onClose}
                 onSavedRefreshed={onSavedRefreshed}
               />
@@ -308,7 +309,7 @@ describe("EditGameDataModal", () => {
   test("the saved-and-refreshed callback runs only after the list refresh finished", async () => {
     const refresh = deferred<unknown>();
     const onSavedRefreshed = vi.fn();
-    await render({ file, gameId: 42 }, true, onSavedRefreshed);
+    await render(target, true, onSavedRefreshed);
     await vi.waitFor(() => expect(gamesFetcher).toHaveBeenCalledOnce());
     gamesFetcher.mockReturnValueOnce(refresh.promise);
     await act(async () => setNativeInputValue(eventInput(), "Candidates"));
@@ -317,9 +318,7 @@ describe("EditGameDataModal", () => {
     await vi.waitFor(() => expect(gamesFetcher).toHaveBeenCalledTimes(2));
     expect(onSavedRefreshed).not.toHaveBeenCalled();
     await act(async () => refresh.resolve({ data: [], count: 0 }));
-    await vi.waitFor(() =>
-      expect(onSavedRefreshed).toHaveBeenCalledExactlyOnceWith({ file, gameId: 42 }),
-    );
+    await vi.waitFor(() => expect(onSavedRefreshed).toHaveBeenCalledExactlyOnceWith(target));
   });
 
   test("Escape and Cancel close directly when unchanged, and ask for confirmation when dirty", async () => {
@@ -590,7 +589,7 @@ describe("EditGameDataModal", () => {
       kind: "found",
       game: { ...baseGame, stamp: "stamp-v2", event: "First Save" },
     });
-    await render({ file, gameId: 42 });
+    await render(target);
 
     // Start second save (remains pending).
     mocks.writeDbGameHeaders.mockReturnValueOnce(secondSave.promise);
@@ -737,7 +736,7 @@ describe("EditGameDataModal", () => {
 
     // External cancellation on stale reload -> failed state with Reload button
     await render(null);
-    await render({ file, gameId: 42 });
+    await render(target);
     await act(async () => setNativeInputValue(eventInput(), "Draft"));
     mocks.writeDbGameHeaders.mockRejectedValueOnce(
       new TauriCommandError({
@@ -823,7 +822,7 @@ describe("EditGameDataModal", () => {
     expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         color: "danger",
-        title: "Error",
+        title: "Club games",
         message: "This database folder is no longer available. Choose another.",
       }),
     );
@@ -839,9 +838,82 @@ describe("EditGameDataModal", () => {
     await act(async () => dialogButton("Save").click());
 
     // Unmount only the dialog, keeping GamesSubscriber mounted.
-    await render({ file, gameId: 42 }, false);
+    await render(target, false);
     await act(async () => saveDeferred.resolve("stamp-v2"));
     expect(onClose).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(gamesFetcher).toHaveBeenCalledTimes(2));
+  });
+
+  test.each([
+    { category: "io", message: "native text" },
+    { category: "invalid-input", message: "native text" },
+    {
+      category: "stale-game",
+      message: "This game was changed elsewhere, so your changes were not saved.",
+    },
+    { category: "missing-resource", message: "This game no longer exists in the database." },
+    {
+      category: "missing-resource",
+      rootFailure: "missing",
+      message: "This database folder is no longer available. Choose another.",
+    },
+    {
+      category: "stale-game",
+      targetCleared: true,
+      message: "This game was changed elsewhere, so your changes were not saved.",
+    },
+  ] as const)(
+    "a save refused after the dialog was left is reported once with the database's name: %o",
+    async ({ category, message, ...row }) => {
+      const save = deferred<string>();
+      mocks.writeDbGameHeaders.mockReturnValueOnce(save.promise);
+      await render();
+      await act(async () => setNativeInputValue(eventInput(), "In-flight"));
+      await act(async () => dialogButton("Save").click());
+      // Its list closes the dialog by clearing the target, or goes away with it.
+      await ("targetCleared" in row ? render(null) : render(target, false));
+      await act(async () =>
+        save.reject(
+          new TauriCommandError({
+            tag: "backend-error",
+            category,
+            message: "native text",
+            rootFailure: "rootFailure" in row ? row.rootFailure : undefined,
+          }),
+        ),
+      );
+      expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ color: "danger", title: "Club games", message }),
+      );
+      // The dialog is gone: nothing is reloaded into it.
+      expect(mocks.getDbGame).toHaveBeenCalledOnce();
+    },
+  );
+
+  test("a save cancelled after the dialog was left says nothing", async () => {
+    const save = deferred<string>();
+    mocks.writeDbGameHeaders.mockReturnValueOnce(save.promise);
+    await render();
+    await act(async () => setNativeInputValue(eventInput(), "In-flight"));
+    await act(async () => dialogButton("Save").click());
+    await render(target, false);
+    await act(async () => save.reject(cancellationError()));
+    expect(mocks.notification).not.toHaveBeenCalled();
+  });
+
+  test("a list that cannot be re-read after a save is reported with the database's name", async () => {
+    await render();
+    await vi.waitFor(() => expect(gamesFetcher).toHaveBeenCalledOnce());
+    gamesFetcher.mockRejectedValueOnce(new Error("Games refresh failed"));
+    await act(async () => setNativeInputValue(eventInput(), "Candidates"));
+    await act(async () => dialogButton("Save").click());
+    await vi.waitFor(() =>
+      expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: "Club games: The game was saved, but the database view could not be refreshed.",
+          message: "Games refresh failed",
+        }),
+      ),
+    );
   });
 });

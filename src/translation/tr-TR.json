@@ -2246,6 +2246,7 @@
     "Databases.Game.DiscardChangesTitle": "Değişiklikler iptal edilsin mi?",
     "Databases.Game.EditData": "Oyun verilerini düzenle",
     "Databases.Game.EditLinkedDisabled": "Oyun verilerini düzenle (bağlı koleksiyonlar için salt okunur)",
+    "Databases.Game.EditStaleNotSaved": "Bu oyun başka bir yerde değiştirildi, bu yüzden değişiklikleriniz kaydedilmedi.",
     "Databases.Game.EditStaleReloaded": "Bu oyun başka bir yerde değiştirildi. Girdileriniz korundu; güncel veriler yeniden yüklendi.",
     "Databases.Game.EloRangeError": "Elo {{min}} ile {{max}} arasında olmalıdır.",
     "Databases.Game.Event": "Turnuva",

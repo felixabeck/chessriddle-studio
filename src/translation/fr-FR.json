@@ -2338,6 +2338,7 @@
     "Databases.Game.DiscardChangesTitle": "Abandonner les modifications ?",
     "Databases.Game.EditData": "Modifier les données de la partie",
     "Databases.Game.EditLinkedDisabled": "Modifier les données de la partie (lecture seule pour les collections liées)",
+    "Databases.Game.EditStaleNotSaved": "Cette partie a été modifiée ailleurs, vos modifications n’ont donc pas été enregistrées.",
     "Databases.Game.EditStaleReloaded": "Cette partie a été modifiée ailleurs. Vos saisies sont conservées ; les données actuelles ont été rechargées.",
     "Databases.Game.EloRangeError": "Le classement Elo doit être compris entre {{min}} et {{max}}.",
     "Databases.Game.Event": "Tournoi",

@@ -2246,6 +2246,7 @@
     "Databases.Game.DiscardChangesTitle": "बदलाव छोड़ दें?",
     "Databases.Game.EditData": "बाजी का डेटा संपादित करें",
     "Databases.Game.EditLinkedDisabled": "बाजी का डेटा संपादित करें (जुड़े हुए संग्रहों के लिए केवल पढ़ने योग्य)",
+    "Databases.Game.EditStaleNotSaved": "यह बाजी कहीं और बदली गई, इसलिए आपके बदलाव सहेजे नहीं गए।",
     "Databases.Game.EditStaleReloaded": "यह बाजी कहीं और बदली गई। आपकी प्रविष्टियाँ रखी गई हैं; वर्तमान डेटा फिर से लोड किया गया।",
     "Databases.Game.EloRangeError": "Elo {{min}} और {{max}} के बीच होना चाहिए।",
     "Databases.Game.Event": "टूर्नामेंट",
