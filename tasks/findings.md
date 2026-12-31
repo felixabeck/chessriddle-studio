@@ -45164,7 +45164,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A crash of a page leaves no trace: nothing in the log, no stack, and an empty feedback form
 
-* **ID:** f-20261230-105 · **Status:** open · **Area:** frontend-ui · **Root:** page-error-boundary · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-105 · **Status:** handled · **Area:** frontend-ui · **Root:** page-error-boundary · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/App.tsx:58-62` (no `defaultOnCatch`), `src/components/ErrorComponent.tsx:17-25,33-44,65`, `src/platform/errors.ts:300-312` (a plain Error gets no `diagnostic`); the working example: `src/components/common/PanelErrorBoundary.tsx:30-37`
@@ -45174,6 +45174,8 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Proof:** Component test with a thrown Error: exactly one log call with message and place, the button copies the redacted stack, the form contains the error text; a path and a token in the message appear in none of the three.
 * **Prior art:** d-20260901-35: no `diagnostic` unless a caller supplies safe extra text; it forbids the unredacted cause, not this, but deleting the field supersedes that part. f-20260830-29 (handled) is the older entry about the same field. f-20261230-05 concerns only the GitHub form. How it was checked: in a crash provoked in WebKit on the mocked app there was no copy button and the feedback text was empty; the missing log call is read from source. Not reproduced in the installed app.
 * **Root evidence:** Both follow from `src/App.tsx:58-62`: the router's default error page is the only boundary around a page. It resets only after a navigation and has no `defaultOnCatch`. `src/components/common/PanelErrorBoundary.tsx` does both, retry and log.
+* **Closed (2026-12-31, drain next-finding):** fixed in `3734b1e22`. `src/components/crashReport.ts` logs a crash once from the catch handler (`defaultOnCatch` and the board tab's boundary) with the redacted message, the redacted stack of at most 4000 characters and the place. The copy button copies that stack, the feedback form opens with the message (at most 1000 characters) and the place. `AppError.diagnostic` is deleted (d-20261231-02, superseding that clause of d-20260901-35). The review showed that the shared redaction left parts of `file://` addresses and of Unix directories with spaces readable; both are redacted whole now. Proof: `CrashView.test.tsx`, `crashReport.test.ts`, `ErrorComponent.test.tsx` (real router), `App.test.tsx`, `errors.test.ts`. Not checked in the installed application.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"564a39190dfd62e9d4321ecafdf34baa7d8eb7cf45ec3137cafaf949dd07d22c","header_sha256":"0d2777cc6a7d4d3af7e90bf8684eee8918587c9db50bf9104c5eea3004f53891","header_status":"handled","input_sha256":"688f1ba20379aa2d32c4afd4170ae1a26cdc084f39297596cd63ee4beaa4d27d","kind":"mutation-receipt","operation":"93b6d9f41c3738a1f7318fab976b16d5fc55f3a6ff45f84abbd000ca07d050a3","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-105"],"target":"f-20261230-105","v":1} -->
 
 ### An accepted update shows no progress and then restarts Studio by itself, also in the middle of a game or a Coach import
 
