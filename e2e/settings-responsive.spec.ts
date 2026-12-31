@@ -155,6 +155,29 @@ for (const layout of ["narrow", "wide"] as const) {
     });
 }
 
+test("settings-responsive: a fixed shortcut is named and can be neither saved nor swapped", async ({
+    page,
+    assertNoHorizontalOverflow,
+    capture,
+}) => {
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: /shortcuts/i }).click();
+    await page.getByRole("button", { name: "Apply layout 1", exact: true }).click();
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    for (const [keys, holder] of [
+        ["F11", "Toggle Fullscreen"],
+        ["Alt+9", "Go to a tab"],
+        ["Control+1", "Go to a tab"],
+    ]) {
+        await page.keyboard.press(keys);
+        await expect(page.getByText(`Already used by: ${holder}`)).toBeVisible();
+        await expect(save).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Swap shortcuts" })).toHaveCount(0);
+    }
+    await assertNoHorizontalOverflow();
+    await capture("settings-fixed-shortcut");
+});
+
 test("settings-responsive: uses the fixed accent and retains scheme selection", async ({
     page,
 }) => {

@@ -4168,6 +4168,7 @@
     "Settings.Keybinds.Actions.UNDO": "Urungkan",
     "Settings.Keybinds.AlreadyUsedBy": "Sudah dipakai oleh: {{action}}",
     "Settings.Keybinds.Desc": "Pintasan papan ketik dan tombol pengubah untuk menggambar",
+    "Settings.Keybinds.GoToTab": "Ke sebuah tab",
     "Settings.Keybinds.Group.Annotations": "Anotasi",
     "Settings.Keybinds.Group.Editing": "Menyunting",
     "Settings.Keybinds.Group.Engine": "Mesin",

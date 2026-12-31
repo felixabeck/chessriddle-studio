@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+vi.mock("@/platform/native", () => ({ platform: () => "linux" }));
 import capabilityText from "../../src-tauri/capabilities/main.json?raw";
 import { bindWindowControls, runWindowAction, watchMaximized } from "@/routes/-appMenu";
 

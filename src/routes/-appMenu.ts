@@ -1,5 +1,6 @@
 import { errorUnlessCancelled } from "@/platform/errors";
 import { createNativeListenerLifecycle } from "@/platform/listenerLifecycle";
+import { fullscreenShortcut, MACOS_MENU_KEYS } from "@/state/keybinds";
 
 export type MenuTranslator = (key: string, options?: { defaultValue?: string }) => string;
 
@@ -66,11 +67,6 @@ const menuEllipsis = String.fromCodePoint(0x2026);
 export function menuWindowPlatform(vitePlatform: string): WindowPlatform {
     if (vitePlatform === "win32" || vitePlatform === "linux") return vitePlatform;
     return "other";
-}
-
-/** Full-screen shortcut. The native macOS menu registers it as its accelerator; Linux and Windows bind F11 in the renderer. */
-export function fullscreenShortcut(isMacOS: boolean): string {
-    return isMacOS ? "Ctrl+Cmd+F" : "F11";
 }
 
 /** The View entries, shared by the macOS View menu and the in-app menu. */
@@ -285,7 +281,7 @@ export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
             {
                 label: `${t("SideBar.Settings")}${menuEllipsis}`,
                 id: "settings",
-                shortcut: "cmd+,",
+                shortcut: MACOS_MENU_KEYS.settings,
                 action: callbacks.openSettings,
             },
             {
@@ -298,7 +294,7 @@ export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
                     defaultValue: t("Menu.File.Exit"),
                 }),
                 id: "quit",
-                shortcut: "cmd+q",
+                shortcut: MACOS_MENU_KEYS.quit,
                 action: callbacks.exit,
             },
         ],

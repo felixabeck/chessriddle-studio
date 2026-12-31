@@ -4168,6 +4168,7 @@
     "Settings.Keybinds.Actions.UNDO": "元に戻す",
     "Settings.Keybinds.AlreadyUsedBy": "すでに使用中：{{action}}",
     "Settings.Keybinds.Desc": "キーボードショートカットと描画の修飾キー",
+    "Settings.Keybinds.GoToTab": "タブへ移動",
     "Settings.Keybinds.Group.Annotations": "注釈",
     "Settings.Keybinds.Group.Editing": "編集",
     "Settings.Keybinds.Group.Engine": "エンジン",

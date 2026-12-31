@@ -4333,6 +4333,7 @@
     "Settings.Keybinds.Actions.UNDO": "Undo",
     "Settings.Keybinds.AlreadyUsedBy": "Already used by: {{action}}",
     "Settings.Keybinds.Desc": "Keyboard shortcuts and drawing modifiers",
+    "Settings.Keybinds.GoToTab": "Go to a tab",
     "Settings.Keybinds.Group.Annotations": "Annotations",
     "Settings.Keybinds.Group.Editing": "Editing",
     "Settings.Keybinds.Group.Engine": "Engine",

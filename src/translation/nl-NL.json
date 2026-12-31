@@ -4333,6 +4333,7 @@
     "Settings.Keybinds.Actions.UNDO": "Ongedaan maken",
     "Settings.Keybinds.AlreadyUsedBy": "Al in gebruik door: {{action}}",
     "Settings.Keybinds.Desc": "Sneltoetsen en toetsen voor het tekenen",
+    "Settings.Keybinds.GoToTab": "Naar een tabblad",
     "Settings.Keybinds.Group.Annotations": "Annotaties",
     "Settings.Keybinds.Group.Editing": "Bewerken",
     "Settings.Keybinds.Group.Engine": "Engine",

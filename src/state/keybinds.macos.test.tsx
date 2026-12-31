@@ -4,14 +4,18 @@ import { useHotkeys } from "@/hooks/useHotkeys";
 import { expect, test, vi } from "vitest";
 vi.mock("@/platform/native", () => ({ platform: () => "macos" }));
 vi.mock("@/components/files/notifyError", () => ({ notifyListenerError: vi.fn() }));
+import { recordedHotkey } from "@/utils/hotkeys";
+import type { TFunction } from "i18next";
 import { createStore } from "jotai";
 import {
   createKeybindStorage,
   firedByNativeMenu,
   hasCommandModifier,
+  KEYBIND_ACTION_IDS,
   keyMapAtom,
   nativeMenuAccelerator,
   shortcutConflicts,
+  shortcutHolders,
 } from "./keybinds";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -122,4 +126,21 @@ test("Option alone types a character on macOS, so it is no command while typing"
   expect(hasCommandModifier("option+shift+h")).toBe(false);
   expect(hasCommandModifier("alt+meta+h")).toBe(true);
   expect(hasCommandModifier("ctrl+tab")).toBe(true);
+});
+
+test.each([
+  [{ key: ",", code: "Comma", metaKey: true }, "SideBar.Settings"],
+  [{ key: "h", code: "KeyH", metaKey: true }, "Menu.Application.Hide"],
+  [{ key: "q", code: "KeyQ", metaKey: true }, "Menu.Application.Quit"],
+  [{ key: "f", code: "KeyF", metaKey: true, ctrlKey: true }, "Menu.View.Fullscreen"],
+  [{ key: "¡", code: "Digit1", altKey: true }, "Settings.Keybinds.GoToTab"],
+])("a recorded press of a fixed macOS shortcut %o is held by %s", (press, label) => {
+  const keys = recordedHotkey(new KeyboardEvent("keydown", press))!;
+  const t = ((key: string) => key) as unknown as TFunction;
+  localStorage.removeItem("keybinds");
+  const map = createStore().get(keyMapAtom);
+  expect(shortcutHolders(t, map, "NEXT_MOVE", keys)).toEqual([label]);
+  expect(shortcutHolders(t, map, "NEXT_MOVE", "f11")).toEqual([]);
+  for (const action of KEYBIND_ACTION_IDS)
+    expect(shortcutHolders(t, map, action, map[action].keys)).toEqual([]);
 });

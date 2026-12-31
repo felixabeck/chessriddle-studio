@@ -8,9 +8,11 @@ import {
     firedByNativeMenu,
     hasCommandModifier,
     keybindLabel,
+    KEYBIND_ACTION_IDS,
     keyMapAtom,
     platformShortcut,
     shortcutConflicts,
+    shortcutHolders,
     swapShortcuts,
 } from "./keybinds";
 import type { TFunction } from "i18next";
@@ -133,20 +135,42 @@ test.each(["repair", "migration", "invalid"])(
 
 const translate = ((key: string) => `translated:${key}`) as unknown as TFunction;
 
-test("a known action is labelled through its translation key", () => {
-    expect(keybindLabel(translate, "NEW_TAB", { name: "New tab", keys: "ctrl+t" })).toBe(
-        "translated:Settings.Keybinds.Actions.NEW_TAB",
-    );
+test("an action is labelled through its translation key", () => {
+    expect(keybindLabel(translate, "NEW_TAB")).toBe("translated:Settings.Keybinds.Actions.NEW_TAB");
 });
 
-test.each(["NOT_A_SHIPPED_ACTION", "toString", "constructor", "__proto__", "hasOwnProperty"])(
-    "unknown or prototype action id %s falls back to its stored name",
-    (action) => {
-        expect(keybindLabel(translate, action, { name: "Stored label", keys: "ctrl+k" })).toBe(
-            "Stored label",
-        );
-    },
-);
+test.each([
+    ["ctrl+1", "Settings.Keybinds.GoToTab"],
+    ["ctrl+numpad9", "Settings.Keybinds.GoToTab"],
+    ["alt+9", "Settings.Keybinds.GoToTab"],
+    ["f11", "Menu.View.Fullscreen"],
+])("the fixed shortcut %s is held by %s and cannot be swapped away", (keys, label) => {
+    const map = createStore().get(keyMapAtom);
+    expect(shortcutHolders(translate, map, "NEXT_MOVE", keys)).toEqual([`translated:${label}`]);
+
+    const clashing = { ...map, PREVIOUS_MOVE: { ...map.PREVIOUS_MOVE, keys } };
+    expect(shortcutHolders(translate, clashing, "NEXT_MOVE", keys)).toEqual([
+        `translated:${label}`,
+        "translated:Settings.Keybinds.Actions.PREVIOUS_MOVE",
+    ]);
+    expect(swapShortcuts(clashing, "NEXT_MOVE", keys)).toBeNull();
+    // Nor does a swap hand a fixed shortcut on to the other action.
+    expect(swapShortcuts(clashing, "PREVIOUS_MOVE", map.NEXT_MOVE.keys)).toBeNull();
+});
+
+test("no shipped default is a fixed shortcut, and macOS menu keys are free elsewhere", () => {
+    const map = createStore().get(keyMapAtom);
+    for (const action of KEYBIND_ACTION_IDS)
+        expect(shortcutHolders(translate, map, action, map[action].keys)).toEqual([]);
+    for (const keys of ["ctrl+comma", "ctrl+h", "ctrl+q", "ctrl+0", "1"])
+        expect({
+            keys,
+            held: shortcutHolders(translate, map, "ANNOTATION_BRILLIANT", keys),
+        }).toEqual({
+            keys,
+            held: [],
+        });
+});
 
 test("a keymap saved before the open-variation shortcut gains its default and keeps overrides", () => {
     const current = createStore().get(keyMapAtom);

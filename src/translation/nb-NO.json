@@ -4333,6 +4333,7 @@
     "Settings.Keybinds.Actions.UNDO": "Angre",
     "Settings.Keybinds.AlreadyUsedBy": "Brukes allerede av: {{action}}",
     "Settings.Keybinds.Desc": "Tastatursnarveier og tegnemodifikatorer",
+    "Settings.Keybinds.GoToTab": "Gå til en fane",
     "Settings.Keybinds.Group.Annotations": "Annotasjoner",
     "Settings.Keybinds.Group.Editing": "Redigering",
     "Settings.Keybinds.Group.Engine": "Motor",

@@ -4663,6 +4663,7 @@
     "Settings.Keybinds.Actions.UNDO": "Отменить",
     "Settings.Keybinds.AlreadyUsedBy": "Уже используется: {{action}}",
     "Settings.Keybinds.Desc": "Сочетания клавиш и модификаторы рисования",
+    "Settings.Keybinds.GoToTab": "Перейти на вкладку",
     "Settings.Keybinds.Group.Annotations": "Аннотации",
     "Settings.Keybinds.Group.Editing": "Редактирование",
     "Settings.Keybinds.Group.Engine": "Движок",

@@ -4168,6 +4168,7 @@
     "Settings.Keybinds.Actions.UNDO": "復原",
     "Settings.Keybinds.AlreadyUsedBy": "已被使用：{{action}}",
     "Settings.Keybinds.Desc": "鍵盤快捷鍵與繪圖修飾鍵",
+    "Settings.Keybinds.GoToTab": "跳至分頁",
     "Settings.Keybinds.Group.Annotations": "評註",
     "Settings.Keybinds.Group.Editing": "編輯",
     "Settings.Keybinds.Group.Engine": "引擎",

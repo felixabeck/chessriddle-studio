@@ -4498,6 +4498,7 @@
     "Settings.Keybinds.Actions.UNDO": "Anular",
     "Settings.Keybinds.AlreadyUsedBy": "Já utilizado por: {{action}}",
     "Settings.Keybinds.Desc": "Atalhos de teclado e modificadores de desenho",
+    "Settings.Keybinds.GoToTab": "Ir para um separador",
     "Settings.Keybinds.Group.Annotations": "Anotações",
     "Settings.Keybinds.Group.Editing": "Edição",
     "Settings.Keybinds.Group.Engine": "Motor",

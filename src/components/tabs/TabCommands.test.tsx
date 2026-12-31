@@ -3,6 +3,7 @@ import { act, useLayoutEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { keyMapAtom } from "@/state/keybinds";
 import { pressShortcut } from "@/tests/keyboard";
 import type { TabTreeStorageStatus } from "@/state/store/tabStorage";
 import type { Tab } from "@/state/workspaceTypes";
@@ -125,9 +126,11 @@ vi.mock("@/state/atoms", async () => {
     tabsAtom,
   };
 });
-vi.mock("@/state/keybinds", async () => {
+vi.mock("@/state/keybinds", async (importOriginal) => {
   const { atom } = await vi.importActual<typeof import("jotai")>("jotai");
+  const { tabDigitKeys } = await importOriginal<typeof import("@/state/keybinds")>();
   return {
+    tabDigitKeys,
     firedByNativeMenu: () => false,
     hasCommandModifier: () => true,
     keyMapAtom: atom({
@@ -256,8 +259,8 @@ function renderOwner() {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   fixtures.platform.mockReturnValue("linux");
+  vi.clearAllMocks();
   fixtures.commitReceipt = true;
   fixtures.treeStatuses.clear();
   fixtures.tabs = [
@@ -626,13 +629,12 @@ test("select and cycle do nothing when there is no tab", async () => {
   expect(store.get(activeTabAtom)).toBeNull();
 });
 
-test("macOS meta+w capture closes a temporary item, the active tab on `/`, and nothing on Library", async () => {
+test("on macOS Cmd+W closes a temporary item, the active tab on `/`, and nothing on Library", async () => {
   fixtures.platform.mockReturnValue("macos");
-
   fixtures.pathname = "/settings";
   await renderOwner();
   await act(async () => {
-    window.dispatchEvent(
+    document.body.dispatchEvent(
       new KeyboardEvent("keydown", { key: "w", metaKey: true, bubbles: true, cancelable: true }),
     );
   });
@@ -643,7 +645,7 @@ test("macOS meta+w capture closes a temporary item, the active tab on `/`, and n
   fixtures.pathname = "/";
   await renderOwner();
   await act(async () => {
-    window.dispatchEvent(
+    document.body.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ц", code: "KeyW", metaKey: true, bubbles: true }),
     );
   });
@@ -654,12 +656,27 @@ test("macOS meta+w capture closes a temporary item, the active tab on `/`, and n
   fixtures.pathname = "/library";
   await renderOwner();
   await act(async () => {
-    window.dispatchEvent(
+    document.body.dispatchEvent(
       new KeyboardEvent("keydown", { key: "w", metaKey: true, bubbles: true, cancelable: true }),
     );
   });
   expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
   expect(fixtures.navigate).not.toHaveBeenCalled();
+});
+
+test("on macOS with Close tab on another key Cmd+W closes nothing and the new key closes", async () => {
+  fixtures.platform.mockReturnValue("macos");
+  const keyMap = store.get(keyMapAtom);
+  store.set(keyMapAtom, { ...keyMap, CLOSE_TAB: { ...keyMap.CLOSE_TAB, keys: "meta+j" } });
+  try {
+    await renderOwner();
+    await act(async () => void pressShortcut("meta+w"));
+    expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
+    await act(async () => void pressShortcut("meta+j"));
+    await vi.waitFor(() => expect(fixtures.closeWorkspaceTab).toHaveBeenCalledWith("current"));
+  } finally {
+    store.set(keyMapAtom, keyMap);
+  }
 });
 
 test("cycleTabs and selectTabAt from /library navigate home and select the right tab", async () => {

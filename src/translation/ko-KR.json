@@ -4168,6 +4168,7 @@
     "Settings.Keybinds.Actions.UNDO": "실행 취소",
     "Settings.Keybinds.AlreadyUsedBy": "이미 사용 중: {{action}}",
     "Settings.Keybinds.Desc": "키보드 단축키와 그리기 보조 키",
+    "Settings.Keybinds.GoToTab": "탭으로 이동",
     "Settings.Keybinds.Group.Annotations": "주석",
     "Settings.Keybinds.Group.Editing": "편집",
     "Settings.Keybinds.Group.Engine": "엔진",

@@ -4333,6 +4333,7 @@
     "Settings.Keybinds.Actions.UNDO": "Rückgängig",
     "Settings.Keybinds.AlreadyUsedBy": "Bereits belegt durch: {{action}}",
     "Settings.Keybinds.Desc": "Tastenkürzel und Zeichen-Modifikatoren",
+    "Settings.Keybinds.GoToTab": "Zu einem Tab wechseln",
     "Settings.Keybinds.Group.Annotations": "Anmerkungen",
     "Settings.Keybinds.Group.Editing": "Bearbeiten",
     "Settings.Keybinds.Group.Engine": "Engine",

@@ -132,9 +132,11 @@ vi.mock("@/state/atoms", async () => {
     tabsAtom,
   };
 });
-vi.mock("@/state/keybinds", async () => {
+vi.mock("@/state/keybinds", async (importOriginal) => {
   const { atom } = await vi.importActual<typeof import("jotai")>("jotai");
+  const { tabDigitKeys } = await importOriginal<typeof import("@/state/keybinds")>();
   return {
+    tabDigitKeys,
     firedByNativeMenu: () => false,
     hasCommandModifier: () => true,
     keyMapAtom: atom({

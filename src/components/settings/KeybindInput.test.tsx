@@ -153,7 +153,7 @@ async function recordForNextMove(press: KeyboardEventInit) {
   const store = createStore();
   function Rows() {
     const keyMap = useAtomValue(keyMapAtom);
-    return ["NEXT_MOVE", "PREVIOUS_MOVE"].map((action) => (
+    return (["NEXT_MOVE", "PREVIOUS_MOVE"] as const).map((action) => (
       <div key={action} data-action={action}>
         <KeybindInput action={action} keybind={keyMap[action]} />
       </div>
@@ -195,6 +195,19 @@ test("a shortcut another action holds is named, cannot be saved, and can be swap
   expect(store.get(keyMapAtom).PREVIOUS_MOVE.keys).toBe("arrowright");
   expect(button("Cancel")).toBeUndefined();
   expect(host.textContent).not.toContain("Already used by");
+});
+
+test.each([
+  [{ key: "1", code: "Digit1", ctrlKey: true }, "Go to a tab"],
+  [{ key: "9", code: "Digit9", altKey: true }, "Go to a tab"],
+  [{ key: "F11", code: "F11" }, "Toggle Fullscreen"],
+])("a fixed shortcut %o is named, cannot be saved and offers no swap", async (press, holder) => {
+  const { store, row, button } = await recordForNextMove(press);
+
+  expect(row.querySelector('[role="status"]')?.textContent).toBe(`Already used by: ${holder}`);
+  expect(button("Save")?.disabled).toBe(true);
+  expect(button("Swap shortcuts")).toBeUndefined();
+  expect(store.get(keyMapAtom).NEXT_MOVE.keys).toBe("arrowright");
 });
 
 test("a free shortcut is saved without a note or a swap", async () => {
@@ -253,6 +266,24 @@ test("a clash already in the keymap is shown on both rows", async () => {
   );
   expect(host.querySelector('[data-action="PREVIOUS_MOVE"]')?.textContent).toContain(
     "Already used by: Next move",
+  );
+});
+
+test("a fixed shortcut already stored by an earlier build is named on its row", async () => {
+  const { store, button } = await recordForNextMove({ key: "j", code: "KeyJ" });
+  await act(async () => button("Cancel")!.click());
+  await act(async () => {
+    store.set(keyMapAtom, (keyMap) => ({
+      ...keyMap,
+      NEXT_MOVE: { ...keyMap.NEXT_MOVE, keys: "ctrl+1" },
+    }));
+  });
+
+  expect(host.querySelector('[data-action="NEXT_MOVE"]')?.textContent).toContain(
+    "Already used by: Go to a tab",
+  );
+  expect(host.querySelector('[data-action="PREVIOUS_MOVE"]')?.textContent).not.toContain(
+    "Already used by",
   );
 });
 

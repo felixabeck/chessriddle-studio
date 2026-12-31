@@ -4498,6 +4498,7 @@
     "Settings.Keybinds.Actions.UNDO": "Annulla",
     "Settings.Keybinds.AlreadyUsedBy": "Già usata da: {{action}}",
     "Settings.Keybinds.Desc": "Scorciatoie da tastiera e modificatori di disegno",
+    "Settings.Keybinds.GoToTab": "Vai a una scheda",
     "Settings.Keybinds.Group.Annotations": "Annotazioni",
     "Settings.Keybinds.Group.Editing": "Modifica",
     "Settings.Keybinds.Group.Engine": "Motore",

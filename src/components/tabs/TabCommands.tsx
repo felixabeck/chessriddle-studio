@@ -14,7 +14,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { tauri } from "@/platform/tauri";
-import { platform } from "@/platform/native";
 import {
   activeTabAtom,
   closeWorkspaceTabAtom,
@@ -27,7 +26,7 @@ import {
   replaceWorkspaceTabAtom,
   tabsAtom,
 } from "@/state/atoms";
-import { firedByNativeMenu, keyMapAtom } from "@/state/keybinds";
+import { firedByNativeMenu, keyMapAtom, tabDigitKeys } from "@/state/keybinds";
 import { pageTabsAtom, type PageTab } from "@/state/pageTabs";
 import { restorePuzzleSession } from "@/state/puzzleSession";
 import { clearSettingsScroll } from "@/state/settingsNavigation";
@@ -40,7 +39,7 @@ import {
   restoreReportOwner,
   type TreeStore,
 } from "@/state/store/tree";
-import { backgroundHotkeyOptions, isKeyboardOwnedElsewhere } from "@/utils/keyboardOwnership";
+import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { leaveFocusedField } from "@/utils/textField";
 import { useCommandShortcut } from "@/hooks/useCommandShortcut";
 import { useHotkeys } from "@/hooks/useHotkeys";
@@ -123,10 +122,6 @@ type PendingRetire = {
 
 /** Tree storage states in which a tab's tree cannot be replaced without losing unread bytes. */
 const UNREPLACEABLE_STORAGE = ["not-read", "unreadable", "unavailable"];
-
-/** The shortcuts that go to a tab by its place: `modifier` with 1 to 9. */
-const tabDigitKeys = (modifier: "ctrl" | "alt") =>
-  Array.from({ length: 9 }, (_, index) => `${modifier}+${index + 1}`).join(",");
 
 const TabCommandsContext = createContext<TabCommands | null>(null);
 
@@ -676,23 +671,6 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
     void closeTab(activeTab);
   }, [activeTab, closePageTab, closeTab, pathname]);
 
-  useEffect(() => {
-    if (platform() !== "macos") return;
-
-    const handler = (e: KeyboardEvent) => {
-      if (isKeyboardOwnedElsewhere(e, null)) return;
-      if (e.metaKey && pressedKey(e) === "w") {
-        e.preventDefault();
-        e.stopPropagation();
-        closeActiveOrPage();
-      }
-    };
-
-    window.addEventListener("keydown", handler, { capture: true });
-
-    return () => window.removeEventListener("keydown", handler, { capture: true });
-  }, [closeActiveOrPage]);
-
   const keyMap = useAtomValue(keyMapAtom);
   useCommandShortcut(keyMap.NEW_TAB.keys, () => newTab(), !firedByNativeMenu("NEW_TAB"));
   useCommandShortcut(
@@ -710,10 +688,10 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
     // `selectTabAt` stops at the last tab, which 9 always means.
     selectTabAt(digit === 9 ? Infinity : digit - 1);
   };
-  useCommandShortcut(tabDigitKeys("ctrl"), selectTabByDigit);
+  useCommandShortcut(tabDigitKeys("ctrl").join(","), selectTabByDigit);
   // Not from a text field: Option with a digit types a character on macOS, and Alt with the keypad
   // digits types one on Windows.
-  useHotkeys(tabDigitKeys("alt"), selectTabByDigit, {
+  useHotkeys(tabDigitKeys("alt").join(","), selectTabByDigit, {
     ...backgroundHotkeyOptions,
     preventDefault: true,
   });

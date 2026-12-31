@@ -4498,6 +4498,7 @@
     "Settings.Keybinds.Actions.UNDO": "Annuler",
     "Settings.Keybinds.AlreadyUsedBy": "Déjà utilisé par : {{action}}",
     "Settings.Keybinds.Desc": "Raccourcis clavier et modificateurs de dessin",
+    "Settings.Keybinds.GoToTab": "Aller à un onglet",
     "Settings.Keybinds.Group.Annotations": "Annotations",
     "Settings.Keybinds.Group.Editing": "Édition",
     "Settings.Keybinds.Group.Engine": "Moteur",

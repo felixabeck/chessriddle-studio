@@ -4333,6 +4333,7 @@
     "Settings.Keybinds.Actions.UNDO": "पूर्ववत करें",
     "Settings.Keybinds.AlreadyUsedBy": "पहले से यहाँ उपयोग में: {{action}}",
     "Settings.Keybinds.Desc": "कीबोर्ड शॉर्टकट और चित्रण की मॉडिफ़ायर कुंजियाँ",
+    "Settings.Keybinds.GoToTab": "किसी टैब पर जाएँ",
     "Settings.Keybinds.Group.Annotations": "टिप्पणियाँ",
     "Settings.Keybinds.Group.Editing": "संपादन",
     "Settings.Keybinds.Group.Engine": "इंजन",

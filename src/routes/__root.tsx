@@ -66,6 +66,7 @@ import {
 import { startFileRevisionPoll } from "@/state/fileFreshness";
 import {
   firedByNativeMenu,
+  fullscreenShortcut,
   hasCommandModifier,
   keyMapAtom,
   nativeMenuAccelerator,
@@ -83,7 +84,6 @@ import {
   bindAppMenuCallbacks,
   buildAppMenuTree,
   buildInAppMenuItems,
-  fullscreenShortcut,
   installAppMenuSurface,
   menuWindowPlatform,
   openPgnFromMenu,

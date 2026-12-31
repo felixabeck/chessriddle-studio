@@ -4663,6 +4663,7 @@
     "Settings.Keybinds.Actions.UNDO": "Адрабіць",
     "Settings.Keybinds.AlreadyUsedBy": "Ужо выкарыстоўваецца: {{action}}",
     "Settings.Keybinds.Desc": "Спалучэнні клавіш і мадыфікатары малявання",
+    "Settings.Keybinds.GoToTab": "Перайсці на ўкладку",
     "Settings.Keybinds.Group.Annotations": "Анатацыі",
     "Settings.Keybinds.Group.Editing": "Рэдагаванне",
     "Settings.Keybinds.Group.Engine": "Рухавік",

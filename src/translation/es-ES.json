@@ -4498,6 +4498,7 @@
     "Settings.Keybinds.Actions.UNDO": "Deshacer",
     "Settings.Keybinds.AlreadyUsedBy": "Ya lo usa: {{action}}",
     "Settings.Keybinds.Desc": "Atajos de teclado y modificadores de dibujo",
+    "Settings.Keybinds.GoToTab": "Ir a una pestaña",
     "Settings.Keybinds.Group.Annotations": "Anotaciones",
     "Settings.Keybinds.Group.Editing": "Edición",
     "Settings.Keybinds.Group.Engine": "Motor",

@@ -96,7 +96,7 @@ import {
   type SettingsScrollKey,
 } from "@/state/settingsNavigation";
 import { Route, settingsRouteSearch } from "@/routes/settings";
-import { keybindLabel, keyMapAtom } from "@/state/keybinds";
+import { type KeybindActionId, keybindLabel, keyMapAtom } from "@/state/keybinds";
 import { resetBoardLayoutsAtom } from "@/state/layoutStorage";
 import { FONT_SCALE_MAX, FONT_SCALE_MIN, FONT_SCALE_STEP } from "@/state/fontScale";
 import { PIECE_SCALE_MAX, PIECE_SCALE_MIN, PIECE_SCALE_STEP } from "@/state/pieceScale";
@@ -1119,7 +1119,7 @@ export default function Page() {
     );
   };
 
-  const renderKeybindTable = (actions: readonly string[]) => {
+  const renderKeybindTable = (actions: readonly KeybindActionId[]) => {
     if (compactTabs) {
       return (
         <div>
@@ -1128,7 +1128,7 @@ export default function Page() {
             return (
               <Group key={action} justify="space-between" gap="xl" className={classes.item}>
                 <div className={classes.settingCopy}>
-                  <Text className={classes.settingTitle}>{keybindLabel(t, action, keybind)}</Text>
+                  <Text className={classes.settingTitle}>{keybindLabel(t, action)}</Text>
                 </div>
                 <div className={classes.settingControl}>
                   <KeybindInput action={action} keybind={keybind} />
@@ -1152,7 +1152,7 @@ export default function Page() {
             const keybind = keyMap[action];
             return (
               <Table.Tr key={action}>
-                <Table.Td>{keybindLabel(t, action, keybind)}</Table.Td>
+                <Table.Td>{keybindLabel(t, action)}</Table.Td>
                 <Table.Td>
                   <KeybindInput action={action} keybind={keybind} />
                 </Table.Td>
@@ -1165,10 +1165,9 @@ export default function Page() {
   };
 
   const renderKeybinds = () => {
-    const { groups, extraActions } = groupedKeybindActions(keyMap, coachEnabled);
     return (
       <Stack>
-        {groups.map((group) => (
+        {groupedKeybindActions(coachEnabled).map((group) => (
           <Card
             key={group.id}
             withBorder
@@ -1180,15 +1179,6 @@ export default function Page() {
             {renderKeybindTable(group.actions)}
           </Card>
         ))}
-        {extraActions.length > 0 && (
-          <Card
-            withBorder
-            className={`${shellClasses.card} ${classes.card} wrap-anywhere`}
-            w="100%"
-          >
-            {renderKeybindTable(extraActions)}
-          </Card>
-        )}
         <Card
           withBorder
           className={`${shellClasses.card} ${classes.card} wrap-anywhere`}

@@ -30,19 +30,13 @@ test("every default keymap action is in exactly one keybind group and no group n
     expect(seen.size).toBe(KEYBIND_ACTION_IDS.length);
 });
 
-test("groupedKeybindActions hides COACH_TAB when the Coach is disabled and keeps extra persisted actions", () => {
-    const keyMap = Object.fromEntries(KEYBIND_ACTION_IDS.map((action) => [action, true]));
-    keyMap.LEGACY_CUSTOM = true;
-
-    const withCoach = groupedKeybindActions(keyMap, true);
-    expect(withCoach.groups.find((group) => group.id === "panels")?.actions).toContain("COACH_TAB");
-    expect(withCoach.extraActions).toEqual(["LEGACY_CUSTOM"]);
-
-    const withoutCoach = groupedKeybindActions(keyMap, false);
-    expect(withoutCoach.groups.find((group) => group.id === "panels")?.actions).not.toContain(
-        "COACH_TAB",
+test("groupedKeybindActions lists every action and hides only COACH_TAB while the Coach is off", () => {
+    const listed = (coachEnabled: boolean) =>
+        groupedKeybindActions(coachEnabled).flatMap((group) => group.actions);
+    expect(listed(true).sort()).toEqual([...KEYBIND_ACTION_IDS].sort());
+    expect(listed(false).sort()).toEqual(
+        KEYBIND_ACTION_IDS.filter((action) => action !== "COACH_TAB").sort(),
     );
-    expect(withoutCoach.extraActions).toEqual(["LEGACY_CUSTOM"]);
 });
 
 test("EDIT_GAME_DATA is listed in the tabsFiles shortcut group", () => {

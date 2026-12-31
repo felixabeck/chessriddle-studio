@@ -4663,6 +4663,7 @@
     "Settings.Keybinds.Actions.UNDO": "Cofnij",
     "Settings.Keybinds.AlreadyUsedBy": "Już używany przez: {{action}}",
     "Settings.Keybinds.Desc": "Skróty klawiszowe i modyfikatory rysowania",
+    "Settings.Keybinds.GoToTab": "Przejdź do karty",
     "Settings.Keybinds.Group.Annotations": "Adnotacje",
     "Settings.Keybinds.Group.Editing": "Edycja",
     "Settings.Keybinds.Group.Engine": "Silnik",

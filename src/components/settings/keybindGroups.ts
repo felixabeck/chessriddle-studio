@@ -136,34 +136,14 @@ export function keybindGroupTitle(t: SettingsTranslator, groupId: KeybindGroupId
     }
 }
 
-export function groupedKeybindActions(
-    keyMap: Record<string, unknown>,
-    coachEnabled: boolean,
-): {
-    readonly groups: readonly {
-        readonly id: KeybindGroupId;
-        readonly emoji: string;
-        readonly actions: readonly string[];
-    }[];
-    readonly extraActions: readonly string[];
-} {
-    const assigned = new Set<string>();
-    const groups = KEYBIND_GROUPS.map((group) => ({
-        id: group.id,
-        emoji: group.emoji,
-        actions: group.actions.filter((action) => {
-            if (!Object.hasOwn(keyMap, action)) return false;
-            if (!coachEnabled && action === "COACH_TAB") return false;
-            assigned.add(action);
-            return true;
-        }),
-    })).filter((group) => group.actions.length > 0);
-
-    const extraActions = Object.keys(keyMap).filter((action) => {
-        if (assigned.has(action)) return false;
-        if (!coachEnabled && action === "COACH_TAB") return false;
-        return true;
-    });
-
-    return { groups, extraActions };
+/** The groups as Settings lists them; the Coach tab's shortcut is left out while the Coach is off. */
+export function groupedKeybindActions(coachEnabled: boolean): {
+    readonly id: KeybindGroupId;
+    readonly emoji: string;
+    readonly actions: readonly KeybindActionId[];
+}[] {
+    return KEYBIND_GROUPS.map((group) => ({
+        ...group,
+        actions: group.actions.filter((action) => coachEnabled || action !== "COACH_TAB"),
+    }));
 }

@@ -58,10 +58,9 @@ vi.mock("@/state/atoms", async () => {
 });
 vi.mock("@/state/keybinds", async (importOriginal) => {
   const { atom } = await import("jotai");
-  const { hasCommandModifier } = await importOriginal<typeof import("@/state/keybinds")>();
   return {
+    ...(await importOriginal<typeof import("@/state/keybinds")>()),
     firedByNativeMenu: mocks.firedByNativeMenu,
-    hasCommandModifier,
     nativeMenuAccelerator: (keys: string) => keys,
     keyMapAtom: atom({
       NEW_TAB: { keys: "Ctrl+T" },

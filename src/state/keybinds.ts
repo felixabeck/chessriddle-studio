@@ -379,12 +379,45 @@ const keys: KeyMap = Object.fromEntries(
     Object.entries(definitions).map(([action, { name, keys }]) => [action, { name, keys }]),
 );
 
-/** The translated label of an action; an action this build does not define keeps its stored name. */
-export function keybindLabel(t: TFunction, action: string, keybind: Keybind): string {
-    return Object.hasOwn(definitions, action)
-        ? t(definitions[action as keyof typeof definitions].labelKey)
-        : keybind.name;
+/** The translated label of an action. */
+export function keybindLabel(t: TFunction, action: KeybindActionId): string {
+    return t(definitions[action].labelKey);
 }
+
+/** The shortcuts that go to a tab by its place: `modifier` with 1 to 9. */
+export function tabDigitKeys(modifier: "ctrl" | "alt"): string[] {
+    return Array.from({ length: 9 }, (_, index) => `${modifier}+${index + 1}`);
+}
+
+/** Full-screen shortcut. The native macOS menu registers it as its accelerator; Linux and Windows bind F11 in the renderer. */
+export function fullscreenShortcut(isMacOS: boolean): string {
+    return isMacOS ? "Ctrl+Cmd+F" : "F11";
+}
+
+/** Accelerators of the native macOS menu. The comma has the name a recorded press gets. */
+export const MACOS_MENU_KEYS = { settings: "cmd+comma", hide: "cmd+h", quit: "cmd+q" };
+
+/**
+ * The shortcuts that work in the whole app and cannot be changed, so no action may take one. Keys
+ * that count only inside a training or practice session stay out: the annotation digits share them.
+ */
+const FIXED_SHORTCUTS: { labelKey: KeybindDefinition["labelKey"]; keys: string[] }[] = [
+    {
+        labelKey: i18nKey("Settings.Keybinds.GoToTab"),
+        keys: [...tabDigitKeys("ctrl"), ...tabDigitKeys("alt")],
+    },
+    {
+        labelKey: i18nKey("Menu.View.Fullscreen"),
+        keys: [fullscreenShortcut(platform() === "macos")],
+    },
+    ...(platform() === "macos"
+        ? [
+              { labelKey: i18nKey("SideBar.Settings"), keys: [MACOS_MENU_KEYS.settings] },
+              { labelKey: i18nKey("Menu.Application.Hide"), keys: [MACOS_MENU_KEYS.hide] },
+              { labelKey: i18nKey("Menu.Application.Quit"), keys: [MACOS_MENU_KEYS.quit] },
+          ]
+        : []),
+];
 
 /** A recorded binding as it is kept: "meta" (Super outside macOS) becomes the platform modifier, once. */
 export function platformShortcut(keys: string): string {
@@ -400,6 +433,14 @@ function normalizedShortcut(keys: string): string {
     return [...new Set(tokens)].sort().join("+");
 }
 
+/** The fixed shortcut that answers to `keys`, if there is one. */
+function fixedShortcut(keys: string) {
+    const wanted = normalizedShortcut(keys);
+    return FIXED_SHORTCUTS.find((fixed) =>
+        fixed.keys.some((fixedKeys) => normalizedShortcut(fixedKeys) === wanted),
+    );
+}
+
 /** The other actions that already answer to `keys`. */
 export function shortcutConflicts(keyMap: KeyMap, action: string, keys: string): string[] {
     const wanted = normalizedShortcut(keys);
@@ -408,15 +449,32 @@ export function shortcutConflicts(keyMap: KeyMap, action: string, keys: string):
     );
 }
 
+/** The labels of everything else that already answers to `keys`: a fixed shortcut, other actions. */
+export function shortcutHolders(
+    t: TFunction,
+    keyMap: KeyMap,
+    action: KeybindActionId,
+    keys: string,
+): string[] {
+    const fixed = fixedShortcut(keys);
+    return [
+        ...(fixed ? [t(fixed.labelKey)] : []),
+        ...shortcutConflicts(keyMap, action, keys).map((other) =>
+            keybindLabel(t, other as KeybindActionId),
+        ),
+    ];
+}
+
 /**
  * The keymap in which `action` takes `keys` from the one action holding them, which gets the
  * previous keys of `action` in return. `null` when that would leave either of them in a clash.
  */
 export function swapShortcuts(keyMap: KeyMap, action: string, keys: string): KeyMap | null {
     const holders = shortcutConflicts(keyMap, action, keys);
-    if (holders.length !== 1) return null;
+    if (holders.length !== 1 || fixedShortcut(keys)) return null;
     const [holder] = holders;
     const previousKeys = keyMap[action].keys;
+    if (fixedShortcut(previousKeys)) return null;
     const swapped = {
         ...keyMap,
         [action]: { ...keyMap[action], keys },

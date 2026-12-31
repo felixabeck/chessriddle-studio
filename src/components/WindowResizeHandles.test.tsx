@@ -14,7 +14,10 @@ const { nativeWindow, notifyUnlessCancelled } = vi.hoisted(() => ({
   notifyUnlessCancelled: vi.fn(),
 }));
 
-vi.mock("@/platform/native", () => ({ getCurrentWebviewWindow: () => nativeWindow }));
+vi.mock("@/platform/native", () => ({
+  getCurrentWebviewWindow: () => nativeWindow,
+  platform: () => "linux",
+}));
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled }));
 vi.mock("react-i18next", () => {
   const t = (key: string) => key;

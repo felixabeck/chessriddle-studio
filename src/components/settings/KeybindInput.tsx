@@ -5,10 +5,11 @@ import { useAtom, useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  type KeybindActionId,
   keybindLabel,
   keyMapAtom,
   platformShortcut,
-  shortcutConflicts,
+  shortcutHolders,
   swapShortcuts,
 } from "@/state/keybinds";
 import { formatKeymap } from "@/utils/formatKeymap";
@@ -20,7 +21,7 @@ function KeybindInput({
   action,
   keybind,
 }: {
-  action: string;
+  action: KeybindActionId;
   keybind: {
     name: string;
     keys: string;
@@ -29,7 +30,7 @@ function KeybindInput({
   const { t } = useTranslation();
   const [hovering, setHovering] = useState(false);
   const keyMap = useAtomValue(keyMapAtom);
-  const conflicts = shortcutConflicts(keyMap, action, keybind.keys);
+  const holders = shortcutHolders(t, keyMap, action, keybind.keys);
 
   /** The latest press while recording, "" before the first; null while not recording. */
   const [recorded, setRecorded] = useState<string | null>(null);
@@ -60,14 +61,14 @@ function KeybindInput({
             color="gray"
             h="auto"
             className={classes.wrappingButton}
-            aria-label={keybindLabel(t, action, keybind)}
+            aria-label={keybindLabel(t, action)}
             onMouseEnter={() => setHovering(true)}
             onMouseLeave={() => setHovering(false)}
             onClick={() => setRecorded("")}
           >
             <KbdDisplay keys={keybind.keys} hovering={hovering} />
           </Button>
-          <ConflictNote conflicts={conflicts} />
+          <ConflictNote holders={holders} />
         </>
       ) : (
         <ShortcutInput keys={recorded} stop={stop} action={action} />
@@ -99,25 +100,32 @@ export function KbdDisplay({
   );
 }
 
-/** Names the actions that already use a shortcut; renders nothing when it is free. */
-function ConflictNote({ conflicts }: { conflicts: string[] }) {
+/** Names what already uses a shortcut; renders nothing when it is free. */
+function ConflictNote({ holders }: { holders: string[] }) {
   const { t } = useTranslation();
-  const keyMap = useAtomValue(keyMapAtom);
-  if (conflicts.length === 0) return null;
+  if (holders.length === 0) return null;
   return (
     <Text size="xs" c="danger" mt={4}>
       {t("Settings.Keybinds.AlreadyUsedBy", {
-        action: conflicts.map((other) => keybindLabel(t, other, keyMap[other])).join(", "),
+        action: holders.join(", "),
       })}
     </Text>
   );
 }
 
-function ShortcutInput({ keys, action, stop }: { keys: string; action: string; stop: () => void }) {
+function ShortcutInput({
+  keys,
+  action,
+  stop,
+}: {
+  keys: string;
+  action: KeybindActionId;
+  stop: () => void;
+}) {
   const { t } = useTranslation();
   const [keyMap, setKeymap] = useAtom(keyMapAtom);
   const stringed = platformShortcut(keys);
-  const conflicts = shortcutConflicts(keyMap, action, stringed);
+  const holders = shortcutHolders(t, keyMap, action, stringed);
   const swapped = swapShortcuts(keyMap, action, stringed);
 
   const controls = (
@@ -141,7 +149,7 @@ function ShortcutInput({ keys, action, stop }: { keys: string; action: string; s
         label={t("Common.Save")}
         variant="outline"
         color="success"
-        disabled={stringed === "" || conflicts.length > 0}
+        disabled={stringed === "" || holders.length > 0}
         onClick={() => {
           stop();
           setKeymap((prev) => ({
@@ -162,7 +170,7 @@ function ShortcutInput({ keys, action, stop }: { keys: string; action: string; s
     <>
       {controls}
       <div role="status">
-        <ConflictNote conflicts={conflicts} />
+        <ConflictNote holders={holders} />
       </div>
       {swapped && (
         <Button

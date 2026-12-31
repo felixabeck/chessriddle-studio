@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+vi.mock("@/platform/native", () => ({ platform: () => "linux" }));
 import {
     assembleNativeMenuResources,
     buildAppMenuTree,
@@ -327,6 +328,7 @@ test("macOS tree has Application/Edit, no File Exit, no Help About", () => {
     const quit = option(groups, "Menu.Application.Menu", "quit");
     expect(hide).toBeDefined();
     expect(quit.shortcut).toBe("cmd+q");
+    expect(option(groups, "Menu.Application.Menu", "settings").shortcut).toBe("cmd+comma");
     expect(quit.action).toBe(actions.exit);
     expect(
         groups.some((group) =>

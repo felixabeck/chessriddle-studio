@@ -4663,6 +4663,7 @@
     "Settings.Keybinds.Actions.UNDO": "Скасувати",
     "Settings.Keybinds.AlreadyUsedBy": "Уже використовується: {{action}}",
     "Settings.Keybinds.Desc": "Сполучення клавіш і модифікатори малювання",
+    "Settings.Keybinds.GoToTab": "Перейти на вкладку",
     "Settings.Keybinds.Group.Annotations": "Анотації",
     "Settings.Keybinds.Group.Editing": "Редагування",
     "Settings.Keybinds.Group.Engine": "Рушій",
