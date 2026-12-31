@@ -44515,7 +44515,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The text of Auto Promotion promises a queen on every board, but only the analysis and play boards follow it
 
-* **ID:** f-20261230-53 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-53 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/translation/en-US.json:4076` and the other 19 catalogues (`Settings.AutoPromition.Desc`); `src/components/boards/Board.tsx:764`; `src/components/boards/usePromotionDrop.ts:32-51`; users of that hook: `src/components/puzzles/PuzzleBoardSurface.tsx:77`, `src/components/common/MoveEntryBoard.tsx:32`
@@ -44524,6 +44524,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Keep the behaviour and correct the text, for example: "On the analysis and play boards, promote to a queen at once. Hold Ctrl while moving to choose the piece. Other boards always ask." Change it in all catalogues. Do not make the training boards follow the setting: a queen could be the wrong answer in a puzzle or endgame that needs another piece, and the move would be judged before the player could choose.
 * **Proof:** The new text stands in every catalogue; the existing test in `src/components/puzzles/PuzzleBoardSurface.test.tsx:173` still shows the piece choice on a training board. Read from source, not reproduced.
 * **Prior art:** Searched for auto promotion, auto-queen, underpromotion, promotion picker and `usePromotionDrop`: only repairs of the picker, no decision on this question by name. Training follows the website as the reference product (`tasks/decisions.md:19842` and `:20022`); the website's board always opens its promotion picker (read in its source, `components/chess/hooks/usePromotion.ts`). The piece choice in puzzles comes from upstream 64b5ac4be (2023-08-10).
+* **Handled 2026-12-31:** the description names the analysis and play boards, the Ctrl key and that other boards always ask, in all 20 catalogues. The behaviour is unchanged. Committed with f-20261230-51.
+* **Commit:** b9d6cb9da
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"3dbd5d77f1d402b09308c9d345420b5441ceddd6e3fc1ccc62fd127e9de67575","header_sha256":"f3fbd30504f88de4cce374741cb62ebc2a1967df01c3eaa7cdf0fee1bdf72b7a","header_status":"handled","input_sha256":"a8b4777c39fc33611689a702b69a84dabb3e177ba7a25f53de46e3bd1663fae9","kind":"mutation-receipt","operation":"3165943611fb92820e7251e629d3abb6ef2c4308d738529b5169debffad00739","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-53"],"target":"f-20261230-53","v":1} -->
 
 ### The Coach cannot switch off its own feedback after every practice session, and the list of its gaps does not say so
 
