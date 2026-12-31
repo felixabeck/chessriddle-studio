@@ -640,7 +640,7 @@ function CollectionMigrationForm({
 }: CollectionMigrationProps) {
   const { t } = useTranslation();
   const replaceExplorerDatabase = useSetAtom(replaceExplorerDatabaseAtom);
-  const [coachLookup, setCoachLookup] = useAtom(coachLookupAtom);
+  const setCoachLookup = useSetAtom(coachLookupAtom);
   const [source, setSource] = useState<string | null>(null);
   const [choice, setChoice] = useState<"pgn" | "database">("database");
   const [name, setName] = useState(`${database.title}-linked`);
@@ -678,8 +678,8 @@ function CollectionMigrationForm({
           replaceExplorerDatabase({ from: database.file, to: collection.database });
         }
         // The database's Coach look-up switch now belongs to the collection (step 18, E).
-        const carried = carryLookupToCollection(coachLookup, database.filename, collection.id);
-        if (carried !== coachLookup) setCoachLookup(carried);
+        // The switches as they are now: one may have been changed during the migration.
+        setCoachLookup((now) => carryLookupToCollection(now, database.filename, collection.id));
         await onComplete(collection);
       }
       if (mounted.current) onClose();

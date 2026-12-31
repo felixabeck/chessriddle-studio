@@ -796,7 +796,14 @@ test("migration exports an entire database without a PGN, retains its request on
     storage_size: "4096",
     indexed: false,
   };
-  mocks.migrateLinkedCollection.mockRejectedValueOnce(new Error("archive unavailable"));
+  const other = { kind: "database" as const, fileName: "other.db3" };
+  mocks.migrateLinkedCollection
+    .mockRejectedValueOnce(new Error("archive unavailable"))
+    .mockImplementationOnce(async () => {
+      // Another database is switched off while the migration runs.
+      jotai.set(coachLookupAtom, (now) => ({ off: [...now.off, other] }));
+      return collection;
+    });
   jotai.set(coachLookupAtom, { off: [{ kind: "database", fileName: "old.db3" }] });
   jotai.set(referenceDbAtom, database.file);
   jotai.set(comparisonDbAtom, database.file);
@@ -831,7 +838,9 @@ test("migration exports an entire database without a PGN, retains its request on
   ]);
   expect(complete).toHaveBeenCalledWith(collection);
   // The database's Coach look-up switch now belongs to the collection (step 18, E).
-  expect(jotai.get(coachLookupAtom)).toEqual({ off: [{ kind: "collection", id: collection.id }] });
+  expect(jotai.get(coachLookupAtom)).toEqual({
+    off: [{ kind: "collection", id: collection.id }, other],
+  });
   expect(jotai.get(referenceDbAtom)).toEqual(collection.database);
   expect(jotai.get(comparisonDbAtom)).toEqual(collection.database);
   // The explorer's saved filters follow the database the migration replaced.
