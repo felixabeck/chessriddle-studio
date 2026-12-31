@@ -14,13 +14,16 @@ type Box = { x: number; y: number; width: number; height: number };
 /**
  * What the feedback picture shows inside `box` (page coordinates): the most frequent
  * brightness, and the share of pixels that differ clearly from it, which is 0 for an empty area.
+ * Reads the picture's own bytes: drawing the shown <img> once gave an empty canvas in WebKit
+ * although the picture was complete (CI run 52974067415).
  */
 async function pictureArea(page: Page, box: Box) {
     return page.getByTestId("feedback-image").evaluate(async (thumbnail, area) => {
-        const image = thumbnail.querySelector("img")!;
-        await image.decode();
+        const base64 = thumbnail.querySelector("img")!.src.split(",")[1]!;
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
         const canvas = document.createElement("canvas");
-        const scale = image.naturalWidth / document.body.clientWidth;
+        const scale = image.width / document.body.clientWidth;
         canvas.width = Math.floor(area.width * scale);
         canvas.height = Math.floor(area.height * scale);
         const context = canvas.getContext("2d")!;
@@ -28,6 +31,7 @@ async function pictureArea(page: Page, box: Box) {
         const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
         const counts = new Map<number, number>();
         for (let index = 0; index < data.length; index += 4) {
+            if (data[index + 3] !== 255) throw new Error("the picture has transparent pixels");
             const grey = Math.round((data[index]! + data[index + 1]! + data[index + 2]!) / 3);
             counts.set(grey, (counts.get(grey) ?? 0) + 1);
         }
