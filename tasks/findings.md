@@ -45246,7 +45246,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### An accepted update shows no progress and then restarts Studio by itself, also in the middle of a game or a Coach import
 
-* **ID:** f-20261230-106 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-106 · **Status:** handled · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/App.tsx:103-118` (`shouldDeferUpdateRestart`), `:136-191` (`installUpdate`: `update.download()` without a progress callback, then the restart), `:215-217` (a failed `relaunch()` is only logged); `src/state/quitGate.ts:134-206` (`scanBlockingTabs`); `src/utils/tabs.ts:147-150`; `src/state/atoms/game.ts:69,95-99`; `src/state/importDialogs.ts:3-12`; text `Updater.Available` in `src/translation/en-US.json:4880`
@@ -45262,6 +45262,11 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
   * **Product impact:** The player always decides when Studio closes, so nothing begun in the meantime is lost without their doing. The cost is one more click for each update.
   * **Session:** 86479d6f-3a83-4358-a28f-b9f061e44249
 * **Decision made:** Show that the update is ready, with a Restart now button, and never restart by itself. Without a click the new version is active after the next start (on Windows the update is offered again then). — Felix: Felix, 2026-12-31: "Record all the decisions as you recommend so that the drain can pick them up later."
+* **Closed (2026-12-31, drain session dde5e91b-9474-4e64-a19c-d23a41fe77f3):** As decided by Felix: after "Yes" one notice stays in the bottom-right stack, with the download's percent, then "Version … is ready" with Restart now and Later. Studio never restarts by itself. Linux and macOS install before the button, Windows at the press. The button stores the last changes and runs the unchanged check, a blocked press asks to save and keeps the button, and failures of download, install and restart each replace the notice. `scanBlockingTabs` is unchanged. The flow moved from `src/App.tsx` to `src/state/appUpdate.ts`, the notice is `src/components/home/UpdateNotice.tsx`; both load outside the entry chunk. `Updater.*` texts in all 20 catalogues, the Guide sentence in `feedback.md` in all languages, and a gap line in `docs/coach.md`.
+* **Proof:** `src/components/home/UpdateNotice.test.tsx` (29 tests; five deliberate breaks each turned it red), `src/App.test.tsx`, and `e2e/update-notice.spec.ts` in three window sizes against mocked plugin commands. Not reproduced with a real signed update on any system.
+* **Commit:** 306bcf23f before the rebase, "fix(updates): show an accepted update's progress and restart only at Restart now".
+* **Rejected:** a countdown (ruled out in the entry); a list of running work that blocks the restart.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"43f815d5d82f35f22346d71171c7b701bc35b8d41661b57952c77399f8aac38d","header_sha256":"cca999a917cee1d39f282fb2cd3a7e17b91de9ed8e150d731955a7b59ba9a12b","header_status":"handled","input_sha256":"24e5df25ac4fee01cfd431501d74c90bdad89e00b18f1667f899142cda4197a5","kind":"mutation-receipt","operation":"1f8e3cc99dc6e8bbdbb34fa190463de7466090652e13620abc0b46e0b01cdb21","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-106"],"target":"f-20261230-106","v":1} -->
 
 ### Save, Save a copy and Print in the menu do nothing on tabs without an analysis board
 
