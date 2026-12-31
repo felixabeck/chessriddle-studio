@@ -45646,3 +45646,18 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Let the gates check without the saved state (`--incremental false` in `build-vite` and the pre-review type check) after measuring what that costs, and keep the cache for editors at most. If the cost is not worth it, remove `incremental` from tsconfig.json or report the tsgo defect upstream with a reduced case.
 * **Proof:** With a `tsconfig.tsbuildinfo` present that yields a false error, the gate's type check passes; a real type error still fails it.
 * **Prior art:** f-20261111-76 (handled) measured the strictness flags with `incremental: false`; no entry was found for a false error from the cache.
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### The installers carry no MIT notice for `cbvault` and `cbvault-format`, and no notices of other compiled-in crates
+
+* **ID:** f-20261231-08 · **Status:** open · **Area:** deps · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** the author of oschess-cb-bridge in GitHub issue #22 (2026-12-29), checked by Claude Code (Opus 5.6) while preparing v1.22.0, 2026-12-31.
+* **Where:** `src-tauri/tauri.conf.json` (`bundle.resources` lists only `../sound/`), `src-tauri/Cargo.toml` (`cbvault`, `cbvault-format` 0.6.0), `src/components/About.tsx`.
+* **Defect:** both crates are MIT and are compiled into the application. MIT asks for the copyright notice and the licence text with every copy. At 5e54b93c6 no file outside `tasks/` names their copyright holders, and the bundle ships no third-party notices file.
+* **Failure scenario:** every published installer since the ChessBase import leaves the notice out. The author asked for it in public.
+* **Fix direction:** ship a third-party notices file in every bundle, with the text from the issue ("Copyright (c) 2026 cbvault Contributors", "Copyright (c) 2026 the oschess-cb-bridge contributors") and those of the other compiled-in dependencies that ask for one, and link it from About. Generate it from the lockfiles so that it cannot go stale. Answer and close issue #22 when a release carries it.
+* **Proof:** the file is in the .deb, the AppImage, the macOS app and the Windows installer, and About opens it.
