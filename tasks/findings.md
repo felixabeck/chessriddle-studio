@@ -44530,7 +44530,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The Coach cannot switch off its own feedback after every practice session, and the list of its gaps does not say so
 
-* **ID:** f-20261230-54 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-54 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/state/atoms/practice.ts:97-101`; `src/components/panels/practice/PracticeFeedbackOffer.tsx:38-43`; missing in `src/utils/coach/studioSettingsRegistry.ts`, in `StudioSettingKey` at `src-tauri/src/coach/studio_tools.rs:122-193` and in `docs/coach.md:424-450`
@@ -44539,6 +44539,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Add `practiceCoachFeedback: flag(practiceCoachFeedbackAlwaysAtom)` to the window's list and the key to `StudioSettingKey`, with a comment that it makes the Coach start by itself after a repertoire Practice session; regenerate the bindings with `pnpm bindings:generate`. The setting is read from storage at the end of each session (`src/utils/coach/practiceFeedback.ts:20-28`), so a change works at once. It does not touch the closed list: the sessions go to the connection the player already chose.
 * **Proof:** A case in `src/utils/coach/studioTools.test.ts` beside `spellCheck` (line 944) reads the setting and changes it from false to true and back; `pnpm bindings:check` is green. Read from source, not reproduced.
 * **Prior art:** f-20261212-03 (handled, 276b87510) built the checkbox before the rule's decision d-20261220-20. f-20261229-14 (handled) compared the settings with the Coach's list, called its search outside Settings incomplete, and did not name this one.
+* **Handled 2026-12-31:** `practiceCoachFeedback` is in the Coach's settings list (`studioSettingsRegistry.ts`, `StudioSettingKey`), with regenerated bindings. `studioTools.test.ts` reads it and switches it on and off. Committed with f-20261230-51.
+* **Commit:** b9d6cb9da
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"f1b1b5ceb5e79a56a606167cbffed6d655537ff5425589b1ca07f53aac84ee57","header_sha256":"75f071a7f7060a00b1efbe25184f6a5c5c9cc47951473ee2810405afef0e5648","header_status":"handled","input_sha256":"c5f837b7196a6ecf87ddfb53278580b3136d0d7a0260b6e90107a9d50854ea77","kind":"mutation-receipt","operation":"e35091dc7c4237a723b8118354fdae150fb8897c4e36eb40bf2452604695aee7","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-54"],"target":"f-20261230-54","v":1} -->
 
 ### The Guide's puzzles page prints its nested list as one run-on paragraph with bare hyphens, in every language
 
