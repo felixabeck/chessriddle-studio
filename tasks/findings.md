@@ -45531,3 +45531,21 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Proof:** An import test keeps a `[Variant "normal"]` game and still skips Atomic and Crazyhouse. The TCEC conversion reports `skipped` 0 and 6,681 games.
 * **Done:** 2026-12-31, 1571baa98. `normal` is accepted in `is_supported_variant` and its frontend mirror `STORED_VARIANTS`, each with a test. The TCEC conversion now reports `skipped` 0 and 6,681 games.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"5dcd9fdd3233f271702c79f120809977d93a319bc8eae2df85bda7739f657d44","header_sha256":"80dbef3da1d488e96e9d4c25b1022426f66aec76d7a8cf5d4d5711d8793d19a5","header_status":"handled","input_sha256":"d3797a3ed48e799189ee1bd5d11523786d6466ef6b8b5deb36ea041c17fc06b8","kind":"mutation-receipt","operation":"7104b34266531517eb76cdcd343df3f0947e3afc1182a4eebaf677aea047767e","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-02"],"target":"f-20261231-02","v":1} -->
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### The Rust test of a restored repertoire's practice progress fails in CI, and the `rust` job is red
+
+* **ID:** f-20261231-04 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 7110a6b5-695e-4761-9efa-e7c9f2e1d9df
+* **Impact class:** tooling
+* **CI run:** 52921589537
+* **Repair owner:** 7110a6b5-695e-4761-9efa-e7c9f2e1d9df on tuxedo-atlas, 2026-12-31T07:37:18Z
+* **Found by:** Claude Code (Opus 5.6) drain session, remote CI check before a push, 2026-12-31. No entry covers it.
+* **Where:** src-tauri/src/db/version_restore_tests.rs:1198, `a_removed_repertoire_is_copied_back_with_its_practice_progress`, added by e5e038de4.
+* **Defect:** The test panicked with `assertion failed: !missing` in run 52921589537 (job 163842757097, head 5828da7d1). The other 4786 tests passed. The run before it, 52913244545 at e745f570f, was green and does not contain the test.
+* **Failure scenario:** The `rust` job is red, so every code push from every session is refused until it is green.
+* **Fix direction:** Find out whether the restore or the test's setup depends on timing or on the file system of the runner, and repair that cause.
+* **Proof:** The test passes repeatedly, also under load, and the `rust` job is green.
