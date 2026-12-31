@@ -1689,20 +1689,19 @@ test("database ratings have no filters; online ratings filter by site and time c
 
   await render(
     <RatingsPanel
+      // A panel of its own: the starting line is read once, when the panel mounts.
+      key="online"
       playerKey=""
       info={mixedResultOverview}
       isDatabase
-      onlineFilters={{
-        sites: ["chesscom", "lichess"],
-        initial: { website: "Lichess", timeControl: "blitz" },
-      }}
+      onlineSites={["chesscom", "lichess"]}
     />,
   );
   expect(selector("website")?.dataset).toMatchObject({
     sites: "chesscom,lichess",
     initial: "Lichess",
   });
-  expect(selector("time-control")?.dataset.initial).toBe("blitz");
+  expect(selector("time-control")?.dataset.initial).toBe("rapid");
   // One site and one category at a time: the website filter offers no "all", and the time
   // control is the single choice, not the Overview's filter.
   expect(selector("website")?.dataset.allowAll).toBe("false");
@@ -1711,15 +1710,10 @@ test("database ratings have no filters; online ratings filter by site and time c
 
 test("online ratings from one site offer no Website filter but keep the time control", async () => {
   await render(
-    <RatingsPanel
-      playerKey=""
-      info={mixedResultOverview}
-      isDatabase
-      onlineFilters={{ sites: ["lichess"], initial: { website: "Lichess", timeControl: "blitz" } }}
-    />,
+    <RatingsPanel playerKey="" info={mixedResultOverview} isDatabase onlineSites={["lichess"]} />,
   );
   expect(selector("website")).toBeNull();
-  expect(selector("time-control")?.dataset.initial).toBe("blitz");
+  expect(selector("time-control")?.dataset.initial).toBe("rapid");
 });
 
 test("the online Overview offers the Website filter only for games from more than one site", async () => {
@@ -1778,15 +1772,18 @@ test("online ratings count only the starting category from the first render", as
       },
     ],
   };
-  // The mocked selector never reports its value, as the real one does only after mount.
+  // Fewer blitz games of another site, which must not be counted either.
+  info.site_stats_data.push({
+    ...info.site_stats_data[0],
+    site: "Chess.com",
+    daily: [{ ...info.site_stats_data[0].daily[0], won: 1, lost: 0, max_player_elo: 1700 }],
+  });
+  // The mocked selectors never report their values, as the real ones do only after mount.
   await render(
-    <RatingsPanel
-      playerKey=""
-      info={info}
-      isDatabase
-      onlineFilters={{ sites: ["lichess"], initial: { website: "Lichess", timeControl: "blitz" } }}
-    />,
+    <RatingsPanel playerKey="" info={info} isDatabase onlineSites={["chesscom", "lichess"]} />,
   );
+  expect(selector("website")?.dataset.initial).toBe("Lichess");
+  expect(selector("time-control")?.dataset.initial).toBe("blitz");
   expect(container.textContent).toContain("4 Common.Games");
   expect(container.querySelector("[data-testid='rating-data']")?.textContent).toBe("2140");
 });
@@ -1886,12 +1883,7 @@ test("Ratings offers Not stated for such games, also before a website is known",
     ["180+0", "false"],
   ]) {
     await render(
-      <RatingsPanel
-        playerKey=""
-        info={info(timeControl)}
-        isDatabase
-        onlineFilters={{ sites: ["lichess"], initial: null }}
-      />,
+      <RatingsPanel playerKey="" info={info(timeControl)} isDatabase onlineSites={["lichess"]} />,
     );
     expect(selector("time-control")?.dataset.offerNotStated).toBe(offered);
   }

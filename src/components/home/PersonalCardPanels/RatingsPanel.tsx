@@ -31,6 +31,7 @@ import type { AccountSite } from "@/utils/session";
 import type { PlayerTimeControl } from "@/utils/timeControl";
 import {
   ALL_WEBSITES,
+  busiestRatingLine,
   filterPlayerStats,
   hasUnstatedTimeControl,
   officialRatingWebsite,
@@ -73,7 +74,7 @@ function RatingsPanel({
   playerKey,
   info,
   isDatabase,
-  onlineFilters,
+  onlineSites,
   officialRatings,
 }: {
   playerKey: string;
@@ -98,23 +99,21 @@ function RatingsPanel({
     /** Opens the choice of the official player. */
     onChoosePlayer?: () => void;
   };
-  /**
-   * A database player's online games: ratings of different sites and time controls are different
-   * scales, so the curve shows one site's one category, starting with the one with the most
-   * rated games.
-   */
-  onlineFilters?: {
-    sites: AccountSite[];
-    initial: { website: string; timeControl: PlayerTimeControl } | null;
-  };
+  /** The sites of a database player's online games, which are filtered like an account's. */
+  onlineSites?: AccountSite[];
 }) {
   const { t, i18n } = useTranslation();
   const [dateRange, setDateRange] = useState(DateRange.AllTime);
-  // The online line's category from the first render: the selector reports it only after mount.
+  const showsFilters = !isDatabase || onlineSites !== undefined;
+  // Ratings of different sites and time controls are different scales, so the curve shows one
+  // site's one category, starting with the one with the most rated games. Read once: a caller that
+  // shows another player gives the panel a new key.
+  const [startLine] = useState(() => (showsFilters ? busiestRatingLine(info) : null));
+  // The start line filters from the first render: the selectors report it only after mount.
   const [timeControl, setTimeControl] = useState<PlayerTimeControl | null>(
-    onlineFilters?.initial?.timeControl ?? null,
+    startLine?.timeControl ?? null,
   );
-  const [website, setWebsite] = useState<string | null>(onlineFilters?.initial?.website ?? null);
+  const [website, setWebsite] = useState<string | null>(startLine?.website ?? null);
   const [account, setAccount] = useState<string | null>("All accounts");
   // A period chosen on the slider is only meaningful on the timeline it was chosen on.
   const [manual, setManual] = useState<{ period: Period; timeline: Period } | null>(null);
@@ -269,21 +268,20 @@ function RatingsPanel({
   const formatDate = (date: number) => new Date(date).toLocaleDateString(i18n.language);
 
   const hasTimeline = timeline.start < timeline.end;
-  const showsFilters = !isDatabase || onlineFilters !== undefined;
 
   return (
     // Without the filters, whichever row comes first keeps its distance from the card's tabs.
     <Stack ref={panelRef} pt={showsFilters ? undefined : "sm"}>
       {showsFilters && (
         <div className={filterClasses.filters}>
-          {(!onlineFilters || onlineFilters.sites.length > 1) && (
+          {(!onlineSites || onlineSites.length > 1) && (
             <WebsiteAccountSelector
               playerKey={playerKey}
               onWebsiteChange={setWebsite}
               onAccountChange={setAccount}
               allowAll={false}
-              sites={onlineFilters?.sites}
-              initialWebsite={onlineFilters?.initial?.website}
+              sites={onlineSites}
+              initialWebsite={startLine?.website}
               extraWebsites={officialWebsites}
             />
           )}
@@ -292,7 +290,8 @@ function RatingsPanel({
               onTimeControlChange={setTimeControl}
               website={website}
               offerNotStated={hasUnstatedTimeControl(info, website || ALL_WEBSITES, account)}
-              initialTimeControl={onlineFilters?.initial?.timeControl}
+              // The choice so far: the filter is gone while the official rating is shown.
+              initialTimeControl={timeControl ?? undefined}
             />
           )}
         </div>

@@ -314,7 +314,7 @@ test("the Overview switches between the over-the-board and the online games, eac
   });
 });
 
-test("the online ratings start on the site and time control with the most rated games", async () => {
+test("the online ratings get the online games and their sites", async () => {
   const online: OnlineStatistics = {
     kind: "ready",
     info: onlineInfo,
@@ -323,14 +323,14 @@ test("the online ratings start on the site and time control with the most rated 
   await withCard(async (container, root) => {
     await renderCard(root, "ratings", online);
     expect(panels.ratings.mock.calls.at(-1)?.[0]).toMatchObject({ info: boardInfo });
-    expect(panels.ratings.mock.calls.at(-1)?.[0].onlineFilters).toBeUndefined();
+    expect(panels.ratings.mock.calls.at(-1)?.[0].onlineSites).toBeUndefined();
 
     await choose(container, "online");
     expect(panels.ratings.mock.calls.at(-1)?.[0]).toEqual({
       playerKey: "",
       info: onlineInfo,
       isDatabase: true,
-      onlineFilters: { sites: ["lichess"], initial: { website: "Lichess", timeControl: "blitz" } },
+      onlineSites: ["lichess"],
     });
   });
 });

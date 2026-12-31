@@ -23,11 +23,7 @@ import { LinkedRatingsLine } from "./ratingSystems/LinkedRatingsLine";
 import { RatingFillAction, type RatingFillSource } from "./ratingSystems/RatingFillAction";
 import OpeningsPanel, { type AccountOpeningSource } from "./PersonalCardPanels/OpeningsPanel";
 import OverviewPanel from "./PersonalCardPanels/OverviewPanel";
-import {
-  busiestRatingLine,
-  playerGameCount,
-  statisticsSites,
-} from "./PersonalCardPanels/overviewStatistics";
+import { playerGameCount, statisticsSites } from "./PersonalCardPanels/overviewStatistics";
 import RatingsPanel from "./PersonalCardPanels/RatingsPanel";
 import { PlayerSelect } from "./PlayerSelect";
 import PlayerOpeningTree from "../databases/PlayerOpeningTree";
@@ -132,14 +128,7 @@ function PersonalPlayerCard({
   const gamesId = info.fide_id === null ? undefined : String(info.fide_id);
   const [source, setSource] = useState<StatisticsSource>("overTheBoard");
   const onlineInfo = online?.kind === "ready" ? online.info : undefined;
-  const onlineFilters = useMemo(
-    () =>
-      onlineInfo && {
-        sites: statisticsSites(onlineInfo),
-        initial: busiestRatingLine(onlineInfo),
-      },
-    [onlineInfo],
-  );
+  const onlineSites = useMemo(() => onlineInfo && statisticsSites(onlineInfo), [onlineInfo]);
   const showOnline = online !== undefined && source === "online";
   const sourceSwitch = online && (
     <SourceSwitch
@@ -263,7 +252,7 @@ function PersonalPlayerCard({
                   info={ready.info}
                   isDatabase
                   databasePlayer={ready.databasePlayer}
-                  onlineSites={onlineFilters?.sites}
+                  onlineSites={onlineSites}
                 />
               )}
             </OnlinePanel>
@@ -298,15 +287,20 @@ function PersonalPlayerCard({
             <OnlinePanel online={online}>
               {(ready) => (
                 <RatingsPanel
+                  // Linking or removing an account can resolve to another online player.
+                  key={`${databaseHandleKey(ready.databasePlayer.file)}:${ready.databasePlayer.player.id}`}
                   playerKey=""
                   info={ready.info}
                   isDatabase
-                  onlineFilters={onlineFilters}
+                  onlineSites={onlineSites}
                 />
               )}
             </OnlinePanel>
           ) : (
             <RatingsPanel
+              // The card stays mounted when another account player is chosen, whose games have
+              // their own starting website and time control.
+              key={playerKey}
               playerKey={playerKey ?? ""}
               info={info}
               isDatabase={isDatabase}
