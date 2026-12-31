@@ -3396,6 +3396,47 @@ mod tool {
             );
         }
 
+        /// f-20261231-14: of two variations with the same first move, the refusal of the bare move
+        /// lists both, and the number it gives reaches the label before the second.
+        #[tokio::test]
+        async fn a_label_before_the_second_of_two_same_variations_is_translated() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let chapter = format!("{}:1", files[0].alias);
+            let tools = s.tools(true, true).with_repertoire(&files);
+            let file = "[White \"Open games\"]\n\n1. e4 e5 (1... c5 2. Nf3 d6 (2... e6)) \
+                        ({Vorgänger:} 1... c5 2. Nf3 Nc6 {Tregubov}) 2. Nf3 *\n";
+            *s.games.file_text.lock().unwrap() = Some(file.into());
+            let translate = |step: &str| {
+                json!({ "games": [{ "game": chapter, "comments": [
+                    { "move_number": 1, "side": "black", "move": "e5", "line": [step],
+                      "comment_before": "Predecessor:" }
+                ] }] })
+            };
+            let refused = call(&tools, translate("c5")).await;
+            assert_eq!(refused["games"][0]["outcome"], "refused", "{refused}");
+            assert!(
+                refused.to_string().contains("c5[1] Nf3 d6; c5[2] Nf3 Nc6."),
+                "{refused}"
+            );
+            let answer = call(&tools, translate("c5[2]")).await;
+            assert_eq!(answer["games"][0]["outcome"], "written", "{answer}");
+            assert_eq!(
+                answer["games"][0]["now"][0]["line"],
+                json!(["c5[2]"]),
+                "{answer}"
+            );
+            assert_eq!(
+                String::from_utf8(s.games.moves())
+                    .unwrap()
+                    .split_whitespace()
+                    .collect::<Vec<_>>(),
+                file.replace("Vorgänger:", "Predecessor:")
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+            );
+        }
+
         /// f-20261224-67: a call takes as many lines as it offers, and a refusal names the line.
         #[tokio::test]
         async fn twelve_lines_go_into_one_chapter_and_a_wrong_one_is_named() {

@@ -1,8 +1,10 @@
+import { makeFen } from "chessops/fen";
 import { createStore } from "jotai";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle, PersonalToolOutcome, TrainOneMoveRequest } from "@/bindings";
 import type { RepertoireDocument } from "@/state/repertoireDocument";
 import { treeFromLines } from "@/tests/treeFixtures";
+import { parseSanOrUci, positionFromFen } from "@/utils/chessops";
 import { defaultTree, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 
 const mocks = vi.hoisted(() => ({ document: vi.fn(), repertoire: vi.fn() }));
@@ -574,4 +576,55 @@ test("a page of long lines ends early, and the next offset skips none", async ()
     // The start position comes back on the way and has two moves too: 1. Nf3 and the late e4.
     expect(seen).toHaveLength(replies.length + 1);
     expect(new Set(seen).size).toBe(replies.length + 1);
+});
+
+/** One chapter of `lines`; `again` stands a second time at 2., as a PGN may hold a move twice. */
+function documentWithTwice(lines: string[][], again: string[][]) {
+    const tree = defaultTree();
+    tree.root = treeFromLines(lines);
+    tree.headers.orientation = "white";
+    const second = treeFromLines(again.map((moves) => ["e4", "e5", ...moves]));
+    getNodeAtPath(tree.root, [0, 0]).children.push(getNodeAtPath(second, [0, 0, 0]));
+    return buildDocument("r", [{ index: 0, stamp: "s0", parsed: { tree, losses: [] } }], null);
+}
+const pausesOf = (outcome: PersonalToolOutcome) =>
+    chaptersOf(outcome)[0].moves.map(({ move, line, paused }) => [move, line, paused]);
+
+test("a move that stands twice beside another is named by its number in the chapter's text", async () => {
+    const document = documentWithTwice(
+        [
+            ["e4", "e5", "Nf3", "Nc6"],
+            ["e4", "e5", "Nc3", "Nf6", "g3"],
+            ["e4", "e5", "Bc4", "Nf6"],
+        ],
+        [["Nc3", "d6"]],
+    );
+    expect(pausesOf(await apply(document, [{ fen: OPEN_GAME, move: "Nf3" }]))).toEqual([
+        ["Nf3", ["Nc3[1]"], true],
+        ["Nf3", ["Bc4"], true],
+        ["Nf3", ["Nc3[2]"], true],
+    ]);
+});
+
+test("a variation that repeats the main move is its second, also on the way to a later move", async () => {
+    const document = documentWithTwice(
+        [
+            ["e4", "e5", "Nf3", "Nc6"],
+            ["e4", "e5", "Nc3", "Nf6"],
+        ],
+        [
+            ["Nf3", "d6", "d4"],
+            ["Nf3", "d6", "Bc4"],
+        ],
+    );
+    expect(pausesOf(await apply(document, [{ fen: OPEN_GAME, move: "Nc3" }]))).toEqual([
+        ["Nf3", [], true],
+        ["Nf3", ["Nf3[2]"], true],
+    ]);
+    const [position] = positionFromFen(OPEN_GAME);
+    for (const san of ["Nf3", "d6"]) position!.play(parseSanOrUci(position!, san)!);
+    const afterD6 = makeFen(position!.toSetup());
+    expect(pausesOf(await apply(document, [{ fen: afterD6, move: "d4" }], [OPEN_GAME]))).toEqual([
+        ["Nf3", ["Nf3[2]", "d6", "Bc4"], true],
+    ]);
 });

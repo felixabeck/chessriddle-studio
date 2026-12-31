@@ -44,6 +44,10 @@ pub const MAX_VARIATION_OPERATIONS: usize = 8;
 pub const MAX_VARIATION_PLIES: usize = 40;
 /// Most symbols on one move.
 pub const MAX_SYMBOLS: usize = 3;
+/// Lines of a fork that start with the same move, as a refusal lists them at most.
+const MAX_LISTED_LINES: usize = 6;
+/// Moves a refusal shows of each such line, its first included.
+const MAX_LISTED_PLIES: usize = 12;
 
 /// The move symbols the Coach names, with the NAG each is stored as (the renderer's `NAG_INFO`).
 const SYMBOLS: &[(&str, u8)] = &[
@@ -344,7 +348,8 @@ pub enum Author {
 /// A move the Coach names: the main-line move (number and side, anchored to the game's start
 /// position, and its SAN, which must name the stored move), then `line`, the SAN moves from the
 /// position before that main-line move through the game's lines to the move meant (empty for the
-/// main-line move itself).
+/// main-line move itself). Where several lines of a fork start with the same move, the step
+/// carries its number among them, from 1 in the order of the game's text: `Nxb5[2]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MoveRef {
     pub move_number: u32,
@@ -396,7 +401,8 @@ pub enum CommentOperation {
     /// Adds a line from the game's start: the moves the game has already are followed, and the
     /// rest becomes a variation beside the move where the line parts from them, or goes on at
     /// the end of a line, the main line included. Only repertoire writes use it. `comments` go
-    /// after moves that are new, by index into `moves`. `number` is the line's place in its call
+    /// after moves that are new, by index into `moves`. A move that is followed may carry a number
+    /// like a step of [`MoveRef::line`]. `number` is the line's place in its call
     /// (from 1), which a refusal names.
     AddLine {
         number: Option<usize>,
@@ -416,6 +422,24 @@ impl CommentOperation {
                 | Self::AddLine { .. }
                 | Self::SetTrainingPauses { .. }
         )
+    }
+
+    /// Whether a step naming its place carries a number ([`MoveRef::line`]).
+    fn has_numbered_step(&self) -> bool {
+        let numbered = |line: &[String]| line.iter().any(|step| numbered_step(step).1.is_some());
+        match self {
+            Self::SetGameComment { .. } => false,
+            Self::SetComment { at, .. }
+            | Self::RemoveComment { at, .. }
+            | Self::SetCommentBefore { at, .. }
+            | Self::SetSymbols { at, .. }
+            | Self::SetTrainingPause { at, .. }
+            | Self::AddVariation { at, .. }
+            | Self::ContinueVariation { at, .. }
+            | Self::RemoveVariation { at } => numbered(&at.line),
+            Self::SetTrainingPauses { moves } => moves.iter().any(|(at, _)| numbered(&at.line)),
+            Self::AddLine { moves, .. } => numbered(moves),
+        }
     }
 
     /// Whether the operation's caller bounds it: neither [`MAX_COMMENT_OPERATIONS`] nor
@@ -438,10 +462,20 @@ pub enum EditRefusal {
         label: String,
         stored: String,
     },
-    /// A step of a line matches two lines of the game.
+    /// A step of a line matches several lines of the game.
     Ambiguous {
         label: String,
+        /// The first [`MAX_LISTED_LINES`] of them, each starting with its numbered step, and an
+        /// ellipsis when there are more.
+        lines: Vec<String>,
     },
+    /// A step's number is not one of the lines there that start with its move.
+    NoSuchLine {
+        label: String,
+        count: usize,
+    },
+    /// A numbered step and a deleted variation in one write: the deletion changes the numbers.
+    NumberedWithDeletion,
     InvalidText {
         label: String,
     },
@@ -526,10 +560,20 @@ impl EditRefusal {
             Self::SanMismatch { label, stored } => {
                 format!("Move {label} of the game is {stored}, not the move named.")
             }
-            Self::Ambiguous { label } => format!(
-                "{label} matches two lines of the game that start with the same move; nothing \
-                 was changed there."
+            Self::Ambiguous { label, lines } => format!(
+                "{label} matches several lines of the game that start with the same move; nothing \
+                 was changed. Name the one you mean by its number, in the order of the game's \
+                 text, written after the move in that step: {}.",
+                lines.join("; ")
             ),
+            Self::NoSuchLine { label, count } => format!(
+                "{label}: the number after the move names none of the lines there; the lines that \
+                 start with that move: {count}. Nothing was changed."
+            ),
+            Self::NumberedWithDeletion => "Deleting a variation changes the numbers of the lines \
+                 that start with the same move: delete it in a call of its own when a step \
+                 carries a number. Nothing was changed."
+                .to_owned(),
             Self::InvalidText { label } => format!(
                 "The comment at {label} is empty, longer than {MAX_COMMENT_BYTES} bytes, or (for \
                  the player's comment) holds braces or [% or [#] markup."
@@ -687,6 +731,15 @@ pub fn mainline_uci(moves: &[u8], start: &Chess) -> Result<Vec<String>, Error> {
     Ok(uci)
 }
 
+/// A step of a line as its SAN and its number among the lines that start with the same move.
+fn numbered_step(step: &str) -> (&str, Option<usize>) {
+    step.trim()
+        .strip_suffix(']')
+        .and_then(|step| step.rsplit_once('['))
+        .and_then(|(san, number)| Some((san, Some(number.parse().ok()?))))
+        .unwrap_or((step, None))
+}
+
 /// The legal move a SAN names in `position`.
 fn parse_san(position: &Chess, san: &str) -> Option<Move> {
     San::from_ascii(san.trim().trim_end_matches(['+', '#', '!', '?']).as_bytes())
@@ -755,7 +808,7 @@ fn list_at_mut<'a>(
 
 /// The moves of a fork: the move at `index` of the list at `path`, then the first move of each
 /// variation stored after it, which are its alternatives, and, the same way, every variation stored
-/// after such a first move (a PGN may nest an alternative there).
+/// after such a first move (a PGN may nest an alternative there), in the order of the game's text.
 fn fork_moves(list: &[RawGameNode], path: &[usize], index: usize) -> Vec<(Vec<usize>, usize)> {
     let mut moves = vec![(path.to_vec(), index)];
     let mut pending = vec![(list, path.to_vec(), index)];
@@ -771,6 +824,8 @@ fn fork_moves(list: &[RawGameNode], path: &[usize], index: usize) -> Vec<(Vec<us
             }
         }
     }
+    // A list's path comes before those nested in it, which come before its later neighbours'.
+    moves.sort();
     moves
 }
 
@@ -780,7 +835,7 @@ struct Located {
     index: usize,
     before: Chess,
     mv: Move,
-    /// The stored SAN of each step of the line.
+    /// The stored SAN of each step of the line, numbered where the move alone is ambiguous.
     line: Vec<String>,
     main_label: String,
     /// The fork this move is one of: the list and index of its continuation move, and the ref
@@ -845,24 +900,23 @@ fn locate(
                 None => return Ok(Err(not_found())),
             }
         };
+        let (san, number) = numbered_step(san);
         let Some(wanted) = parse_san(&position, san) else {
             return Ok(Err(not_found()));
         };
-        let (mut found, continuation_san) =
+        let (found, continuation) =
             fork_matches(nodes, &fork_path, fork_index, &position, &wanted)?;
-        if found.len() > 1 {
-            return Ok(Err(EditRefusal::Ambiguous {
-                label: line_label(&target.label, &at.line[..=step]),
-            }));
-        }
-        let Some((path, index, mv, stored)) = found.pop() else {
-            return Ok(Err(not_found()));
+        let label = || line_label(&target.label, &at.line[..=step]);
+        let (path, index, mv, stored) = match choose_line(nodes, found, number, label)? {
+            Ok(Some(chosen)) => chosen,
+            Ok(None) => return Ok(Err(not_found())),
+            Err(refusal) => return Ok(Err(refusal)),
         };
         let fork_ref = if step == 0 {
             main_ref.clone()
         } else {
             let mut line = current.line.clone();
-            line.push(continuation_san);
+            line.push(continuation);
             MoveRef {
                 line,
                 ..main_ref.clone()
@@ -884,11 +938,12 @@ fn locate(
     Ok(Ok(current))
 }
 
-/// A move of a fork that is the move wanted: its list, index, move and stored SAN.
+/// A move of a fork that is the move wanted: its list, index, move and step, which is its stored
+/// SAN, numbered when several match.
 type ForkMatch = (Vec<usize>, usize, Move, String);
 
 /// The moves of the fork of the move at `index` of the list at `path` that are `wanted` in
-/// `position`, and the SAN of the fork's continuation move.
+/// `position`, in the order of the game's text, and the step naming the fork's continuation move.
 fn fork_matches(
     nodes: &[RawGameNode],
     path: &[usize],
@@ -897,22 +952,78 @@ fn fork_matches(
     wanted: &Move,
 ) -> Result<(Vec<ForkMatch>, String), Error> {
     let fork_list = list_at(nodes, path).ok_or(Error::StaleGame)?;
-    let mut found = Vec::new();
-    let mut continuation_san = String::new();
-    for (number, (path, index)) in fork_moves(fork_list, path, index).into_iter().enumerate() {
+    let mut moves = Vec::new();
+    for (path, index) in fork_moves(fork_list, path, index) {
         let list = list_at(nodes, &path).ok_or(Error::StaleGame)?;
         let RawGameNode::Move { byte, san: stored } = &list[index] else {
             return Err(Error::StaleGame);
         };
-        if number == 0 {
-            continuation_san = stored.clone();
-        }
         let mv = decode_move(*byte, position).ok_or(Error::StaleGame)?;
-        if &mv == wanted {
-            found.push((path, index, mv, stored.clone()));
+        moves.push((path, index, mv, stored.clone()));
+    }
+    let (_, _, continuation_move, continuation_san) = moves.first().ok_or(Error::StaleGame)?;
+    let continuation = if moves[1..]
+        .iter()
+        .any(|(_, _, mv, _)| mv == continuation_move)
+    {
+        format!("{continuation_san}[1]")
+    } else {
+        continuation_san.clone()
+    };
+    let mut found: Vec<ForkMatch> = moves
+        .into_iter()
+        .filter(|(_, _, mv, _)| mv == wanted)
+        .collect();
+    if found.len() > 1 {
+        for (number, (_, _, _, step)) in found.iter_mut().enumerate() {
+            *step = format!("{step}[{}]", number + 1);
         }
     }
-    Ok((found, continuation_san))
+    Ok((found, continuation))
+}
+
+/// The match a step means: the only one, or the one its `number` names. `None` without a match.
+fn choose_line(
+    nodes: &[RawGameNode],
+    mut found: Vec<ForkMatch>,
+    number: Option<usize>,
+    label: impl Fn() -> String,
+) -> Result<Result<Option<ForkMatch>, EditRefusal>, Error> {
+    match number {
+        _ if found.is_empty() => Ok(Ok(None)),
+        Some(number) if (1..=found.len()).contains(&number) => {
+            Ok(Ok(Some(found.swap_remove(number - 1))))
+        }
+        Some(_) => Ok(Err(EditRefusal::NoSuchLine {
+            label: label(),
+            count: found.len(),
+        })),
+        None if found.len() == 1 => Ok(Ok(found.pop())),
+        None => {
+            let mut lines = Vec::new();
+            for (path, index, _, step) in found.iter().take(MAX_LISTED_LINES) {
+                let list = list_at(nodes, path).ok_or(Error::StaleGame)?;
+                let rest = line_text(list, index + 1);
+                let mut moves = rest.split(' ').filter(|san| !san.is_empty());
+                let mut line = step.clone();
+                for san in moves.by_ref().take(MAX_LISTED_PLIES - 1) {
+                    line.push(' ');
+                    line.push_str(san);
+                }
+                if moves.next().is_some() {
+                    line.push_str(" …");
+                }
+                lines.push(line);
+            }
+            if found.len() > MAX_LISTED_LINES {
+                lines.push("…".to_owned());
+            }
+            Ok(Err(EditRefusal::Ambiguous {
+                label: label(),
+                lines,
+            }))
+        }
+    }
 }
 
 fn find_move<'a>(main: &'a [MainMove], at: &MoveRef) -> Result<&'a MainMove, EditRefusal> {
@@ -984,6 +1095,16 @@ pub fn edit_game(
         || operations.len() - comments - bounded > MAX_VARIATION_OPERATIONS
     {
         return Ok(Err(EditRefusal::TooManyOperations));
+    }
+    // The numbers count the lines the caller has read, and the places are read back after the last
+    // operation: a deletion beside them would move both to another line.
+    if operations.len() > 1
+        && operations
+            .iter()
+            .any(|op| matches!(op, CommentOperation::RemoveVariation { .. }))
+        && operations.iter().any(CommentOperation::has_numbered_step)
+    {
+        return Ok(Err(EditRefusal::NumberedWithDeletion));
     }
     let mut nodes = match parse_raw_game(moves, start.clone(), cancellation) {
         Ok(nodes) => nodes,
@@ -1559,7 +1680,7 @@ fn add_line(
     let mut position = start.clone();
     let mut wanted = Vec::with_capacity(moves.len());
     for (index, san) in moves.iter().enumerate() {
-        let Some(mv) = parse_san(&position, san) else {
+        let Some(mv) = parse_san(&position, numbered_step(san).0) else {
             return Ok(Err(EditRefusal::IllegalLineMove {
                 index,
                 san: san.clone(),
@@ -1591,15 +1712,16 @@ fn add_line(
         let Some((path, index)) = next else {
             break;
         };
-        let (mut found, _) = fork_matches(nodes, &path, index, &position, &wanted[followed])?;
-        if found.len() > 1 {
-            return Ok(Err(EditRefusal::Ambiguous {
-                label: line_label(START_LABEL, &moves[..=followed]),
-            }));
-        }
-        let Some((step_path, step_index, ..)) = found.pop() else {
-            fork = Some((path, index));
-            break;
+        let (found, _) = fork_matches(nodes, &path, index, &position, &wanted[followed])?;
+        let number = numbered_step(&moves[followed]).1;
+        let label = || line_label(START_LABEL, &moves[..=followed]);
+        let (step_path, step_index) = match choose_line(nodes, found, number, label)? {
+            Ok(Some((path, index, ..))) => (path, index),
+            Ok(None) => {
+                fork = Some((path, index));
+                break;
+            }
+            Err(refusal) => return Ok(Err(refusal)),
         };
         position.play_unchecked(&wanted[followed]);
         current = Some((step_path, step_index));
@@ -1607,6 +1729,15 @@ fn add_line(
     }
     if let Some((index, _)) = comments.iter().find(|(index, _)| *index < followed) {
         return Ok(Err(EditRefusal::KnownMoveComment { index: *index }));
+    }
+    // Only a move that is there has a number.
+    if let Some(index) =
+        (followed..moves.len()).find(|&index| numbered_step(&moves[index]).1.is_some())
+    {
+        return Ok(Err(EditRefusal::NoSuchLine {
+            label: line_label(START_LABEL, &moves[..=index]),
+            count: 0,
+        }));
     }
     if followed == wanted.len() {
         return Ok(Ok(Place::Unread));
@@ -2385,7 +2516,7 @@ mod tests {
     }
 
     #[test]
-    fn a_line_matching_two_variations_is_refused() {
+    fn a_line_matching_two_variations_is_refused_with_their_numbered_lines() {
         let start = Chess::default();
         let bytes = stream(
             &start,
@@ -2398,9 +2529,166 @@ mod tests {
                 &[player(at_line(1, Color::Black, "e5", &["c5"]), "x")]
             ),
             Err(EditRefusal::Ambiguous {
-                label: "1... e5, line c5".into()
+                label: "1... e5, line c5".into(),
+                lines: vec!["c5[1]".into(), "c5[2] Nf3".into()],
             })
         );
+        let long = [
+            "e4", "e5", "(", "c5", ")", "(", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3",
+            "a6", "Be2", "e5", "Nb3", "Be7", ")",
+        ];
+        let refusal = edit(
+            &start,
+            &stream(&start, &long),
+            &[player(at_line(1, Color::Black, "e5", &["c5", "Nf3"]), "x")],
+        )
+        .unwrap_err()
+        .text();
+        assert!(
+            refusal.contains("c5[1]; c5[2] Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be2 e5 Nb3 …."),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn a_refusal_lists_the_first_same_lines_and_says_that_there_are_more() {
+        let start = Chess::default();
+        let listed = |count: usize| {
+            let mut tokens = vec!["e4", "e5"];
+            for _ in 0..count {
+                tokens.extend(["(", "c5", ")"]);
+            }
+            match edit(
+                &start,
+                &stream(&start, &tokens),
+                &[player(at_line(1, Color::Black, "e5", &["c5"]), "x")],
+            ) {
+                Err(EditRefusal::Ambiguous { lines, .. }) => lines,
+                other => panic!("{other:?}"),
+            }
+        };
+        let six = ["c5[1]", "c5[2]", "c5[3]", "c5[4]", "c5[5]", "c5[6]"];
+        assert_eq!(listed(6), six);
+        assert_eq!(listed(7), [&six[..], &["…"]].concat());
+    }
+
+    /// The fork of the reported game in small: a line, one nested in it, and a third, all with the
+    /// same first move.
+    const SAME_MOVES: [&str; 17] = [
+        "e4", "e5", "(", "c5", "(", "c5", "Nc3", ")", "Nf3", ")", "(", "c5", "Nf3", "d6", ")",
+        "Nf3", "Nc6",
+    ];
+
+    #[test]
+    fn a_numbered_step_names_one_of_the_lines_that_start_with_the_same_move() {
+        let start = Chess::default();
+        let bytes = stream(&start, &SAME_MOVES);
+        let place = |line: &[&str]| at_line(1, Color::Black, "e5", line);
+        // The numbers go by the text: the line nested in the first one is the second.
+        let original = render(START, &bytes);
+        let starts: Vec<usize> = original
+            .match_indices("1... c5")
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(starts.len(), 3, "{original}");
+        for (step, at) in ["c5[1]", "c5[2]", "c5[3]"].into_iter().zip(starts) {
+            let edited = edit(&start, &bytes, &[before(place(&[step]), Some("Here:"))]).unwrap();
+            let mut expected = original.clone();
+            expected.insert_str(at, "{Here:} ");
+            assert_eq!(render(START, &edited.moves), expected);
+            // It reads back at the line it was written to, under the same name.
+            assert_eq!(edited.touched.len(), 1);
+            assert_eq!(edited.touched[0].line, [step]);
+            assert_eq!(edited.touched[0].comment_before.as_deref(), Some("Here:"));
+        }
+        // Deeper moves are reached through the numbered step, and every kind of edit follows it.
+        let edited = edit(
+            &start,
+            &bytes,
+            &[
+                player(place(&["c5[3]", "Nf3", "d6"]), "Third."),
+                CommentOperation::ContinueVariation {
+                    at: place(&["c5[2]", "Nc3"]),
+                    author: Author::Player,
+                    moves: vec!["Nc6".into()],
+                    comments: Vec::new(),
+                },
+            ],
+        )
+        .unwrap();
+        let lines: Vec<_> = edited.touched.iter().map(|at| at.line.join(" ")).collect();
+        assert_eq!(lines, ["c5[3] Nf3 d6", "c5[2] Nc3"]);
+        assert_eq!(edited.touched[0].comment, "Third.");
+        assert_eq!(edited.touched[1].continues, "Nc6");
+    }
+
+    #[test]
+    fn a_number_without_its_line_is_refused_and_a_single_line_takes_the_number_one() {
+        let start = Chess::default();
+        let bytes = stream(&start, &SAME_MOVES);
+        let write = |line: &[&str]| {
+            edit(
+                &start,
+                &bytes,
+                &[player(at_line(1, Color::Black, "e5", line), "x")],
+            )
+        };
+        for step in ["c5[0]", "c5[4]"] {
+            assert_eq!(
+                write(&[step]),
+                Err(EditRefusal::NoSuchLine {
+                    label: format!("1... e5, line {step}"),
+                    count: 3
+                })
+            );
+        }
+        for step in ["d5[1]", "c5[x]", "c5[]"] {
+            assert!(
+                matches!(write(&[step]), Err(EditRefusal::MoveNotFound { .. })),
+                "{step}"
+            );
+        }
+        assert_eq!(
+            write(&["c5[3]", "Nf3[1]"]).unwrap().touched[0].line,
+            ["c5[3]", "Nf3"]
+        );
+    }
+
+    #[test]
+    fn one_of_two_same_lines_is_deleted_only_in_a_write_of_its_own() {
+        let start = Chess::default();
+        let bytes = stream(&start, &SAME_MOVES);
+        let place = |line: &[&str]| at_line(1, Color::Black, "e5", line);
+        let remove = |line: &[&str]| CommentOperation::RemoveVariation { at: place(line) };
+        let edited = edit(&start, &bytes, &[remove(&["c5[3]"])]).unwrap();
+        assert_eq!(edited.touched[0].variations, ["c5 Nf3", "c5 Nc3"]);
+        for batch in [
+            vec![remove(&["c5[1]"]), remove(&["c5[2]"])],
+            vec![player(place(&["c5[2]"]), "x"), remove(&["c5[1]"])],
+            // The number may stand on the other edit alone.
+            vec![player(place(&["c5[2]"]), "x"), remove(&["d5"])],
+        ] {
+            assert_eq!(
+                edit(&start, &bytes, &batch),
+                Err(EditRefusal::NumberedWithDeletion)
+            );
+        }
+    }
+
+    /// A variation that repeats the line's own next move: that move is the first of them.
+    #[test]
+    fn a_variation_beside_a_repeated_continuation_reads_back() {
+        let start = Chess::default();
+        let bytes = stream(
+            &start,
+            &[
+                "e4", "e5", "(", "c5", "Nf3", "(", "Nf3", "d6", ")", "e6", ")",
+            ],
+        );
+        let at = at_line(1, Color::Black, "e5", &["c5", "Nf3[2]"]);
+        let edited = edit(&start, &bytes, &[add(at, Author::Player, &["Nc3"])]).unwrap();
+        assert_eq!(edited.touched[0].line, ["c5", "Nf3[1]"]);
+        assert_eq!(edited.touched[0].variations, ["Nf3 d6", "Nc3"]);
     }
 
     #[test]
@@ -3064,6 +3352,22 @@ mod tests {
             )
             .unwrap_err(),
             EditRefusal::Ambiguous { .. }
+        ));
+        // Its number says it, and the rest goes into that line.
+        let add_to = |moves: &[&str]| {
+            edit(&start, &twice, &[add_line_op(moves, &[], Author::Player)])
+                .map(|edited| render(START, &edited.moves))
+        };
+        let added = add_to(&["d4[2]", "Nf6", "c4"]).unwrap();
+        assert!(added.contains("(1. d4 d5) (1. d4 Nf6 2. c4)"), "{added}");
+        assert!(matches!(
+            add_to(&["d4[3]", "e6"]),
+            Err(EditRefusal::NoSuchLine { count: 2, .. })
+        ));
+        // A new move has no number.
+        assert!(matches!(
+            add_to(&["d4[2]", "e6[2]"]),
+            Err(EditRefusal::NoSuchLine { count: 0, .. })
         ));
     }
 

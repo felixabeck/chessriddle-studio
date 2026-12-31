@@ -138,6 +138,11 @@ pub(super) fn write_specs() -> Vec<ToolSpec> {
         "chapter".to_owned(),
         json!({ "type": "integer", "minimum": 1, "description": "The chapter's number." }),
     );
+    line["line"]["description"] = json!(
+        "The moves in SAN from the chapter's start position, one per item. When several lines of \
+         the chapter start with the same move at one place, write the number of the one to follow \
+         after it, from 1 in the order of the chapter's text: \"c5[2]\"."
+    );
     let chapters = |fen: &str| {
         let mut chapter = line_properties(MAX_CHAPTER_PLIES);
         chapter.insert(

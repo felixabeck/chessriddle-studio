@@ -78,6 +78,19 @@ function lineTo(root: TreeNode, path: readonly number[]): string {
         : `after ${formatNumberedLine(moves, root.halfMoves)}`;
 }
 
+/**
+ * The move at `path` as a step of a line: its SAN, numbered among its siblings with the same move
+ * (`MoveRef` in `game_comment_edit.rs`), which stand in the order of the chapter's text.
+ */
+function stepAt(root: TreeNode, path: readonly number[]): string {
+    const { san } = getNodeAtPath(root, [...path]);
+    const index = path[path.length - 1];
+    const same = getNodeAtPath(root, path.slice(0, -1)).children.flatMap((move, at) =>
+        move.san === san ? [at] : [],
+    );
+    return same.length > 1 ? `${san}[${same.indexOf(index) + 1}]` : san!;
+}
+
 /** The move of one chapter at `path` as native code names it: its main-line move and the line from there. */
 function moveReference(root: TreeNode, { path, paused }: PauseChange): PauseMove {
     const forked = path.findIndex((index) => index !== 0);
@@ -86,9 +99,7 @@ function moveReference(root: TreeNode, { path, paused }: PauseChange): PauseMove
     const line =
         forked < 0
             ? []
-            : path
-                  .slice(depth)
-                  .map((_, step) => getNodeAtPath(root, path.slice(0, depth + step + 1)).san!);
+            : path.slice(depth).map((_, step) => stepAt(root, path.slice(0, depth + step + 1)));
     return {
         moveNumber: Math.floor(before.halfMoves / 2) + 1,
         side: before.halfMoves % 2 === 0 ? "white" : "black",

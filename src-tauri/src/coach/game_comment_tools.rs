@@ -122,7 +122,10 @@ fn move_properties() -> Value {
             "description": "For a move inside a variation: the moves in SAN from the position \
                             before the main-line move above to the move meant, through the \
                             variations (for example [\"c5\", \"Nf3\"] for 2. Nf3 in the \
-                            variation 1... c5 2. Nf3 at 1... e5). Omit for the main-line move."
+                            variation 1... c5 2. Nf3 at 1... e5). Omit for the main-line move. \
+                            When several lines at one place start with the same move, write the \
+                            number of the one you mean after it, from 1 in the order of the \
+                            game's text, the line's own next move included: [\"c5[2]\", \"Nf3\"]."
         }
     })
 }
@@ -176,7 +179,8 @@ fn write_spec() -> ToolSpec {
                         moves[0] (refused when a line starting with that move is already there). \
                         continue: append moves to the variation whose last move is the move \
                         named. delete: delete the whole variation whose first move is the move \
-                        named."
+                        named; alone in its call when a line carries a number, because the \
+                        numbers change with it."
     });
     variation["moves"] = json!({
         "type": "array",
