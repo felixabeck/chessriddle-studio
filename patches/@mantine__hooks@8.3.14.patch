@@ -1,5 +1,96 @@
+diff --git a/cjs/index.cjs b/cjs/index.cjs
+index 9c02756adebcab558ce535d2edbad4b22d40f5b0..ac798794744c654a4e80e5c7fc590570295c37a4 100644
+--- a/cjs/index.cjs
++++ b/cjs/index.cjs
+@@ -100,6 +100,7 @@ exports.useDebouncedState = useDebouncedState.useDebouncedState;
+ exports.useDebouncedValue = useDebouncedValue.useDebouncedValue;
+ exports.useDocumentTitle = useDocumentTitle.useDocumentTitle;
+ exports.useDocumentVisibility = useDocumentVisibility.useDocumentVisibility;
++exports.setFocusDocument = useFocusReturn.setFocusDocument;
+ exports.useFocusReturn = useFocusReturn.useFocusReturn;
+ exports.useDidUpdate = useDidUpdate.useDidUpdate;
+ exports.useFocusTrap = useFocusTrap.useFocusTrap;
+diff --git a/cjs/use-focus-return/use-focus-return.cjs b/cjs/use-focus-return/use-focus-return.cjs
+index 890b0b631aac4bec1c87cf78f11b351bcf4cc3fa..02461206d2bcce35123091d5c060eb1aa936d7d0 100644
+--- a/cjs/use-focus-return/use-focus-return.cjs
++++ b/cjs/use-focus-return/use-focus-return.cjs
+@@ -4,16 +4,40 @@
+ var React = require('react');
+ var useDidUpdate = require('../use-did-update/use-did-update.cjs');
+ 
++// ChessRiddle Studio: the document the user works in. The app has a second window, whose elements
++// are rendered from here.
++let focusDocument = () => document;
++function setFocusDocument(resolve) {
++  focusDocument = resolve;
++}
++
+ function useFocusReturn({
+   opened,
+   shouldReturnFocus = true
+ }) {
+   const lastActiveElement = React.useRef(null);
++  // ChessRiddle Studio: noted while rendering the change, before a field with `autoFocus` that
++  // opens in the same commit takes the focus.
++  const closingElement = React.useRef(null);
++  const renderedOpened = React.useRef(opened);
++  if (renderedOpened.current !== opened) {
++    renderedOpened.current = opened;
++    (opened ? lastActiveElement : closingElement).current = focusDocument().activeElement;
++  }
+   const returnFocus = () => {
+     if (lastActiveElement.current && "focus" in lastActiveElement.current && typeof lastActiveElement.current.focus === "function") {
+       lastActiveElement.current?.focus({ preventScroll: true });
+     }
+   };
++  // ChessRiddle Studio: whatever took the focus since the closing began, such as a dialog the
++  // chosen menu entry opened, keeps it.
++  const returnUnlessMoved = () => {
++    const page = lastActiveElement.current?.ownerDocument ?? document;
++    const active = page.activeElement;
++    if (!active || active === closingElement.current || active === page.body || active === page.documentElement) {
++      returnFocus();
++    }
++  };
+   useDidUpdate.useDidUpdate(() => {
+     let timeout = -1;
+     const clearFocusTimeout = (event) => {
+@@ -22,10 +46,8 @@ function useFocusReturn({
+       }
+     };
+     document.addEventListener("keydown", clearFocusTimeout);
+-    if (opened) {
+-      lastActiveElement.current = document.activeElement;
+-    } else if (shouldReturnFocus) {
+-      timeout = window.setTimeout(returnFocus, 10);
++    if (!opened && shouldReturnFocus) {
++      timeout = window.setTimeout(returnUnlessMoved, 10);
+     }
+     return () => {
+       window.clearTimeout(timeout);
+@@ -35,5 +57,6 @@ function useFocusReturn({
+   return returnFocus;
+ }
+ 
++exports.setFocusDocument = setFocusDocument;
+ exports.useFocusReturn = useFocusReturn;
+ //# sourceMappingURL=use-focus-return.cjs.map
+diff --git a/cjs/use-focus-trap/tabbable.cjs b/cjs/use-focus-trap/tabbable.cjs
+index 58a4ce1a052f3688638d9d003f7b7326cf2b355f..1a1a5d08fb1c42ddca3d85c625f7b82a4492d9b6 100644
+--- a/cjs/use-focus-trap/tabbable.cjs
++++ b/cjs/use-focus-trap/tabbable.cjs
+@@ -16,7 +16,8 @@ function visible(element) {
+   }
+   let parentElement = element;
+   while (parentElement) {
+-    if (parentElement === document.body || parentElement.nodeType === 11) {
++    // ChessRiddle Studio: the body of the element's own document, which can be the second window's.
++    if (parentElement === element.ownerDocument.body || parentElement.nodeType === 11) {
+       break;
+     }
+     if (hidden(parentElement)) {
 diff --git a/cjs/use-focus-trap/use-focus-trap.cjs b/cjs/use-focus-trap/use-focus-trap.cjs
-index 89286a86b49d4f001b2512cd1e002d61a42c0bb8..60339674dc5864d7456e201b4f96da8437cc2fbb 100644
+index 89286a86b49d4f001b2512cd1e002d61a42c0bb8..2b358d1e8fd68376e16e9b3bf955528e5a90eac1 100644
 --- a/cjs/use-focus-trap/use-focus-trap.cjs
 +++ b/cjs/use-focus-trap/use-focus-trap.cjs
 @@ -7,6 +7,16 @@ var tabbable = require('./tabbable.cjs');
@@ -28,14 +119,16 @@ index 89286a86b49d4f001b2512cd1e002d61a42c0bb8..60339674dc5864d7456e201b4f96da84
            if (node.getRootNode()) {
              focusNode(node);
            } else if (process.env.NODE_ENV === "development") {
-@@ -55,14 +65,18 @@ function useFocusTrap(active = true) {
+@@ -55,14 +65,19 @@ function useFocusTrap(active = true) {
      if (!active) {
        return void 0;
      }
 -    ref.current && setTimeout(() => focusNode(ref.current));
 +    ref.current && scheduleFocus(() => focusNode(ref.current));
      const handleKeyDown = (event) => {
-       if (event.key === "Tab" && ref.current) {
+-      if (event.key === "Tab" && ref.current) {
++      // ChessRiddle Studio: the keys of both windows arrive here; a trap holds only its own window's.
++      if (event.key === "Tab" && ref.current && event.target.ownerDocument === ref.current.ownerDocument) {
          scopeTab.scopeTab(ref.current, event);
        }
      };
@@ -110,8 +203,100 @@ index 547aa02fa2e7baf989d66bcbfb2a690bb1ac1dad..4aaa4e8fd030b4b506291d7208480426
            setTimeout(() => {
              typeof handlers?.onScrubEnd === "function" && handlers.onScrubEnd();
            }, 0);
+diff --git a/esm/index.mjs b/esm/index.mjs
+index 2536f47b4f9ad96e19f172df037ae840b6952bcd..519a2b56e2f11a61afb1befee657ac49e36e48a4 100644
+--- a/esm/index.mjs
++++ b/esm/index.mjs
+@@ -14,7 +14,7 @@ export { useDebouncedState } from './use-debounced-state/use-debounced-state.mjs
+ export { useDebouncedValue } from './use-debounced-value/use-debounced-value.mjs';
+ export { useDocumentTitle } from './use-document-title/use-document-title.mjs';
+ export { useDocumentVisibility } from './use-document-visibility/use-document-visibility.mjs';
+-export { useFocusReturn } from './use-focus-return/use-focus-return.mjs';
++export { setFocusDocument, useFocusReturn } from './use-focus-return/use-focus-return.mjs';
+ export { useDidUpdate } from './use-did-update/use-did-update.mjs';
+ export { useFocusTrap } from './use-focus-trap/use-focus-trap.mjs';
+ export { useForceUpdate } from './use-force-update/use-force-update.mjs';
+diff --git a/esm/use-focus-return/use-focus-return.mjs b/esm/use-focus-return/use-focus-return.mjs
+index 3785af366da3a5f2617cabca93a853ad9c17c4fe..6086da9caa6ee017ef2f018c137f0decc42848aa 100644
+--- a/esm/use-focus-return/use-focus-return.mjs
++++ b/esm/use-focus-return/use-focus-return.mjs
+@@ -2,16 +2,40 @@
+ import { useRef } from 'react';
+ import { useDidUpdate } from '../use-did-update/use-did-update.mjs';
+ 
++// ChessRiddle Studio: the document the user works in. The app has a second window, whose elements
++// are rendered from here.
++let focusDocument = () => document;
++function setFocusDocument(resolve) {
++  focusDocument = resolve;
++}
++
+ function useFocusReturn({
+   opened,
+   shouldReturnFocus = true
+ }) {
+   const lastActiveElement = useRef(null);
++  // ChessRiddle Studio: noted while rendering the change, before a field with `autoFocus` that
++  // opens in the same commit takes the focus.
++  const closingElement = useRef(null);
++  const renderedOpened = useRef(opened);
++  if (renderedOpened.current !== opened) {
++    renderedOpened.current = opened;
++    (opened ? lastActiveElement : closingElement).current = focusDocument().activeElement;
++  }
+   const returnFocus = () => {
+     if (lastActiveElement.current && "focus" in lastActiveElement.current && typeof lastActiveElement.current.focus === "function") {
+       lastActiveElement.current?.focus({ preventScroll: true });
+     }
+   };
++  // ChessRiddle Studio: whatever took the focus since the closing began, such as a dialog the
++  // chosen menu entry opened, keeps it.
++  const returnUnlessMoved = () => {
++    const page = lastActiveElement.current?.ownerDocument ?? document;
++    const active = page.activeElement;
++    if (!active || active === closingElement.current || active === page.body || active === page.documentElement) {
++      returnFocus();
++    }
++  };
+   useDidUpdate(() => {
+     let timeout = -1;
+     const clearFocusTimeout = (event) => {
+@@ -20,10 +44,8 @@ function useFocusReturn({
+       }
+     };
+     document.addEventListener("keydown", clearFocusTimeout);
+-    if (opened) {
+-      lastActiveElement.current = document.activeElement;
+-    } else if (shouldReturnFocus) {
+-      timeout = window.setTimeout(returnFocus, 10);
++    if (!opened && shouldReturnFocus) {
++      timeout = window.setTimeout(returnUnlessMoved, 10);
+     }
+     return () => {
+       window.clearTimeout(timeout);
+@@ -33,5 +55,5 @@ function useFocusReturn({
+   return returnFocus;
+ }
+ 
+-export { useFocusReturn };
++export { setFocusDocument, useFocusReturn };
+ //# sourceMappingURL=use-focus-return.mjs.map
+diff --git a/esm/use-focus-trap/tabbable.mjs b/esm/use-focus-trap/tabbable.mjs
+index 3fdd7d7a3d87b6dec7f125c4a908a0a26cb4322a..c5f77276c7fcd1e713d84c6da8baa2aa07efa256 100644
+--- a/esm/use-focus-trap/tabbable.mjs
++++ b/esm/use-focus-trap/tabbable.mjs
+@@ -14,7 +14,8 @@ function visible(element) {
+   }
+   let parentElement = element;
+   while (parentElement) {
+-    if (parentElement === document.body || parentElement.nodeType === 11) {
++    // ChessRiddle Studio: the body of the element's own document, which can be the second window's.
++    if (parentElement === element.ownerDocument.body || parentElement.nodeType === 11) {
+       break;
+     }
+     if (hidden(parentElement)) {
 diff --git a/esm/use-focus-trap/use-focus-trap.mjs b/esm/use-focus-trap/use-focus-trap.mjs
-index 4eafec07090cd7bd8eb5217682c8f3f51ab2d42e..f69bb2b2b42b644893210d3d4da99a6c371e0c29 100644
+index 4eafec07090cd7bd8eb5217682c8f3f51ab2d42e..b7414d51034563f8ee9c5e1b5b945ddc33784153 100644
 --- a/esm/use-focus-trap/use-focus-trap.mjs
 +++ b/esm/use-focus-trap/use-focus-trap.mjs
 @@ -5,6 +5,16 @@ import { FOCUS_SELECTOR, tabbable, focusable } from './tabbable.mjs';
@@ -140,14 +325,16 @@ index 4eafec07090cd7bd8eb5217682c8f3f51ab2d42e..f69bb2b2b42b644893210d3d4da99a6c
            if (node.getRootNode()) {
              focusNode(node);
            } else if (process.env.NODE_ENV === "development") {
-@@ -53,14 +63,18 @@ function useFocusTrap(active = true) {
+@@ -53,14 +63,19 @@ function useFocusTrap(active = true) {
      if (!active) {
        return void 0;
      }
 -    ref.current && setTimeout(() => focusNode(ref.current));
 +    ref.current && scheduleFocus(() => focusNode(ref.current));
      const handleKeyDown = (event) => {
-       if (event.key === "Tab" && ref.current) {
+-      if (event.key === "Tab" && ref.current) {
++      // ChessRiddle Studio: the keys of both windows arrive here; a trap holds only its own window's.
++      if (event.key === "Tab" && ref.current && event.target.ownerDocument === ref.current.ownerDocument) {
          scopeTab(ref.current, event);
        }
      };
@@ -222,3 +409,39 @@ index fed7c2ba903310a2141ba53724787fca21ec0e0a..2a01db76f4cc14956d8512dd4bf3d92e
            setTimeout(() => {
              typeof handlers?.onScrubEnd === "function" && handlers.onScrubEnd();
            }, 0);
+diff --git a/lib/index.d.mts b/lib/index.d.mts
+index 8c6e8accefce0863e061ea2829e8d28a7efc31c1..136f68b586caaf10c05a6cfcf658e8574d3791b1 100644
+--- a/lib/index.d.mts
++++ b/lib/index.d.mts
+@@ -8,7 +8,7 @@ export { useDebouncedState } from './use-debounced-state/use-debounced-state.js'
+ export { useDebouncedValue } from './use-debounced-value/use-debounced-value.js';
+ export { useDocumentTitle } from './use-document-title/use-document-title.js';
+ export { useDocumentVisibility } from './use-document-visibility/use-document-visibility.js';
+-export { useFocusReturn } from './use-focus-return/use-focus-return.js';
++export { setFocusDocument, useFocusReturn } from './use-focus-return/use-focus-return.js';
+ export { useDidUpdate } from './use-did-update/use-did-update.js';
+ export { useFocusTrap } from './use-focus-trap/use-focus-trap.js';
+ export { useForceUpdate } from './use-force-update/use-force-update.js';
+diff --git a/lib/index.d.ts b/lib/index.d.ts
+index 8c6e8accefce0863e061ea2829e8d28a7efc31c1..136f68b586caaf10c05a6cfcf658e8574d3791b1 100644
+--- a/lib/index.d.ts
++++ b/lib/index.d.ts
+@@ -8,7 +8,7 @@ export { useDebouncedState } from './use-debounced-state/use-debounced-state.js'
+ export { useDebouncedValue } from './use-debounced-value/use-debounced-value.js';
+ export { useDocumentTitle } from './use-document-title/use-document-title.js';
+ export { useDocumentVisibility } from './use-document-visibility/use-document-visibility.js';
+-export { useFocusReturn } from './use-focus-return/use-focus-return.js';
++export { setFocusDocument, useFocusReturn } from './use-focus-return/use-focus-return.js';
+ export { useDidUpdate } from './use-did-update/use-did-update.js';
+ export { useFocusTrap } from './use-focus-trap/use-focus-trap.js';
+ export { useForceUpdate } from './use-force-update/use-force-update.js';
+diff --git a/lib/use-focus-return/use-focus-return.d.ts b/lib/use-focus-return/use-focus-return.d.ts
+index f70b3d66d5f3838ffcf51e6b53c6cf2c8d1dfe8f..83afb45744578490669411effd98925d7e1b5255 100644
+--- a/lib/use-focus-return/use-focus-return.d.ts
++++ b/lib/use-focus-return/use-focus-return.d.ts
+@@ -4,3 +4,5 @@ export interface UseFocusReturnOptions {
+ }
+ export type UseFocusReturnReturnValue = () => void;
+ export declare function useFocusReturn({ opened, shouldReturnFocus, }: UseFocusReturnOptions): UseFocusReturnReturnValue;
++/** ChessRiddle Studio: names the document whose focus `useFocusReturn` notes; default `document`. */
++export declare function setFocusDocument(resolve: () => Document): void;

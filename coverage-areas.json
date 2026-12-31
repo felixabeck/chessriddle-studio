@@ -286,6 +286,7 @@
         "src/components/common/DiscardQuestion.tsx",
         "src/components/common/DraftNumberInput.tsx",
         "src/components/common/Emoji.tsx",
+        "src/components/common/useDialogFocusReturn.ts",
         "src/components/common/useDiscardGuard.tsx",
         "src/components/common/iconCatalog.ts",
         "src/components/common/FileInput.tsx",

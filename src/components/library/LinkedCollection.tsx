@@ -441,7 +441,6 @@ export function useLinkedCollectionMenu(linked: LinkedCollectionController, name
           label: t("Collections.ReplacePlayer"),
           icon: <UserPen size={MENU_ICON_SIZE} aria-hidden />,
           disabled,
-          opensDialog: true,
           onClick: () => setDialog("player"),
         },
         ...gameCleanupActions({

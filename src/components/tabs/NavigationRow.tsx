@@ -562,7 +562,13 @@ export default function NavigationRow({
           if (!opened) {
             // A closing click's pointerdown must not mark the next (keyboard) open.
             menuOpenedByPointer.current = false;
-            window.setTimeout(() => menuButtonRef.current?.focus(), 0);
+            // At once, so that a dialog the choice opens notes this button as the place to return
+            // to. WebKit does not focus a clicked button, so Mantine's own return is off. Focus
+            // that has left the menu stays where it is.
+            const active = document.activeElement;
+            if (!active || active === document.body || active.closest('[role="menu"]')) {
+              menuButtonRef.current?.focus();
+            }
           }
         }}
         offset={2}
@@ -573,6 +579,7 @@ export default function NavigationRow({
         transitionProps={{ duration: 0 }}
         withinPortal
         trapFocus={false}
+        returnFocus={false}
         middlewares={{ flip: true, shift: true, inline: false }}
         styles={{
           dropdown: {

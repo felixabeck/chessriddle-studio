@@ -1,8 +1,9 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
     chooseBoardMoreAction,
     dragBoard,
     expect,
+    focusByKeyboard,
     openApplicationSubmenu,
     preserveStorageForReload,
     recordClipboardWrites,
@@ -343,4 +344,71 @@ test("second-window: Copy there writes through that window's own clipboard", asy
     await second.getByRole("button", { name: "Copy", exact: true }).click();
     await expect.poll(copiedThere).toEqual([expect.stringContaining("[Event ")]);
     expect(await copiedHere()).toEqual([]);
+});
+
+test("second-window: dialogs, popovers and menus there hold the keyboard and give it back", async ({
+    page,
+    mockScenario,
+}) => {
+    await seedAnalysisEngines(page, [
+        { id: "one", name: "Engine One", handleId: "one-handle" },
+        { id: "two", name: "Engine Two", handleId: "two-handle" },
+    ]);
+    await mockScenario({ commands: COMMANDS });
+    await openAnalysisBoard(page);
+    const second = await moveOut(page, "Report");
+    await second.setViewportSize({ width: 1100, height: 700 });
+    const board = page.locator("[data-board-surface] cg-board").first();
+    await dragBoard(page, board, "e2", "e4", "left");
+    const holdsFocus = (layer: Locator) =>
+        layer.evaluate((element) => element.contains(element.ownerDocument.activeElement));
+
+    // A dialog.
+    const generate = second.getByRole("button", { name: "Generate report" });
+    await focusByKeyboard(generate);
+    await second.keyboard.press("Enter");
+    const dialog = second.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Close dialog" })).toBeFocused();
+    // More presses than the dialog has controls, so the Tab key goes round at least once.
+    for (let press = 0; press < 14; press += 1) {
+        await second.keyboard.press("Tab");
+        expect(await holdsFocus(dialog)).toBe(true);
+    }
+    // A Tab in the main window belongs to the main window, also from the dialog's last control.
+    await dialog.getByRole("button", { name: "Close dialog" }).focus();
+    await second.keyboard.press("Shift+Tab");
+    expect(await holdsFocus(dialog)).toBe(true);
+    const last = await dialog.evaluateHandle((element) => element.ownerDocument.activeElement);
+    const feedback = page.getByRole("button", { name: "Feedback", exact: true });
+    await feedback.focus();
+    await page.keyboard.press("Tab");
+    await expect(feedback).not.toBeFocused();
+    expect(await last.evaluate((element) => element === element?.ownerDocument.activeElement)).toBe(
+        true,
+    );
+    await second.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(generate).toBeFocused();
+
+    // A popover and a menu.
+    await chooseSecondWindow(page, "Analysis");
+    const engines = second.getByRole("button", { name: "Select engines" });
+    await focusByKeyboard(engines);
+    await second.keyboard.press("Enter");
+    await expect(second.getByRole("checkbox").first()).toBeFocused();
+    await second.keyboard.press("Escape");
+    await expect(engines).toBeFocused();
+
+    await page
+        .locator("[data-board-area='bottomRight']")
+        .getByRole("button", { name: "Move to second window" })
+        .click();
+    const options = second.getByRole("button", { name: "View options", exact: true });
+    await focusByKeyboard(options);
+    await second.keyboard.press("Enter");
+    const menu = second.getByRole("menu");
+    await expect.poll(() => menu.isVisible().then((shown) => shown && holdsFocus(menu))).toBe(true);
+    await second.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(options).toBeFocused();
 });

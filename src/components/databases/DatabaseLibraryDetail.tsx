@@ -133,7 +133,6 @@ export function DatabaseLibraryDetail({
           label: t("Files.Move", { defaultValue: "Move" }),
           explanation: t("Databases.Move.Desc"),
           icon: <FolderSymlink size={MENU_ICON_SIZE} aria-hidden />,
-          opensDialog: true,
           onClick: onRequestMove,
         },
         versioned && {
@@ -141,7 +140,6 @@ export function DatabaseLibraryDetail({
           label: t("VersionHistory.Open", { defaultValue: "Version history" }),
           explanation: t("VersionHistory.Open.DatabaseDesc"),
           icon: <History size={MENU_ICON_SIZE} aria-hidden />,
-          opensDialog: true,
           onClick: () => setDialog("history"),
         },
         succeeded &&
@@ -150,7 +148,6 @@ export function DatabaseLibraryDetail({
             label: t("Collections.Migrate"),
             explanation: t("Collections.Migrate.Desc"),
             icon: <Link2 size={MENU_ICON_SIZE} aria-hidden />,
-            opensDialog: true,
             onClick: onLinkCollection,
           },
       ]),
@@ -164,7 +161,6 @@ export function DatabaseLibraryDetail({
               key: "merge",
               label: t("Databases.Settings.MergePlayers"),
               icon: <UserPen size={MENU_ICON_SIZE} aria-hidden />,
-              opensDialog: true,
               onClick: () => setDialog("merge"),
             },
             ...gameCleanupActions({
@@ -183,7 +179,6 @@ export function DatabaseLibraryDetail({
           key: "delete",
           label: t("Common.Delete"),
           icon: <Trash2 size={MENU_ICON_SIZE} aria-hidden />,
-          opensDialog: true,
           onClick: () => library.requestDelete(),
         },
       ]),

@@ -2,10 +2,11 @@ import { Modal, type ModalProps } from "@mantine/core";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
+import { useDialogFocusReturn } from "./useDialogFocusReturn";
 
 type AppModalProps = Omit<
   ModalProps,
-  "closeButtonProps" | "closeOnClickOutside" | "closeOnEscape"
+  "closeButtonProps" | "closeOnClickOutside" | "closeOnEscape" | "returnFocus"
 > & {
   pending?: boolean;
 };
@@ -58,11 +59,13 @@ function isOwnedByInnerLayer(event: KeyboardEvent): boolean {
 /**
  * Shared dialog contract: every close button is named, pending work cannot be dismissed, and
  * Escape acts only on the topmost open modal in the window bubble phase (doing nothing if the
- * topmost modal is pending so modals beneath are never dismissed).
+ * topmost modal is pending so modals beneath are never dismissed). On closing, the focus goes back
+ * to where it was before (`useDialogFocusReturn`, in place of Mantine's own return).
  */
 export function AppModal({ pending = false, ...props }: AppModalProps) {
   const { t } = useTranslation();
   const { opened, onClose } = props;
+  const focusReturnRef = useDialogFocusReturn(opened);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const pendingRef = useRef(pending);
@@ -121,6 +124,8 @@ export function AppModal({ pending = false, ...props }: AppModalProps) {
   return (
     <Modal
       {...props}
+      ref={focusReturnRef}
+      returnFocus={false}
       withCloseButton={pending ? false : props.withCloseButton}
       closeButtonProps={{ "aria-label": t("Common.Close", { defaultValue: "Close dialog" }) }}
       closeOnClickOutside={!pending}

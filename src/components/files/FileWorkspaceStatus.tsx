@@ -1,7 +1,6 @@
 import { libraryButtonProps } from "@/components/library/presentation";
 import { Button, Menu, Stack, Text } from "@mantine/core";
 import { ChevronDown, FilePlus, FolderPlus } from "lucide-react";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FileWorkspace } from "./useFileWorkspace";
 
@@ -18,13 +17,6 @@ export function FileWorkspaceCreation({
   onNewDatabaseFolder: () => void;
 }) {
   const { t } = useTranslation();
-  // Each item opens a name dialog that focuses its field. The menu returns focus to its button
-  // only when closed without a choice, or it would take the focus back from that field.
-  const [returnFocus, setReturnFocus] = useState(true);
-  const choose = (create: () => void) => {
-    setReturnFocus(false);
-    create();
-  };
   return (
     <>
       <Button
@@ -36,7 +28,7 @@ export function FileWorkspaceCreation({
       >
         {t("Files.CreateFile", { defaultValue: "Create file" })}
       </Button>
-      <Menu position="bottom-start" returnFocus={returnFocus} onOpen={() => setReturnFocus(true)}>
+      <Menu position="bottom-start">
         <Menu.Target>
           <Button
             miw={0}
@@ -49,10 +41,10 @@ export function FileWorkspaceCreation({
           </Button>
         </Menu.Target>
         <Menu.Dropdown>
-          <Menu.Item disabled={!files.workspace} onClick={() => choose(() => files.createFolder())}>
+          <Menu.Item disabled={!files.workspace} onClick={() => files.createFolder()}>
             {t("Library.NewFolder.InFiles", { defaultValue: "In Files" })}
           </Menu.Item>
-          <Menu.Item onClick={() => choose(onNewDatabaseFolder)}>
+          <Menu.Item onClick={() => onNewDatabaseFolder()}>
             {t("Library.NewFolder.InDatabases", { defaultValue: "In Databases" })}
           </Menu.Item>
         </Menu.Dropdown>

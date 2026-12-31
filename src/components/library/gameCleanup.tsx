@@ -25,7 +25,6 @@ export function gameCleanupActions({
       label: t("Databases.Settings.RemoveDup"),
       icon: <CopyMinus size={MENU_ICON_SIZE} aria-hidden />,
       disabled,
-      opensDialog: true,
       onClick: onDuplicates,
     },
     {
@@ -33,7 +32,6 @@ export function gameCleanupActions({
       label: t("Databases.Settings.RemoveEmpty"),
       icon: <FileX size={MENU_ICON_SIZE} aria-hidden />,
       disabled,
-      opensDialog: true,
       onClick: onEmpty,
     },
   ];

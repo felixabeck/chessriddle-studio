@@ -650,6 +650,35 @@ test("a pointer-opened menu focuses its container, a keyboard-opened one its fir
   expect(document.activeElement?.textContent).toContain("Menu.File.NewTab");
 });
 
+test("a closing menu takes the focus back from its entries, not from a control outside", async () => {
+  await renderRow();
+  const button = host!.querySelector<HTMLButtonElement>('[aria-label="Menu.Application.Menu"]')!;
+  const outside = document.createElement("input");
+  document.body.append(outside);
+  onTestFinished(() => outside.remove());
+  const openMenu = async () => {
+    await act(async () => button.click());
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("role")).toBe("menuitem"));
+  };
+  const closeByPressing = async (target: Element) => {
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    // Longer than Mantine's own return, 10 ms after the closing.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+  };
+
+  await openMenu();
+  await closeByPressing(document.body);
+  expect(document.activeElement).toBe(button);
+
+  await openMenu();
+  outside.focus();
+  await closeByPressing(outside);
+  expect(document.activeElement).toBe(outside);
+});
+
 test("the row leaves focus alone until something has held focus", async () => {
   await renderRow({ path: "/" });
   // Focusing the active tab from code at launch draws the keyboard focus ring on it.

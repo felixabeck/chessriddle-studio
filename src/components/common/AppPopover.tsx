@@ -25,7 +25,7 @@ import {
 } from "react";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
 
-// Runs after useFocusTrap's uncancelled setTimeout and Mantine's 10 ms useFocusReturn timer
+// Runs after useFocusTrap's setTimeout and Mantine's 10 ms useFocusReturn timer
 // so the fading dropdown cannot pull focus back.
 const ESCAPE_FOCUS_RETURN_DELAY_MS = 15;
 

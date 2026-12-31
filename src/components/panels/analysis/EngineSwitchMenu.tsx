@@ -1,11 +1,8 @@
 import { Menu, UnstyledButton } from "@mantine/core";
 import { Check, ChevronDown } from "lucide-react";
-import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fitMenuToWindow } from "@/components/common/menuFit";
-import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
 import { engineAreaId } from "@/state/boardArrangement";
-import { enginesOutsideList } from "@/state/secondWindow";
 import type { Engine } from "@/utils/engines";
 import { EngineListIcon } from "./EngineListIcon";
 import classes from "./EngineSwitchMenu.module.css";
@@ -17,18 +14,12 @@ const FIT_TO_WINDOW = fitMenuToWindow("24rem");
 export function EngineSwitchMenu({ engine, engines }: { engine: Engine; engines: Engine[] }) {
   const { t } = useTranslation();
   const switchTo = useEngineSwitch(engine.id);
-  const { shownEngineAreas, windowAreas } = useContext(BoardArrangementContext);
-  // When two windows trade places this button lives on in the other place, where the menu would
-  // take focus back from the window that now stands here.
-  const [returnFocus, setReturnFocus] = useState(true);
   const label = t("Board.Analysis.SwitchEngine", { engine: engine.name });
   return (
     <Menu
       position="bottom-start"
       shadow="md"
       withinPortal
-      returnFocus={returnFocus}
-      onOpen={() => setReturnFocus(true)}
       middlewares={FIT_TO_WINDOW}
       classNames={{ dropdown: classes.menu, itemLabel: classes.menuLabel }}
     >
@@ -55,13 +46,7 @@ export function EngineSwitchMenu({ engine, engines }: { engine: Engine; engines:
               </span>
             }
             rightSection={item.id === engine.id && <Check size="0.875rem" aria-hidden />}
-            onClick={() => {
-              const trades =
-                item.id !== engine.id &&
-                enginesOutsideList({ shownEngineAreas, windowAreas }).has(engineAreaId(item.id));
-              setReturnFocus(!trades);
-              void switchTo(item.id);
-            }}
+            onClick={() => void switchTo(item.id)}
           >
             {item.name}
           </Menu.Item>

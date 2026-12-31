@@ -244,14 +244,12 @@ function FileDetail({
         key: "rename",
         label: t("Files.Rename", { defaultValue: "Rename" }),
         icon: <Pencil size={MENU_ICON_SIZE} aria-hidden />,
-        opensDialog: true,
         onClick: () => files.rename(),
       },
       {
         key: "metadata",
         label: t("Files.EditMetadata"),
         icon: <Tag size={MENU_ICON_SIZE} aria-hidden />,
-        opensDialog: true,
         onClick: () => files.editMetadata(),
       },
       {
@@ -259,7 +257,6 @@ function FileDetail({
         label: t("Files.Move", { defaultValue: "Move" }),
         explanation: t("Files.Move.Desc"),
         icon: <FolderSymlink size={MENU_ICON_SIZE} aria-hidden />,
-        opensDialog: true,
         onClick: () => files.requestMove(file),
       },
       {
@@ -276,7 +273,6 @@ function FileDetail({
         label: t("VersionHistory.Open", { defaultValue: "Version history" }),
         explanation: t("VersionHistory.Open.FileDesc"),
         icon: <History size={MENU_ICON_SIZE} aria-hidden />,
-        opensDialog: true,
         onClick: () => setHistoryOpen(true),
       },
     ],
@@ -289,7 +285,6 @@ function FileDetail({
         label: t("Common.Delete"),
         explanation: t("Files.Delete.Desc"),
         icon: <Trash2 size={MENU_ICON_SIZE} aria-hidden />,
-        opensDialog: true,
         onClick: () => files.setDeleteTarget(file),
       },
     ],

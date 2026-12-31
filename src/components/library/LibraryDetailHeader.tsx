@@ -1,6 +1,6 @@
 import { Group, Loader, Menu, Text } from "@mantine/core";
 import { Check, Ellipsis } from "lucide-react";
-import { Fragment, useState, type ReactElement, type ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import { fitMenuToWindow } from "@/components/common/menuFit";
@@ -17,8 +17,6 @@ export type LibraryMenuAction = {
   /** What the action does, shown on hover and read out, where the label alone does not say it. */
   explanation?: string;
   disabled?: boolean;
-  /** The action opens a dialog, which takes the focus. */
-  opensDialog?: boolean;
   /** Present on an action that is switched on and off. */
   checked?: boolean;
 };
@@ -34,17 +32,8 @@ function LibraryActionsMenu({
   pending: boolean;
 }) {
   const { t } = useTranslation();
-  // A dialog focuses its own field, so the menu must not take the focus back from it.
-  const [returnFocus, setReturnFocus] = useState(true);
   return (
-    <Menu
-      position="bottom-end"
-      middlewares={fitMenuToWindow("80vh")}
-      shadow="md"
-      withinPortal
-      returnFocus={returnFocus}
-      onOpen={() => setReturnFocus(true)}
-    >
+    <Menu position="bottom-end" middlewares={fitMenuToWindow("80vh")} shadow="md" withinPortal>
       <Menu.Target>
         <IconAction
           label={t("Board.Action.More")}
@@ -70,10 +59,7 @@ function LibraryActionsMenu({
                 disabled: action.disabled,
                 "data-tooltip": action.explanation,
                 "aria-description": action.explanation,
-                onClick: () => {
-                  if (action.opensDialog) setReturnFocus(false);
-                  action.onClick();
-                },
+                onClick: () => action.onClick(),
               };
               return action.checked === undefined ? (
                 <Menu.Item key={action.key} {...shared}>

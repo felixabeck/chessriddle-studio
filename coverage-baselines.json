@@ -277,6 +277,7 @@
           "src/components/common/UnavailableHint.tsx",
           "src/components/common/iconCatalog.ts",
           "src/components/common/menuFit.ts",
+          "src/components/common/useDialogFocusReturn.ts",
           "src/components/common/useDiscardGuard.tsx",
           "src/components/common/wrappingButton.ts",
           "src/components/crashReport.ts",

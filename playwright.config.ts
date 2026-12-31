@@ -298,6 +298,17 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
         },
         {
+            // The desktop app renders in WebKitGTK; no screenshots in this test.
+            name: "second-window-webkit",
+            testMatch: /second-window\.spec\.ts/,
+            grep: /hold the keyboard and give it back/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1440, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "board-arrange",
             testMatch: /board-arrange\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
@@ -386,13 +397,13 @@ export default defineConfig({
         },
         {
             name: "dialog-escape",
-            testMatch: /dialog-escape\.spec\.ts/,
+            testMatch: /dialog-(escape|focus)\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },
         },
         {
             // The desktop app renders in WebKitGTK; no screenshots here.
             name: "dialog-escape-webkit",
-            testMatch: /dialog-escape\.spec\.ts/,
+            testMatch: /dialog-(escape|focus)\.spec\.ts/,
             use: {
                 ...devices["Desktop Safari"],
                 viewport: { width: 1280, height: 900 },
