@@ -2,7 +2,7 @@ import { trainingSubmissionTree } from "@/utils/chessRiddleTraining";
 import { defaultTree } from "@/utils/treeReducer";
 import { makeUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
     TrainingClassification,
     TrainingClassifyRequest,
@@ -15,6 +15,8 @@ import type {
 import {
     createChessRiddleTrainingSessions,
     chessRiddleTrainingSessions,
+    EVALUATION_MAX_WAIT_MS,
+    EVALUATION_RETRY_MS,
     trainingStillBoard,
     exerciseSettings,
 } from "./chessRiddleTraining";
@@ -154,8 +156,8 @@ function fixture(
         summary,
         readAccount,
         today,
-        tick: () => {
-            clock += 1000;
+        tick: (ms = 1000) => {
+            clock += ms;
         },
     };
 }
@@ -830,7 +832,7 @@ test("invalidRequest after submit offers only Next and can fetch another puzzle"
 });
 
 test.each(["tactics", "mistakes"] as const)(
-    "engineTimeout on %s offers only Next and advances with source-aware exclusions",
+    "engineTimeout on %s offers Retry and Next, and Next advances with source-aware exclusions",
     async (source) => {
         const { api, sessions } = fixture();
         api.chessriddleTrainingNext.mockResolvedValueOnce({ ...puzzle, source });
@@ -838,9 +840,7 @@ test.each(["tactics", "mistakes"] as const)(
         fill(sessions);
         api.chessriddleTrainingSubmit.mockRejectedValueOnce("engineTimeout");
         await sessions.submit("tab");
-        expect(sessions.actions("tab")).toEqual(["next"]);
-        await sessions.retry("tab");
-        expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(1);
+        expect(sessions.actions("tab")).toEqual(["retry", "next"]);
         api.chessriddleTrainingNext.mockResolvedValueOnce({ ...puzzle, id: 2, source });
         await sessions.next("tab");
         expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
@@ -856,6 +856,271 @@ test.each(["tactics", "mistakes"] as const)(
         expect(sessions.get("tab")?.puzzle?.id).toBe(2);
     },
 );
+
+test("Retry after engineTimeout sends the same line under its key; its verdict lifts the exclusion", async () => {
+    const { api, sessions } = fixture();
+    api.chessriddleTrainingNext.mockResolvedValueOnce({ ...puzzle, source: "mistakes" });
+    await sessions.next("tab", "mistakes");
+    fill(sessions);
+    api.chessriddleTrainingSubmit.mockRejectedValueOnce("engineTimeout");
+    await sessions.submit("tab");
+    expect(sessions.get("tab")?.timedOutMistakeIds).toEqual([1]);
+    await sessions.retry("tab");
+    const [[first], [second]] = api.chessriddleTrainingSubmit.mock.calls;
+    expect(second).toBe(first);
+    expect(sessions.get("tab")).toMatchObject({
+        phase: "verdict",
+        error: null,
+        failedOperation: null,
+        timedOutMistakeIds: [],
+    });
+});
+
+test("a puzzle request that timed out offers only Next", async () => {
+    const { api, sessions } = fixture();
+    api.chessriddleTrainingNext.mockRejectedValueOnce("engineTimeout");
+    await sessions.next("tab");
+    expect(sessions.actions("tab")).toEqual(["next"]);
+});
+
+test("a puzzle the website could not check offers only Next", async () => {
+    const { api, sessions } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    api.chessriddleTrainingSubmit.mockRejectedValueOnce("evaluationUnverifiable");
+    await sessions.submit("tab");
+    expect(sessions.actions("tab")).toEqual(["next"]);
+    await sessions.retry("tab");
+    expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(1);
+    // Nothing is waited for, so leaving changes nothing.
+    sessions.leave("tab");
+    expect(sessions.get("tab")?.error).toBe("evaluationUnverifiable");
+});
+
+describe("a line the website still analyses", () => {
+    const pending = { phase: "error", error: "evaluationPending", failedOperation: "submit" };
+    const timedOut = { phase: "error", error: "engineTimeout", failedOperation: "submit" };
+    beforeEach(() => {
+        vi.useFakeTimers();
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+    async function waiting() {
+        const setup = fixture();
+        await setup.sessions.next("tab");
+        fill(setup.sessions);
+        setup.api.chessriddleTrainingSubmit.mockRejectedValue("evaluationPending");
+        await setup.sessions.submit("tab");
+        expect(setup.sessions.get("tab")).toMatchObject(pending);
+        expect(setup.sessions.actions("tab")).toEqual(["next"]);
+        const signInAsOther = async () => {
+            setup.readAccount.mockResolvedValue({
+                status: "connected",
+                account: {
+                    handle: "other",
+                    user_id: "user-other",
+                    tactic_rating: 1700,
+                    positional_rating: null,
+                },
+                durability_uncertain: false,
+            });
+            setup.summary.reset();
+            await setup.summary.load();
+        };
+        return { ...setup, signInAsOther };
+    }
+
+    /** The wait is over: the next submission shows that it is on its way. */
+    async function showsItsWay(
+        { api, sessions }: ReturnType<typeof fixture>,
+        send: () => Promise<void>,
+    ) {
+        const answer = deferred<TrainingVerdict>();
+        api.chessriddleTrainingSubmit.mockReturnValueOnce(answer.promise);
+        const sending = send();
+        expect(sessions.get("tab")).toMatchObject({ phase: "submitting", error: null });
+        answer.resolve(verdict);
+        await sending;
+        expect(sessions.get("tab")?.phase).toBe("verdict");
+    }
+
+    test("is sent again by itself under its key, with its message and Next, until the verdict", async () => {
+        const { api, sessions, summary } = await waiting();
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS - 1);
+        expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(2);
+        expect(sessions.get("tab")).toMatchObject(pending);
+        const answer = deferred<TrainingVerdict>();
+        api.chessriddleTrainingSubmit.mockReturnValueOnce(answer.promise);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        // On its way: the view stays as it was.
+        expect(sessions.get("tab")).toMatchObject(pending);
+        expect(sessions.actions("tab")).toEqual(["next"]);
+        answer.resolve(verdict);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sessions.get("tab")).toMatchObject({
+            phase: "verdict",
+            error: null,
+            failedOperation: null,
+        });
+        expect(summary.get().attempts).toBe(1);
+        const calls = api.chessriddleTrainingSubmit.mock.calls;
+        expect(calls).toHaveLength(3);
+        for (const [request] of calls) expect(request).toBe(calls[0][0]);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS * 2);
+        expect(calls).toHaveLength(3);
+    });
+
+    test("becomes a timeout with Retry after the longest wait, and Retry waits anew", async () => {
+        const { api, sessions, tick } = await waiting();
+        tick(EVALUATION_MAX_WAIT_MS - EVALUATION_RETRY_MS);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        expect(sessions.get("tab")).toMatchObject(pending);
+        tick(1);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        expect(sessions.get("tab")).toMatchObject(timedOut);
+        expect(sessions.actions("tab")).toEqual(["retry", "next"]);
+        expect(vi.getTimerCount()).toBe(0);
+        await sessions.retry("tab");
+        expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(4);
+        expect(sessions.get("tab")).toMatchObject(pending);
+    });
+
+    test("a verdict shows the board after the start position", async () => {
+        const { api, sessions } = await waiting();
+        sessions.step("tab", "first");
+        expect(sessions.get("tab")?.atStart).toBe(true);
+        api.chessriddleTrainingSubmit.mockResolvedValueOnce(verdict);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        expect(sessions.get("tab")).toMatchObject({ phase: "verdict", atStart: false });
+    });
+
+    test("a too-short line ends the wait and can be extended", async () => {
+        const setup = await waiting();
+        const { api, sessions } = setup;
+        api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+            ...verdict,
+            tooShort: true,
+            correctVariation: [],
+        });
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        expect(sessions.get("tab")).toMatchObject({ phase: "solving", error: null });
+        sessions.append("tab", "f1c4");
+        await showsItsWay(setup, () => sessions.submit("tab"));
+    });
+
+    test("another failure ends the wait and offers its own way on", async () => {
+        const setup = await waiting();
+        const { api, sessions } = setup;
+        api.chessriddleTrainingSubmit.mockRejectedValueOnce("network");
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        expect(sessions.get("tab")).toMatchObject({ phase: "error", error: "network" });
+        expect(sessions.actions("tab")).toEqual(["retry"]);
+        expect(vi.getTimerCount()).toBe(0);
+        await showsItsWay(setup, () => sessions.retry("tab"));
+    });
+
+    test("Next ends the wait, also while the line is on its way", async () => {
+        const setup = await waiting();
+        const { api, sessions } = setup;
+        const answer = deferred<TrainingVerdict>();
+        api.chessriddleTrainingSubmit.mockReturnValueOnce(answer.promise);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        api.chessriddleTrainingNext.mockResolvedValueOnce({ ...puzzle, id: 2 });
+        await sessions.next("tab");
+        answer.reject("evaluationPending");
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS * 2);
+        expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(2);
+        expect(sessions.get("tab")).toMatchObject({ phase: "solving", error: null });
+        expect(sessions.get("tab")?.puzzle?.id).toBe(2);
+        fill(sessions);
+        await showsItsWay(setup, () => sessions.submit("tab"));
+    });
+
+    test("closing the tab ends the wait", async () => {
+        const { sessions } = await waiting();
+        sessions.remove("tab");
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test("leaving Training ends the wait and keeps the line for Retry", async () => {
+        const { sessions } = await waiting();
+        sessions.leave("tab");
+        expect(vi.getTimerCount()).toBe(0);
+        expect(sessions.get("tab")).toMatchObject(timedOut);
+        expect(sessions.actions("tab")).toEqual(["retry", "next"]);
+    });
+
+    test("Retry after leaving takes the answer that is still on its way, and counts it once", async () => {
+        const { api, sessions, summary, recorder } = await waiting();
+        const answer = deferred<TrainingVerdict>();
+        api.chessriddleTrainingSubmit.mockReturnValueOnce(answer.promise);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        sessions.leave("tab");
+        const retrying = sessions.retry("tab");
+        expect(sessions.get("tab")).toMatchObject({ phase: "submitting", error: null });
+        answer.resolve(verdict);
+        await retrying;
+        expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(2);
+        expect(sessions.get("tab")?.phase).toBe("verdict");
+        expect(summary.get().attempts).toBe(1);
+        expect(recorder.append).toHaveBeenCalledTimes(1);
+    });
+
+    test("Retry after leaving goes on waiting when the line is still analysed", async () => {
+        const { api, sessions } = await waiting();
+        const answer = deferred<TrainingVerdict>();
+        api.chessriddleTrainingSubmit.mockReturnValueOnce(answer.promise);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        sessions.leave("tab");
+        const retrying = sessions.retry("tab");
+        answer.reject("evaluationPending");
+        await retrying;
+        expect(sessions.get("tab")).toMatchObject(pending);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(3);
+    });
+
+    test("Retry for another account loads a puzzle and drops the answer still on its way", async () => {
+        const { api, sessions, signInAsOther } = await waiting();
+        const answer = deferred<TrainingVerdict>();
+        api.chessriddleTrainingSubmit.mockReturnValueOnce(answer.promise);
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        sessions.leave("tab");
+        await signInAsOther();
+        api.chessriddleTrainingNext.mockResolvedValueOnce({ ...puzzle, id: 2 });
+        await sessions.retry("tab");
+        answer.resolve(verdict);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sessions.get("tab")).toMatchObject({ phase: "solving", verdict: null });
+        expect(sessions.get("tab")?.puzzle?.id).toBe(2);
+    });
+
+    test("a submission from before Training was left is not waited for", async () => {
+        const { api, sessions } = fixture();
+        await sessions.next("tab");
+        fill(sessions);
+        const answer = deferred<TrainingVerdict>();
+        api.chessriddleTrainingSubmit.mockReturnValueOnce(answer.promise);
+        const submitting = sessions.submit("tab");
+        await vi.advanceTimersByTimeAsync(0);
+        sessions.leave("tab");
+        answer.reject("evaluationPending");
+        await submitting;
+        expect(sessions.get("tab")).toMatchObject(timedOut);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test("is not sent for another account", async () => {
+        const { api, sessions, signInAsOther } = await waiting();
+        await signInAsOther();
+        await vi.advanceTimersByTimeAsync(EVALUATION_RETRY_MS);
+        expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(1);
+        expect(sessions.get("tab")).toMatchObject(timedOut);
+    });
+});
 
 test("timed-out mistake exclusions drop the oldest id at fifty", async () => {
     const { api, sessions } = fixture();
@@ -915,7 +1180,7 @@ test("availability on remount cannot strand a submit and count errors cannot rep
     await sessions.submit("tab");
     api.chessriddleMistakeCount.mockRejectedValueOnce("network");
     await sessions.refreshMistakeCount("tab");
-    expect(sessions.actions("tab")).toEqual(["next"]);
+    expect(sessions.actions("tab")).toEqual(["retry", "next"]);
     expect(sessions.get("tab")?.mistakeCountError).toBe("network");
 });
 

@@ -100,7 +100,8 @@ export default function TrainingActionDock({
       {retry && (
         <Button
           className={classes.primary}
-          variant={onSkip ? "default" : undefined}
+          // The way on is the primary action, and the one Enter takes.
+          variant={onSkip || next ? "default" : undefined}
           disabled={skipped}
           size="md"
           radius="xl"

@@ -8,6 +8,9 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - A puzzle line that ends with an opponent move is submitted at once, without the "Incomplete variation" question. If a correct line is too short, the puzzle stays open and you add the missing moves.
 - After "Your line is too short", the message that the move limit has been reached no longer stays on screen.
+- When the engine takes too long to check your line, "Retry" sends the same line again, beside "Next puzzle" or "Next exercise". Before, you could only go on.
+- When chessriddle.com is still analyzing your line, Studio says so, keeps the line on the board and shows the result by itself as soon as it is there. You can go on at any time.
+- When a puzzle can't be checked reliably, Studio says that it has been removed and that your attempt doesn't count.
 
 ## 1.22.0
 

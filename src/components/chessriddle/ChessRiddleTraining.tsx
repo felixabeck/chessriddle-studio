@@ -328,7 +328,15 @@ export default function ChessRiddleTraining({
         </>
       )}
       {state.available === false && <TrainingError id={id} error="unavailable" />}
-      {state.error && !skip && <TrainingError id={id} error={state.error} />}
+      {state.error === "evaluationPending" ? (
+        // Not a failure: the line is sent again by itself until its verdict is there.
+        <Group role="status" wrap="nowrap">
+          <Loader size="sm" />
+          <Text>{trainingErrorMessage(state.error, t)}</Text>
+        </Group>
+      ) : (
+        state.error && !skip && <TrainingError id={id} error={state.error} />
+      )}
       {skip && <Text role="status">{t("TrainingRun.NoPuzzle")}</Text>}
       {!run && state.error === "noMatch" && settings.status === "ready" && (
         <Button onClick={() => setSettingsOpen(true)}>{t("Training.Settings.Title")}</Button>

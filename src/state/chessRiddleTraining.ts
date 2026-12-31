@@ -455,7 +455,23 @@ type Entry = {
     record: CoachRecord | null;
     /** The training session whose exercises this tab solves; null in the Puzzles tab. */
     run: SessionRun | null;
+    /**
+     * When the website first answered that it still analyses the shown submission; null while
+     * nothing is waited for. The submission is sent again until its verdict is there.
+     */
+    waitingSince: number | null;
+    /** The next resend of that submission; every other request of the tab replaces it. */
+    waitTimer: ReturnType<typeof setTimeout> | null;
+    /** The submission in flight may be waited for: Training was not left since it was sent. */
+    mayWait: boolean;
 };
+/**
+ * How often the website asks for a line it still analyses to be sent again, and how long it may
+ * take: its own `EVALUATION_PENDING_RETRY_AFTER_SECONDS` and `EVALUATION_PENDING_MAX_WAIT_SECONDS`.
+ */
+export const EVALUATION_RETRY_MS = 15_000;
+export const EVALUATION_MAX_WAIT_MS = 2_540_000;
+
 const retryable = new Set<AccountError>([
     "network",
     "server",
@@ -467,6 +483,13 @@ const retryable = new Set<AccountError>([
     // An upgrade or the next day lifts the limit, and an unlocked keyring answers again.
     "dailyLimit",
     "storage",
+]);
+
+/** The website gave no verdict on the submitted line and does not reserve the puzzle any more. */
+const withoutVerdict = new Set<AccountError>([
+    "engineTimeout",
+    "evaluationPending",
+    "evaluationUnverifiable",
 ]);
 
 const freshAnswer = {
@@ -562,6 +585,9 @@ export function createChessRiddleTrainingSessions(
                 inflight: null,
                 record: null,
                 run: null,
+                waitingSince: null,
+                waitTimer: null,
+                mayWait: false,
             });
         return entries.get(tabId)!;
     };
@@ -758,7 +784,12 @@ export function createChessRiddleTrainingSessions(
     };
     const current = (tabId: string, entry: Entry, identity: symbol) =>
         entries.get(tabId) === entry && entry.request === identity;
+    const clearWaitTimer = (entry: Entry) => {
+        if (entry.waitTimer !== null) clearTimeout(entry.waitTimer);
+        entry.waitTimer = null;
+    };
     const begin = (entry: Entry) => {
+        clearWaitTimer(entry);
         const identity = Symbol("training request");
         entry.request = identity;
         return identity;
@@ -773,9 +804,11 @@ export function createChessRiddleTrainingSessions(
         return error;
     };
     const failure = (entry: Entry, operation: Operation, cause: unknown) => {
-        const error = handleAccountError(cause);
+        publishFailure(entry, operation, handleAccountError(cause));
+    };
+    const publishFailure = (entry: Entry, operation: Operation, error: AccountError) => {
         let timedOutMistakeIds = entry.state.timedOutMistakeIds;
-        if (error === "engineTimeout" && entry.state.puzzle?.source === "mistakes") {
+        if (withoutVerdict.has(error) && entry.state.puzzle?.source === "mistakes") {
             timedOutMistakeIds = [
                 ...timedOutMistakeIds.filter((id) => id !== entry.state.puzzle!.id),
                 entry.state.puzzle.id,
@@ -823,6 +856,7 @@ export function createChessRiddleTrainingSessions(
         const entry = entries.get(tabId);
         if (!entry || entry.state.phase === "submitting") return;
         const identity = begin(entry);
+        entry.waitingSince = null;
         const selectedSource = source ?? entry.state.source;
         const selectedMode = mode ?? entry.state.mode;
         const fetchMode = trainingFetchMode(selectedSource, selectedMode);
@@ -951,6 +985,37 @@ export function createChessRiddleTrainingSessions(
             if (entry.request === identity) entry.request = null;
         }
     };
+    // Only a known other account rules the submission out: a new sign-in goes through `resume`,
+    // and a profile that could not be read must not cost the player the answer.
+    const sameAccount = (entry: Entry) => {
+        const { userId } = summary.get();
+        return !userId || !entry.submittedBy || userId === entry.submittedBy;
+    };
+    /** Ends the wait for a verdict; the player can still send the line again. */
+    const stopWaiting = (entry: Entry) => {
+        clearWaitTimer(entry);
+        if (entry.waitingSince === null) return;
+        entry.waitingSince = null;
+        publishFailure(entry, "submit", "engineTimeout");
+    };
+    /**
+     * The website still analyses the submitted line: sends it again after its delay, under the same
+     * key, so that it counts once. After the longest wait it is a timeout like any other.
+     */
+    const waitForEvaluation = (tabId: string, entry: Entry) => {
+        entry.waitingSince ??= now();
+        if (now() - entry.waitingSince + EVALUATION_RETRY_MS > EVALUATION_MAX_WAIT_MS) {
+            stopWaiting(entry);
+            return;
+        }
+        publishFailure(entry, "submit", "evaluationPending");
+        entry.waitTimer = setTimeout(() => {
+            entry.waitTimer = null;
+            const { frozenSubmission } = entry.state;
+            if (frozenSubmission && sameAccount(entry)) void send(tabId, entry, frozenSubmission);
+            else stopWaiting(entry);
+        }, EVALUATION_RETRY_MS);
+    };
     const send = (tabId: string, entry: Entry, request: TrainingSubmission) => {
         const settled = sendOnce(tabId, entry, request);
         entry.inflight = settled;
@@ -977,21 +1042,24 @@ export function createChessRiddleTrainingSessions(
         };
         const record = entry.record;
         const accountIdentity = summary.identity();
+        entry.mayWait = true;
         // No classify request can be pending: an unclassified puzzle is never submitted.
         entry.hintRequest = null;
-        publish(entry, {
-            phase: "submitting",
-            error: null,
-            failedOperation: null,
-            frozenSubmission: request,
-            // It spoke about a move before this answer, and a too-short line lifts the move limit.
-            inputNotice: null,
-            ...LEFT_START,
-            hint: null,
-            hintPending: false,
-            hintError: null,
-            replacement: null,
-        });
+        // A line that is waited for keeps its message, its board and Next while it is sent again.
+        if (entry.waitingSince === null)
+            publish(entry, {
+                phase: "submitting",
+                error: null,
+                failedOperation: null,
+                frozenSubmission: request,
+                // It spoke about a move before this answer, and a too-short line lifts the move limit.
+                inputNotice: null,
+                ...LEFT_START,
+                hint: null,
+                hintPending: false,
+                hintError: null,
+                replacement: null,
+            });
         try {
             // Otherwise the website would still rate this answer. The player has given it, so it is
             // sent also when the tab is left while the report is on its way.
@@ -1003,6 +1071,7 @@ export function createChessRiddleTrainingSessions(
             const coachAttemptPending =
                 submitted !== null && recordAttempt(tabId, entry, record, submitted, verdict);
             if (!current(tabId, entry, identity)) return;
+            entry.waitingSince = null;
             let solutionMarks: SolutionMarks | null = null;
             if (!verdict.tooShort && entry.state.puzzle && entry.state.treeStore) {
                 const { puzzle, treeStore } = entry.state;
@@ -1031,7 +1100,15 @@ export function createChessRiddleTrainingSessions(
                 opening: verdict.tooShort ? entry.state.opening : null,
                 // The website keeps this puzzle's choice from the first submission on.
                 ...(verdict.tooShort && fixedChoice(verdict.rated, entry.state.source)),
+                error: null,
+                failedOperation: null,
+                // The player may have stepped back while the line was waited for.
+                ...LEFT_START,
                 frozenSubmission: null,
+                // Checked after all: a mistake that timed out before may be asked again.
+                timedOutMistakeIds: entry.state.timedOutMistakeIds.filter(
+                    (id) => id !== request.puzzleId,
+                ),
             });
             if (verdict.tooShort) {
                 // Help shown before the choice was known, or moves switched on meanwhile.
@@ -1039,7 +1116,13 @@ export function createChessRiddleTrainingSessions(
                 applyShownMoves(entry);
             }
         } catch (cause) {
-            if (current(tabId, entry, identity)) failure(entry, "submit", cause);
+            if (!current(tabId, entry, identity)) return;
+            const pending = new ChessRiddleCommandError(cause).code === "evaluationPending";
+            if (pending && entry.mayWait) waitForEvaluation(tabId, entry);
+            else {
+                entry.waitingSince = null;
+                failure(entry, "submit", pending ? "engineTimeout" : cause);
+            }
         } finally {
             if (entry.request === identity) entry.request = null;
         }
@@ -1173,20 +1256,17 @@ export function createChessRiddleTrainingSessions(
     };
     const retry = async (tabId: string) => {
         const entry = entries.get(tabId);
-        if (
-            !entry ||
-            entry.state.phase !== "error" ||
-            !entry.state.error ||
-            (entry.state.failedOperation !== "availability" && !retryable.has(entry.state.error))
-        )
-            return;
-        const { userId } = summary.get();
-        // Only a known other account rules the submission out: a new sign-in goes through `resume`,
-        // and a profile that could not be read must not cost the player the answer.
-        const sameAccount = !userId || !entry.submittedBy || userId === entry.submittedBy;
-        if (entry.state.failedOperation === "submit" && entry.state.frozenSubmission)
-            await (sameAccount ? send(tabId, entry, entry.state.frozenSubmission) : next(tabId));
-        else if (entry.state.failedOperation === "next") await next(tabId);
+        if (!entry || !actions(tabId).includes("retry")) return;
+        if (entry.state.failedOperation === "submit" && entry.state.frozenSubmission) {
+            if (!sameAccount(entry)) await next(tabId);
+            else if (entry.inflight) {
+                // Still on its way from before Training was left. A second one would be answered with
+                // the same verdict, and the attempt would count twice here.
+                entry.mayWait = true;
+                publish(entry, { phase: "submitting", error: null, failedOperation: null });
+                await entry.inflight;
+            } else await send(tabId, entry, entry.state.frozenSubmission);
+        } else if (entry.state.failedOperation === "next") await next(tabId);
         else if (entry.state.failedOperation === "availability") await available(tabId);
     };
     /**
@@ -1216,7 +1296,10 @@ export function createChessRiddleTrainingSessions(
         if (!state) return [];
         if (state.phase === "error") {
             if (state.failedOperation === "availability") return ["retry"];
-            if (state.error === "engineTimeout") return ["next"];
+            // The website released the line, so it can be sent again under its own key.
+            if (state.error === "engineTimeout" && state.failedOperation === "submit")
+                return ["retry", "next"];
+            if (state.error && withoutVerdict.has(state.error)) return ["next"];
             if (state.error === "invalidRequest" && state.failedOperation === "submit")
                 return ["next"];
             return state.error && retryable.has(state.error) ? ["retry"] : [];
@@ -1289,12 +1372,15 @@ export function createChessRiddleTrainingSessions(
             if (!entry) return;
             endRecord(entry);
             entry.run = null;
+            entry.mayWait = false;
+            stopWaiting(entry);
         },
         remove(tabId: string) {
             const entry = entries.get(tabId);
             if (entry) {
                 endRecord(entry);
                 disposeTree(entry);
+                clearWaitTimer(entry);
             }
             entries.delete(tabId);
             entry?.listeners.clear();

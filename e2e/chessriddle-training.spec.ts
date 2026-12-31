@@ -2516,6 +2516,8 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 ["updateRequired", "Training.Error.UpdateRequired"],
                 ["rateLimited", "Training.Error.RateLimited"],
                 ["engineTimeout", "Training.Error.EngineTimeout"],
+                ["evaluationPending", "Training.Error.EvaluationPending"],
+                ["evaluationUnverifiable", "Training.Error.EvaluationUnverifiable"],
                 ["engineBusy", "Training.Error.EngineBusy"],
                 ["engineUnavailable", "Training.Error.EngineUnavailable"],
                 ["network", "Training.Error.Network"],
@@ -2595,11 +2597,21 @@ for (const locale of ["en-US", "de-DE"] as const) {
                                 .at(-1)?.args,
                     );
                     expect(after).toEqual(before);
-                } else if (error === "engineTimeout") {
+                } else if (
+                    ["engineTimeout", "evaluationPending", "evaluationUnverifiable"].includes(error)
+                ) {
                     await expect(
                         panel.getByRole("button", { name: text("Training.Retry"), exact: true }),
-                    ).toHaveCount(0);
-                    await captureTraining(page, panel, `${locale}-engine-timeout.png`);
+                    ).toHaveCount(error === "engineTimeout" ? 1 : 0);
+                    // Waiting for the website is a status, not a failure.
+                    await expect(
+                        panel.getByRole("alert").filter({ hasText: text(key) }),
+                    ).toHaveCount(error === "evaluationPending" ? 0 : 1);
+                    await expect(
+                        panel.getByRole("status").filter({ hasText: text(key) }),
+                    ).toHaveCount(error === "evaluationPending" ? 1 : 0);
+                    const name = error.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+                    await captureTraining(page, panel, `${locale}-${name}.png`);
                     await page.evaluate(
                         (commands) => window.__E2E_TAURI__.configure({ commands }),
                         commands,

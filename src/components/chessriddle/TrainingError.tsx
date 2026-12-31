@@ -14,6 +14,8 @@ export function trainingErrorMessage(error: AccountError, t: TFunction): string 
     updateRequired: t("Training.Error.UpdateRequired"),
     rateLimited: t("Training.Error.RateLimited"),
     engineTimeout: t("Training.Error.EngineTimeout"),
+    evaluationPending: t("Training.Error.EvaluationPending"),
+    evaluationUnverifiable: t("Training.Error.EvaluationUnverifiable"),
     engineBusy: t("Training.Error.EngineBusy"),
     engineUnavailable: t("Training.Error.EngineUnavailable"),
     submissionInProgress: t("Training.Error.SubmissionInProgress"),

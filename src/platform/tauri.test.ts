@@ -264,6 +264,8 @@ test.each([
         "invalidRequest",
         "submissionInProgress",
         "engineTimeout",
+        "evaluationPending",
+        "evaluationUnverifiable",
         "engineBusy",
         "engineUnavailable",
     ]) {
@@ -435,6 +437,8 @@ test.each([
         "invalidRequest",
         "submissionInProgress",
         "engineTimeout",
+        "evaluationPending",
+        "evaluationUnverifiable",
         "engineBusy",
         "engineUnavailable",
         "goldRequired",

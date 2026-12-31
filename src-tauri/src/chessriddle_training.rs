@@ -2005,7 +2005,11 @@ pub(crate) fn server_error(status: u16, body: &[u8]) -> AccountError {
             AccountError::UpdateRequired
         }
         (409, Some("submission_in_progress")) => AccountError::SubmissionInProgress,
-        (_, Some("ENGINE_TIMEOUT")) => AccountError::EngineTimeout,
+        (_, Some("ENGINE_TIMEOUT")) => match reason {
+            Some("evaluation_pending") => AccountError::EvaluationPending,
+            Some("evaluation_unverifiable") => AccountError::EvaluationUnverifiable,
+            _ => AccountError::EngineTimeout,
+        },
         (_, Some("ENGINE_BUSY")) => AccountError::EngineBusy,
         (_, Some("ENGINE_UNAVAILABLE")) => AccountError::EngineUnavailable,
         (401, _) => AccountError::Authentication,
@@ -4294,6 +4298,21 @@ mod tests {
             (
                 504,
                 json!({"error":{"code":"ENGINE_TIMEOUT","message":"Engine timed out","details":null}}),
+                AccountError::EngineTimeout,
+            ),
+            (
+                503,
+                json!({"error":{"code":"ENGINE_TIMEOUT","message":"Engine timed out","details":{"reason":"evaluation_pending","retry_after_seconds":15,"retry_after":15}}}),
+                AccountError::EvaluationPending,
+            ),
+            (
+                503,
+                json!({"error":{"code":"ENGINE_TIMEOUT","message":"Engine timed out","details":{"reason":"evaluation_unverifiable"}}}),
+                AccountError::EvaluationUnverifiable,
+            ),
+            (
+                503,
+                json!({"error":{"code":"ENGINE_TIMEOUT","message":"Engine timed out","details":{"reason":"a_later_reason"}}}),
                 AccountError::EngineTimeout,
             ),
             (

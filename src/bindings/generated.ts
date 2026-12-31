@@ -3893,7 +3893,15 @@ export type AccountCompletion = { id: string; request: AccountImportRequest; pro
  * long history failed after `publication` was cleared for it.
  */
 stored: boolean; committedDatabase: DatabaseHandle | null; deletionPending: boolean; importing: boolean }
-export type AccountError = "noMatch" | "notConnected" | "dailyLimit" | "updateRequired" | "invalidRequest" | "submissionInProgress" | "engineTimeout" | "engineBusy" | "engineUnavailable" | "unavailable" | "busy" | "storage" | "network" | "rateLimited" | "server" | "invalidGrant" | "authentication" | "invalidLink" | "browser" | "alreadyConnected" | 
+export type AccountError = "noMatch" | "notConnected" | "dailyLimit" | "updateRequired" | "invalidRequest" | "submissionInProgress" | "engineTimeout" | 
+/**
+ * The website still analyses the submitted line; the same submission gets its verdict later.
+ */
+"evaluationPending" | 
+/**
+ * The website could not check the puzzle and has withdrawn it; the attempt does not count.
+ */
+"evaluationUnverifiable" | "engineBusy" | "engineUnavailable" | "unavailable" | "busy" | "storage" | "network" | "rateLimited" | "server" | "invalidGrant" | "authentication" | "invalidLink" | "browser" | "alreadyConnected" | 
 /**
  * The account's plan does not include this.
  */

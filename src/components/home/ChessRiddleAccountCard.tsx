@@ -152,6 +152,8 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
     invalidRequest: t("Home.ChessRiddle.Error.Server"),
     submissionInProgress: t("Home.ChessRiddle.Error.Server"),
     engineTimeout: t("Home.ChessRiddle.Error.Server"),
+    evaluationPending: t("Home.ChessRiddle.Error.Server"),
+    evaluationUnverifiable: t("Home.ChessRiddle.Error.Server"),
     engineBusy: t("Home.ChessRiddle.Error.Server"),
     engineUnavailable: t("Home.ChessRiddle.Error.Server"),
     unavailable: t("Home.ChessRiddle.Error.Server"),

@@ -194,6 +194,10 @@ pub(crate) enum AccountError {
     InvalidRequest,
     SubmissionInProgress,
     EngineTimeout,
+    /// The website still analyses the submitted line; the same submission gets its verdict later.
+    EvaluationPending,
+    /// The website could not check the puzzle and has withdrawn it; the attempt does not count.
+    EvaluationUnverifiable,
     EngineBusy,
     EngineUnavailable,
     Unavailable,

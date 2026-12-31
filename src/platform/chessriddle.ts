@@ -12,6 +12,8 @@ const accountErrors: Record<AccountError, true> = {
     invalidRequest: true,
     submissionInProgress: true,
     engineTimeout: true,
+    evaluationPending: true,
+    evaluationUnverifiable: true,
     engineBusy: true,
     engineUnavailable: true,
     unavailable: true,

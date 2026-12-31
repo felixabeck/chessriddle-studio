@@ -2549,3 +2549,12 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-31):** "Do everything as you recommend."
 - **Precedent:** Felix's decision of 2026-11-11 for the website and the mobile app (ChessRiddle issue #332).
 - **Date:** 2026-12-31.
+
+## 2026-12-31 — An engine timeout in Training can be retried, as on the website
+
+- **Question:** After an engine timeout Studio offered only the next puzzle. The website lets the player send the line again, waits by itself while the server still analyses it, and says when a puzzle was removed. Should Studio do the same?
+- **Choice (Felix, 2026-12-31, accepting the recommendation):** Yes, in all three cases. Still analysing: the line stays, Studio says so and sends it again by itself, and Next stays available. A plain timeout: Retry beside Next. A puzzle that cannot be checked: Studio says that it was removed and that the attempt does not count, and offers only Next.
+- **Felix's words (verbatim, 2026-12-31):** "Do everything as you recommend."
+- **In the recommendation Felix answered:** the clock of a training session goes on while the player waits, unless they pause. Studio does not go on by itself after a removed puzzle, so that there is time to read the message; the website does.
+- **Ruled out:** A Retry button alone: while the server analyses the player would have to press it again and again, and for a removed puzzle it does nothing.
+- **Date:** 2026-12-31.
