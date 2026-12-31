@@ -196,8 +196,8 @@ test("no other default shares the open-variation shortcut's key", () => {
 });
 
 test("off macOS no shortcut is left to a native menu", () => {
-    expect(firedByNativeMenu("NEW_TAB")).toBe(false);
-    expect(firedByNativeMenu("SAVE_FILE")).toBe(false);
+    expect(firedByNativeMenu("NEW_TAB", "ctrl+t")).toBe(false);
+    expect(firedByNativeMenu("SAVE_FILE", "ctrl+s")).toBe(false);
 });
 
 test("older keymaps gain edit-position, snapshot, and save-to-database defaults and preserve custom overrides", () => {

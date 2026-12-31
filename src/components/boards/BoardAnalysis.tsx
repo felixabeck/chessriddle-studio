@@ -426,7 +426,7 @@ function BoardAnalysis() {
   // Ctrl/Cmd+P also acts from a text field, so it never reaches the webview's own print
   // (WebView2 keeps its browser accelerators); the native macOS menu carries it itself.
   const printKeys = useAtomValue(keyMapAtom).PRINT_GAME.keys;
-  useCommandShortcut(printKeys, openPrint, !firedByNativeMenu("PRINT_GAME"));
+  useCommandShortcut(printKeys, openPrint, !firedByNativeMenu("PRINT_GAME", printKeys));
   useBoardCommands(currentTab?.value, {
     save: requestUserSave,
     saveTo: openSaveTo,
@@ -592,7 +592,11 @@ function BoardAnalysis() {
     if (drilling || treeTab) toggleEditingMode(false);
   }, [drilling, treeTab, toggleEditingMode]);
 
-  useCommandShortcut(keyMap.SAVE_FILE.keys, requestUserSave, !firedByNativeMenu("SAVE_FILE"));
+  useCommandShortcut(
+    keyMap.SAVE_FILE.keys,
+    requestUserSave,
+    !firedByNativeMenu("SAVE_FILE", keyMap.SAVE_FILE.keys),
+  );
   useHotkeyList(
     withKeyboardOwnership([
       [keyMap.UNDO.keys, () => store.getState().undo()],

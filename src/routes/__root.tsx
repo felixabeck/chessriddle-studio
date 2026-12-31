@@ -432,12 +432,12 @@ function RootShell() {
   useCommandShortcut(
     keyMap.OPEN_FILE.keys,
     () => void menuCallbacks.openNewFile(),
-    !firedByNativeMenu("OPEN_FILE"),
+    !firedByNativeMenu("OPEN_FILE", keyMap.OPEN_FILE.keys),
   );
   useCommandShortcut(
     keyMap.PHOTO_GAME.keys,
     () => menuCallbacks.openPhotoGame(),
-    coachEnabled && !firedByNativeMenu("PHOTO_GAME"),
+    coachEnabled && !firedByNativeMenu("PHOTO_GAME", keyMap.PHOTO_GAME.keys),
   );
 
   // A window command like F11, and a held key toggles once. It also acts from a text field or
@@ -450,7 +450,7 @@ function RootShell() {
       toggleFocusMode();
     },
     {
-      enabled: !firedByNativeMenu("TOGGLE_FOCUS_MODE"),
+      enabled: !firedByNativeMenu("TOGGLE_FOCUS_MODE", keyMap.TOGGLE_FOCUS_MODE.keys),
       enableOnFormTags: focusModeKeysAreCommand,
       enableOnContentEditable: focusModeKeysAreCommand,
       preventDefault: true,

@@ -1,5 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { useCommandShortcut } from "@/hooks/useCommandShortcut";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { expect, test, vi } from "vitest";
 vi.mock("@/platform/native", () => ({ platform: () => "macos" }));
@@ -11,8 +12,10 @@ import {
   createKeybindStorage,
   firedByNativeMenu,
   hasCommandModifier,
+  fullscreenShortcut,
   KEYBIND_ACTION_IDS,
   keyMapAtom,
+  MACOS_MENU_KEYS,
   nativeMenuAccelerator,
   shortcutConflicts,
   shortcutHolders,
@@ -69,8 +72,45 @@ test("stored macOS cmd bindings are repaired to meta and written back", () => {
 
 test("native menu accelerators name the Command key cmd", () => {
   expect(nativeMenuAccelerator("meta+t")).toBe("cmd+t");
-  expect(nativeMenuAccelerator("cmd+,")).toBe("cmd+,");
-  expect(nativeMenuAccelerator("ctrl+shift+tab")).toBe("ctrl+shift+tab");
+  expect(nativeMenuAccelerator("ctrl+shift+arrowup")).toBe("ctrl+shift+up");
+  // Fixed entries, Settings with its comma among them.
+  for (const keys of Object.values(MACOS_MENU_KEYS)) expect(nativeMenuAccelerator(keys)).toBe(keys);
+  expect(nativeMenuAccelerator(fullscreenShortcut(true))).toBe("ctrl+cmd+f");
+});
+
+function NewTabListener({ keys, onFire }: { keys: string; onFire: () => void }) {
+  useCommandShortcut(keys, onFire, !firedByNativeMenu("NEW_TAB", keys));
+  return null;
+}
+
+test.each([
+  [{ key: "t", code: "KeyT", metaKey: true }, "cmd+t"],
+  [{ key: "1", code: "Numpad1", metaKey: true }, "cmd+1"],
+  [{ key: "F5", code: "F5" }, "f5"],
+  [{ key: "F24", code: "F24" }, "f24"],
+  [{ key: "PageUp", code: "PageUp", altKey: true }, "alt+pageup"],
+  [{ key: "+", code: "NumpadAdd", metaKey: true }, undefined],
+  [{ key: "ö", code: "Semicolon", metaKey: true }, undefined],
+  [{ key: "<", code: "IntlBackslash", metaKey: true }, undefined],
+  [{ key: "Enter", code: "Enter", metaKey: true }, undefined],
+  [{ key: "Tab", code: "Tab", ctrlKey: true }, undefined],
+  [{ key: "Meta", code: "MetaLeft", metaKey: true }, undefined],
+])("a recorded press %o for New tab has one listener, the menu with %s", (press, accelerator) => {
+  const event = () => new KeyboardEvent("keydown", { ...press, bubbles: true });
+  const keys = recordedHotkey(event())!;
+  expect(nativeMenuAccelerator(keys)).toBe(accelerator);
+
+  const onFire = vi.fn();
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(<NewTabListener keys={keys} onFire={onFire} />));
+  act(() => void document.dispatchEvent(event()));
+  act(() => root.unmount());
+  expect(onFire).toHaveBeenCalledTimes(accelerator === undefined ? 1 : 0);
+});
+
+test("the menu gets no binding of several keys from an earlier build", () => {
+  expect(nativeMenuAccelerator("meta+a+b")).toBeUndefined();
+  expect(firedByNativeMenu("NEW_TAB", "meta+a+b")).toBe(false);
 });
 
 test("only the shortcuts the native macOS menu carries are left to it", () => {
@@ -83,13 +123,13 @@ test("only the shortcuts the native macOS menu carries are left to it", () => {
       "SAVE_FILE",
       "PRINT_GAME",
       "TOGGLE_FOCUS_MODE",
-    ].every((id) => firedByNativeMenu(id as never)),
+    ].every((id) => firedByNativeMenu(id as never, "meta+t")),
   ).toBe(true);
-  expect(firedByNativeMenu("UNDO")).toBe(false);
-  expect(firedByNativeMenu("PROMOTE_VARIATION")).toBe(false);
-  expect(firedByNativeMenu("APPLY_LAYOUT_1")).toBe(false);
-  expect(firedByNativeMenu("APPLY_LAYOUT_2")).toBe(false);
-  expect(firedByNativeMenu("APPLY_LAYOUT_3")).toBe(false);
+  expect(firedByNativeMenu("UNDO", "meta+t")).toBe(false);
+  expect(firedByNativeMenu("PROMOTE_VARIATION", "meta+t")).toBe(false);
+  expect(firedByNativeMenu("APPLY_LAYOUT_1", "meta+t")).toBe(false);
+  expect(firedByNativeMenu("APPLY_LAYOUT_2", "meta+t")).toBe(false);
+  expect(firedByNativeMenu("APPLY_LAYOUT_3", "meta+t")).toBe(false);
 });
 
 test("Print game defaults to Cmd+P on macOS", () => {

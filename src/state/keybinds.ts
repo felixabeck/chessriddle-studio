@@ -34,9 +34,29 @@ export function hasCommandModifier(keys: string): boolean {
         .some((key) => modifiers.includes(key));
 }
 
-/** A stored binding as a native menu accelerator, whose parser accepts "cmd" but not "meta". */
-export function nativeMenuAccelerator(keys: string): string {
-    return replaceKeyToken(keys, "meta", "cmd");
+const NATIVE_MENU_MODIFIERS = ["ctrl", "alt", "shift", "meta", "cmd"];
+
+/**
+ * The keys a macOS menu entry fires on every keyboard layout. The menu's parser drops the keypad's
+ * + - * / and the extra key of ISO keyboards without an error and reads punctuation as the US
+ * character. It also knows Enter and Tab, but turns them into characters those keys do not send.
+ */
+const NATIVE_MENU_KEY =
+    /^([a-z0-9]|f([1-9]|1\d|2[0-4])|up|down|left|right|home|end|pageup|pagedown|space|escape|backspace|delete)$/;
+
+/**
+ * A shortcut as an accelerator of the native macOS menu, whose parser accepts "cmd" but not
+ * "meta"; undefined for a binding the menu cannot fire, which the renderer then handles itself
+ * (`firedByNativeMenu`).
+ */
+export function nativeMenuAccelerator(keys: string): string | undefined {
+    // The one fixed entry with a punctuation key; no action may take it.
+    if (keys === MACOS_MENU_KEYS.settings) return keys;
+    const parts = shortcutParts(keys);
+    const key = parts.pop() ?? "";
+    if (!NATIVE_MENU_KEY.test(key)) return undefined;
+    if (!parts.every((part) => NATIVE_MENU_MODIFIERS.includes(part))) return undefined;
+    return replaceKeyToken([...parts, key].join("+"), "meta", "cmd");
 }
 
 type Keybind = {
@@ -367,11 +387,15 @@ const NATIVE_MENU_ACTIONS: ReadonlySet<KeybindActionId> = new Set([
 ]);
 
 /**
- * Whether the native macOS menu fires this shortcut as its own accelerator, so a renderer hook
- * for it would run the action a second time.
+ * Whether the native macOS menu fires the action's binding `keys` as its own accelerator, so a
+ * renderer hook for it would run the action a second time.
  */
-export function firedByNativeMenu(action: KeybindActionId): boolean {
-    return platform() === "macos" && NATIVE_MENU_ACTIONS.has(action);
+export function firedByNativeMenu(action: KeybindActionId, keys: string): boolean {
+    return (
+        platform() === "macos" &&
+        NATIVE_MENU_ACTIONS.has(action) &&
+        nativeMenuAccelerator(keys) !== undefined
+    );
 }
 
 // Stored keymaps stay `{ [action]: { name, keys } }`; the label key is never persisted.

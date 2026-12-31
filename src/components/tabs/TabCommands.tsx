@@ -672,11 +672,15 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   }, [activeTab, closePageTab, closeTab, pathname]);
 
   const keyMap = useAtomValue(keyMapAtom);
-  useCommandShortcut(keyMap.NEW_TAB.keys, () => newTab(), !firedByNativeMenu("NEW_TAB"));
+  useCommandShortcut(
+    keyMap.NEW_TAB.keys,
+    () => newTab(),
+    !firedByNativeMenu("NEW_TAB", keyMap.NEW_TAB.keys),
+  );
   useCommandShortcut(
     keyMap.NEW_ANALYSIS.keys,
     () => newAnalysis(),
-    !firedByNativeMenu("NEW_ANALYSIS"),
+    !firedByNativeMenu("NEW_ANALYSIS", keyMap.NEW_ANALYSIS.keys),
   );
   useCommandShortcut(keyMap.CLOSE_TAB.keys, closeActiveOrPage);
   useCommandShortcut(keyMap.CYCLE_TABS.keys, () => cycleTabs(), true, { repeat: true });
