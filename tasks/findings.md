@@ -45661,3 +45661,21 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** every published installer since the ChessBase import leaves the notice out. The author asked for it in public.
 * **Fix direction:** ship a third-party notices file in every bundle, with the text from the issue ("Copyright (c) 2026 cbvault Contributors", "Copyright (c) 2026 the oschess-cb-bridge contributors") and those of the other compiled-in dependencies that ask for one, and link it from About. Generate it from the lockfiles so that it cannot go stale. Answer and close issue #22 when a release carries it.
 * **Proof:** the file is in the .deb, the AppImage, the macOS app and the Windows installer, and About opens it.
+
+---
+
+## 2026-12-31 — filed through the inbox spool
+
+### The feedback screenshot test reads an empty canvas in WebKit although the picture is complete
+
+* **ID:** f-20261231-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 52974067415
+* **Repair owner:** 6247f278-629e-43cf-9fbc-db1d40f5f176 on tuxedo-atlas, 2026-12-31T14:13:50Z
+* **Found by:** Claude Code (Opus 5.6), 2026-12-31, remote CI check before a push. First red run, head 4879c49bc, a commit that changes only this ledger.
+* **Where:** `e2e/feedback-screenshot.spec.ts`, `pictureArea`
+* **Defect:** The helper drew the shown `<img>` into a canvas right after `decode()` and once read only zeros. The trace of that run holds a complete, bright, opaque 2880x1800 picture on the same element, so Studio's screenshot was correct. The helper also ignored transparency, so an empty canvas was reported as a dark backdrop.
+* **Failure scenario:** The job e2e (1/5) turns red at random, and every code push from every session is refused.
+* **Fix direction:** Decode the attached PNG's own bytes, as the other pixel tests do, and refuse transparent pixels.
+* **Proof:** The spec passes repeatedly in Chromium and WebKit in the CI container.
+* **Prior art:** f-20261231-01 is another fault of the same spec (a click during a fade), with a different cause.
