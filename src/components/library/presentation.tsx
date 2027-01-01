@@ -2,7 +2,7 @@ import { wrappingButton } from "@/components/common/wrappingButton";
 import { IconAction } from "@/components/common/IconAction";
 import { Badge, Group, Text, type BadgeProps } from "@mantine/core";
 import { FolderSymlink, Pencil, Trash2 } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import { createContext, useContext, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import classes from "./Library.module.css";
 
@@ -108,11 +108,24 @@ export function LibraryDatabaseColumns({
   );
 }
 
+/**
+ * Whether the Library row around a button holds the list's one tab stop. Tab reaches the buttons of
+ * that row only, so it leaves a list of any length after one row; the arrow keys choose the row.
+ */
+export const LibraryRowTabStop = createContext(true);
+
+/** The `tabIndex` of a button inside a Library row. */
+export function useRowButtonTabIndex() {
+  return useContext(LibraryRowTabStop) ? 0 : -1;
+}
+
 /** The pencil of a folder row, of files and of databases alike; its click stays on the icon. */
 export function RenameFolderAction({ onRename }: { onRename: () => void }) {
   const { t } = useTranslation();
+  const tabIndex = useRowButtonTabIndex();
   return (
     <IconAction
+      tabIndex={tabIndex}
       label={t("Library.Folders.Rename", { defaultValue: "Rename folder" })}
       variant="subtle"
       size="sm"
@@ -139,9 +152,11 @@ export function LibraryRowActions({
   onMove?: () => void;
 }) {
   const { t } = useTranslation();
+  const tabIndex = useRowButtonTabIndex();
   return (
     <>
       <IconAction
+        tabIndex={tabIndex}
         label={t("Common.Delete")}
         color="danger"
         className={classes.rowDelete}
@@ -156,6 +171,7 @@ export function LibraryRowActions({
       </IconAction>
       {onMove && (
         <IconAction
+          tabIndex={tabIndex}
           label={t("Files.Move")}
           variant="subtle"
           size="sm"

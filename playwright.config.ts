@@ -391,6 +391,21 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },
         },
         {
+            name: "library-list-position",
+            testMatch: /library-list-position\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },
+        },
+        {
+            // The desktop app renders in WebKitGTK; the list position asserts geometry only.
+            name: "library-list-position-webkit",
+            testMatch: /library-list-position\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1280, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "database-edit-game-data",
             testMatch: /database-edit-game-data\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },

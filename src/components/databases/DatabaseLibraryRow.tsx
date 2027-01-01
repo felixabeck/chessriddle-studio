@@ -2,6 +2,7 @@ import {
   libraryButtonProps,
   libraryClasses,
   LibraryRowActions,
+  useRowButtonTabIndex,
 } from "@/components/library/presentation";
 import { Box, Button, Group, Loader, Stack, Text } from "@mantine/core";
 import { Star } from "lucide-react";
@@ -38,6 +39,7 @@ export function DatabaseLibraryRow({
   onMove?: () => void;
 }) {
   const { t } = useTranslation();
+  const tabIndex = useRowButtonTabIndex();
   const key = databaseHandleKey(item.file);
   const isReference = sameDatabaseHandle(library.referenceDatabase, item.file);
   const transient = item.type === "error" && !!item.transient;
@@ -118,6 +120,7 @@ export function DatabaseLibraryRow({
           <Group justify="space-between" gap="xs" wrap="wrap">
             {item.type === "success" && (
               <IconAction
+                tabIndex={tabIndex}
                 label={t("Databases.Settings.ReferenceDatabase")}
                 pressed={isReference}
                 variant="subtle"
@@ -132,6 +135,7 @@ export function DatabaseLibraryRow({
             <Group gap={4} wrap="wrap" justify="flex-end" ml="auto" miw={0}>
               {item.type === "success" && (
                 <Button
+                  tabIndex={tabIndex}
                   variant="default"
                   miw={0}
                   flex="1 1 auto"

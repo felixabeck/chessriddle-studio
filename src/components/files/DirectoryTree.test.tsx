@@ -8,6 +8,7 @@ import DirectoryTree, { childUnreadableMessage, type LibraryPeer } from "./Direc
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
 import { registerDatabaseDropTargets } from "@/components/library/dropTargets";
+import { stubScrollIntoView } from "@/tests/scrollIntoView";
 import { ctrlClick, dragOnto, wheelClick } from "@/tests/pointer";
 import type { ErrorCategory, WorkspaceEntry } from "@/bindings";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -1472,16 +1473,17 @@ test("a selection, an arrow key and a search letter redraw only the rows they ch
   await show("");
   expect(drawn()).toHaveLength(302);
 
+  // The tab stop goes with the selection until a row has had the focus.
   await act(async () => item("Game 100").click());
-  expect(drawn()).toEqual(["Game 100"]);
+  expect(drawn()).toEqual(["Game folder", "Game 100"]);
   await act(async () => item("Game 200").click());
   expect(drawn()).toEqual(["Game 100", "Game 200"]);
   expect(item("Game 200").getAttribute("aria-selected")).toBe("true");
   expect(item("Game 100").getAttribute("aria-selected")).toBe("false");
 
-  // The tab stop leaves the first row for the focused one.
+  // The tab stop leaves the selected row for the focused one.
   await act(async () => item("Game 10").focus());
-  expect(drawn()).toEqual(["Game folder", "Game 10"]);
+  expect(drawn()).toEqual(["Game 10", "Game 200"]);
   await key(item("Game 10"), "ArrowDown");
   expect(drawn()).toEqual(["Game 10", "Game 11"]);
   expect(document.activeElement).toBe(item("Game 11"));
@@ -1502,4 +1504,100 @@ test("a selection, an arrow key and a search letter redraw only the rows they ch
     "ga",
     expect.objectContaining({ name: "Game 200" }),
   );
+});
+
+test("a list that opens with a selection shows its row once and lets Tab reach only that row", async () => {
+  const files: Entry[] = [
+    { ...directory, children: [] },
+    ...Array.from({ length: 5 }, (_, index) => ({
+      ...rootFile,
+      handle: handle(`return-${index}`),
+      name: `Game ${index}`,
+    })),
+  ];
+  const databaseFolder = (name: string): LibraryPeer => ({
+    type: "databaseFolder",
+    key: name,
+    name,
+    depth: 0,
+    open: false,
+    empty: true,
+    parentKey: null,
+    blockedKeys: [name],
+    onToggle: vi.fn(),
+    onNewFolder: vi.fn(),
+    onRename: vi.fn(),
+    onMove: vi.fn(),
+    onDelete: vi.fn(),
+  });
+  const store = createStore();
+  store.set(fileWorkspaceAtom, handle("return-root"));
+  store.set(expandedDirectoriesAtom, []);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const scrolled: (string | null)[] = [];
+  const restoreScroll = stubScrollIntoView(function (this: Element, options) {
+    scrolled.push(this.getAttribute("aria-label"));
+    expect(options).toEqual({ block: "nearest" });
+  });
+  const show = (listed: Entry[], selected: Entry | null) =>
+    act(async () =>
+      root.render(
+        <Provider store={store}>
+          <DirectoryTree
+            files={listed}
+            selectedFile={selected}
+            setSelectedFile={vi.fn()}
+            onRequestDelete={vi.fn()}
+            onRenameFolder={vi.fn()}
+            search=""
+            filter=""
+            peers={listed.length ? [databaseFolder("Database folder")] : []}
+          />
+        </Provider>,
+      ),
+    );
+  /** The rows Tab reaches, each with the buttons it reaches there. */
+  const reachable = () =>
+    treeitems()
+      .map((row) => [
+        ...(row.tabIndex === 0 ? [row.getAttribute("aria-label")] : []),
+        ...[...row.querySelectorAll("button")]
+          .filter((button) => button.tabIndex === 0)
+          .map((button) => button.getAttribute("aria-label")),
+      ])
+      .filter((stops) => stops.length > 0);
+  try {
+    // The selection is remembered before the files are listed.
+    await show([], files[4]);
+    expect(scrolled).toEqual([]);
+    await show(files, files[4]);
+    expect(scrolled).toEqual(["Game 3"]);
+    expect(reachable()).toEqual([["Game 3", "Common.Delete", "Files.Move"]]);
+
+    // A later listing, or another selection, leaves the list where the player has scrolled it.
+    await show([...files], files[4]);
+    await show([...files], files[2]);
+    expect(scrolled).toEqual(["Game 3"]);
+    expect(reachable()).toEqual([["Game 1", "Common.Delete", "Files.Move"]]);
+
+    // The focus takes the tab stop from the selection, and its row's buttons with it.
+    await act(async () => item("Folder").focus());
+    expect(reachable()).toEqual([
+      ["Folder", "Library.Folders.Rename", "Common.Delete", "Files.Move"],
+    ]);
+    await act(async () => item("Database folder").focus());
+    expect(reachable()).toEqual([
+      [
+        "Database folder",
+        "Files.CreateFolder",
+        "Library.Folders.Rename",
+        "Files.Move",
+        "Library.Folders.Delete",
+      ],
+    ]);
+  } finally {
+    restoreScroll();
+  }
 });

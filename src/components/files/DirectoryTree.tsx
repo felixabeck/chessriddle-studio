@@ -4,6 +4,7 @@ import {
   LibraryTypeBadge,
   libraryClasses,
   LibraryRowActions,
+  LibraryRowTabStop,
   RenameFolderAction,
 } from "@/components/library/presentation";
 import { Box, Group, Text } from "@mantine/core";
@@ -272,7 +273,7 @@ const TreeRow = memo(function TreeRow({
         if (
           node.type === "database" &&
           event.target instanceof HTMLElement &&
-          event.target.matches("button[aria-pressed][tabindex='-1']")
+          event.target.matches("button[data-drag-surface]")
         )
           event.currentTarget.focus({ preventScroll: true });
         if (event.currentTarget === event.target) contextRef.current.setFocusedHandle(handleKey);
@@ -361,131 +362,138 @@ const TreeRow = memo(function TreeRow({
           contextRef.current.openEntry(node);
       }}
     >
-      {node.type === "database" ? (
-        node.content
-      ) : node.type === "databaseFolder" ? (
-        <div className={classes.row}>
-          <div className={classes.name}>
-            {open ? <FolderOpen size={16} /> : <Folder size={16} />}
-            <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
+      <LibraryRowTabStop.Provider value={tabStop}>
+        {node.type === "database" ? (
+          node.content
+        ) : node.type === "databaseFolder" ? (
+          <div className={classes.row}>
+            <div className={classes.name}>
+              {open ? <FolderOpen size={16} /> : <Folder size={16} />}
+              <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
+                {name}
+              </Text>
+            </div>
+            <div className={classes.metadata}>
+              <span aria-hidden />
+              <LibraryTypeBadge>{t("Library.Folder", { defaultValue: "Folder" })}</LibraryTypeBadge>
+            </div>
+            <div className={classes.actions}>
+              <IconAction
+                tabIndex={tabStop ? 0 : -1}
+                label={t("Files.CreateFolder", { defaultValue: "Create folder" })}
+                variant="subtle"
+                size="sm"
+                onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                  event.stopPropagation();
+                  node.onNewFolder();
+                }}
+              >
+                <FolderPlus size={16} aria-hidden />
+              </IconAction>
+              <RenameFolderAction onRename={node.onRename} />
+              <IconAction
+                tabIndex={tabStop ? 0 : -1}
+                label={t("Files.Move")}
+                variant="subtle"
+                size="sm"
+                onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                  event.stopPropagation();
+                  node.onMove();
+                }}
+              >
+                <FolderSymlink size={16} aria-hidden />
+              </IconAction>
+              <IconAction
+                tabIndex={tabStop ? 0 : -1}
+                label={
+                  node.empty
+                    ? t("Library.Folders.Delete", { defaultValue: "Delete folder" })
+                    : t("Library.Folders.DeleteOnlyEmpty", {
+                        defaultValue: "Only an empty folder can be deleted",
+                      })
+                }
+                color="danger"
+                className={libraryClasses.rowDelete}
+                variant="subtle"
+                size="sm"
+                disabled={!node.empty}
+                onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                  event.stopPropagation();
+                  node.onDelete();
+                }}
+              >
+                <Trash2 size={16} aria-hidden />
+              </IconAction>
+            </div>
+          </div>
+        ) : node.type === "unreadable" ? (
+          <Group gap="xs" py={4}>
+            <Text size="sm" className="wrap-anywhere">
               {name}
             </Text>
-          </div>
-          <div className={classes.metadata}>
-            <span aria-hidden />
-            <LibraryTypeBadge>{t("Library.Folder", { defaultValue: "Folder" })}</LibraryTypeBadge>
-          </div>
-          <div className={classes.actions}>
-            <IconAction
-              label={t("Files.CreateFolder", { defaultValue: "Create folder" })}
-              variant="subtle"
-              size="sm"
-              onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                event.stopPropagation();
-                node.onNewFolder();
-              }}
-            >
-              <FolderPlus size={16} aria-hidden />
-            </IconAction>
-            <RenameFolderAction onRename={node.onRename} />
-            <IconAction
-              label={t("Files.Move")}
-              variant="subtle"
-              size="sm"
-              onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                event.stopPropagation();
-                node.onMove();
-              }}
-            >
-              <FolderSymlink size={16} aria-hidden />
-            </IconAction>
-            <IconAction
-              label={
-                node.empty
-                  ? t("Library.Folders.Delete", { defaultValue: "Delete folder" })
-                  : t("Library.Folders.DeleteOnlyEmpty", {
-                      defaultValue: "Only an empty folder can be deleted",
-                    })
-              }
-              color="danger"
-              className={libraryClasses.rowDelete}
-              variant="subtle"
-              size="sm"
-              disabled={!node.empty}
-              onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                event.stopPropagation();
-                node.onDelete();
-              }}
-            >
-              <Trash2 size={16} aria-hidden />
-            </IconAction>
-          </div>
-        </div>
-      ) : node.type === "unreadable" ? (
-        <Group gap="xs" py={4}>
-          <Text size="sm" className="wrap-anywhere">
-            {name}
-          </Text>
-          <Text size="sm" c="danger" className="wrap-anywhere">
-            {childUnreadableMessage(node.category, t)}
-          </Text>
-        </Group>
-      ) : (
-        <div className={classes.row}>
-          <div className={classes.name}>
-            {isDirectory ? (
-              open ? (
-                <FolderOpen size={16} />
+            <Text size="sm" c="danger" className="wrap-anywhere">
+              {childUnreadableMessage(node.category, t)}
+            </Text>
+          </Group>
+        ) : (
+          <div className={classes.row}>
+            <div className={classes.name}>
+              {isDirectory ? (
+                open ? (
+                  <FolderOpen size={16} />
+                ) : (
+                  <Folder size={16} />
+                )
               ) : (
-                <Folder size={16} />
-              )
-            ) : (
-              <FileText size={16} />
-            )}
-            <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
-              {name}
-            </Text>
-            {node.type === "file" && node.metadata.type === "repertoire" && (
-              <TrainingPauseLabel handle={node.handle} />
+                <FileText size={16} />
+              )}
+              <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
+                {name}
+              </Text>
+              {node.type === "file" && node.metadata.type === "repertoire" && (
+                <TrainingPauseLabel handle={node.handle} />
+              )}
+            </div>
+            <div className={classes.metadata}>
+              {node.type === "file" && (
+                <>
+                  <Text size="sm" c="dimmed" className={`${classes.games} wrap-anywhere`}>
+                    <span className={classes.inlineLabel}>{t("Databases.Card.Games")} </span>
+                    <span>{node.numGames}</span>
+                  </Text>
+                  <LibraryTypeBadge>
+                    {t(
+                      FILE_TYPES.find((type) => type.value === node.metadata.type)!.translationKey,
+                    )}
+                  </LibraryTypeBadge>
+                </>
+              )}
+              {isDirectory && (
+                <>
+                  <span aria-hidden />
+                  <LibraryTypeBadge>
+                    {t("Library.Folder", { defaultValue: "Folder" })}
+                  </LibraryTypeBadge>
+                </>
+              )}
+            </div>
+            <div className={classes.actions}>
+              {node.type === "directory" && !isOnlineGamesFolder(node) && canRename && (
+                <RenameFolderAction onRename={() => contextRef.current.onRenameFolder?.(node)} />
+              )}
+              <LibraryRowActions
+                onDelete={() => void contextRef.current.onRequestDelete(node)}
+                onMove={() => contextRef.current.onRequestMove?.(node)}
+              />
+            </div>
+            {node.type === "file" && node.readError && (
+              <Text size="sm" c="danger" className={`${classes.readError} wrap-anywhere`}>
+                {childUnreadableMessage(node.readError, t)}
+              </Text>
             )}
           </div>
-          <div className={classes.metadata}>
-            {node.type === "file" && (
-              <>
-                <Text size="sm" c="dimmed" className={`${classes.games} wrap-anywhere`}>
-                  <span className={classes.inlineLabel}>{t("Databases.Card.Games")} </span>
-                  <span>{node.numGames}</span>
-                </Text>
-                <LibraryTypeBadge>
-                  {t(FILE_TYPES.find((type) => type.value === node.metadata.type)!.translationKey)}
-                </LibraryTypeBadge>
-              </>
-            )}
-            {isDirectory && (
-              <>
-                <span aria-hidden />
-                <LibraryTypeBadge>
-                  {t("Library.Folder", { defaultValue: "Folder" })}
-                </LibraryTypeBadge>
-              </>
-            )}
-          </div>
-          <div className={classes.actions}>
-            {node.type === "directory" && !isOnlineGamesFolder(node) && canRename && (
-              <RenameFolderAction onRename={() => contextRef.current.onRenameFolder?.(node)} />
-            )}
-            <LibraryRowActions
-              onDelete={() => void contextRef.current.onRequestDelete(node)}
-              onMove={() => contextRef.current.onRequestMove?.(node)}
-            />
-          </div>
-          {node.type === "file" && node.readError && (
-            <Text size="sm" c="danger" className={`${classes.readError} wrap-anywhere`}>
-              {childUnreadableMessage(node.readError, t)}
-            </Text>
-          )}
-        </div>
-      )}
+        )}
+      </LibraryRowTabStop.Provider>
     </Box>
   );
 });
@@ -714,7 +722,21 @@ export default function DirectoryTree({
     rowContextRef.current = rowContext;
   });
   const selectedKey = selectedFile ? entryKey(selectedFile) : null;
-  const tabStopKey = focusedHandle ?? (visible[0] ? entryKey(visible[0].entry) : null);
+  const isSelected = (entry: Entry | LibraryPeer) =>
+    entry.type === "database" ? entry.selected : entryKey(entry) === selectedKey;
+  const selectedRow = visible.find(({ entry }) => isSelected(entry));
+  // Until a row has had the focus, the selected row is the tab stop, or the first if none is shown.
+  const initialTabStop = selectedRow ?? visible[0];
+  const tabStopKey = focusedHandle ?? (initialTabStop ? entryKey(initialTabStop.entry) : null);
+  // A page that opens with a remembered selection shows its row. Only the first rows count: a later
+  // listing, search or opened folder must not move the list.
+  const hasShownRowsRef = useRef(false);
+  useLayoutEffect(() => {
+    if (hasShownRowsRef.current || visible.length === 0) return;
+    hasShownRowsRef.current = true;
+    if (selectedRow)
+      rowElementsRef.current.get(entryKey(selectedRow.entry))?.scrollIntoView({ block: "nearest" });
+  }, [visible, selectedRow]);
   const render = ({ entry, depth }: VisibleEntry): React.ReactNode => {
     const key = entryKey(entry);
     const heldOpen = isHeldOpen(entry, filtering);
@@ -730,7 +752,7 @@ export default function DirectoryTree({
               (heldOpen || expanded.includes(fileWorkspaceKey(entry.handle)))
         }
         heldOpen={heldOpen}
-        selected={entry.type === "database" ? entry.selected : key === selectedKey}
+        selected={isSelected(entry)}
         tabStop={key === tabStopKey}
         canRename={onRenameFolder !== undefined}
         contextRef={rowContextRef}
