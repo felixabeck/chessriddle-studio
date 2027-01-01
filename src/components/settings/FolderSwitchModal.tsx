@@ -1,8 +1,9 @@
-import { Button, Group, Stack, Text } from "@mantine/core";
+import { Button, Group, Progress, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { FolderStatus, FolderSwitchGrant, FolderSwitchMode } from "@/bindings";
+import { useProgress } from "@/hooks/useProgress";
 import { normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import AppModal from "../common/AppModal";
@@ -12,6 +13,9 @@ import {
   setPendingFolderSwitch,
   subscribePendingFolderSwitch,
 } from "./folderSwitch";
+
+/** At this progress native code commits the move: from then on it cannot be stopped. */
+const COMMIT_PROGRESS = 100;
 
 function FolderSwitchModal({
   opened,
@@ -30,7 +34,15 @@ function FolderSwitchModal({
   const [pendingMode, setPendingMode] = useState<FolderSwitchMode | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const [stopping, setStopping] = useState(false);
+
   const pending = pendingMode !== null;
+  const { progress, isActive: moving } = useProgress(pendingMode === "move" ? grant?.id.id : null);
+  const stoppable = moving && progress < COMMIT_PROGRESS;
+  const movingText =
+    progress < COMMIT_PROGRESS
+      ? t("Settings.Directories.SwitchDialog.Moving", { percent: Math.floor(progress) })
+      : t("Settings.Directories.SwitchDialog.Finishing");
 
   async function handleCancel() {
     if (pending) return;
@@ -43,6 +55,18 @@ function FolderSwitchModal({
       } catch {
         // Best-effort grant cleanup on cancel.
       }
+    }
+  }
+
+  // The dialog stays until `applyFolderSwitch` answers: native code first removes the copies.
+  async function handleStop() {
+    if (!stoppable || stopping || !grant) return;
+    setStopping(true);
+    try {
+      await tauri.cancelFolderSwitch(grant);
+    } catch (error) {
+      setStopping(false);
+      setErrorMessage(normalizeError(error).message);
     }
   }
 
@@ -72,12 +96,23 @@ function FolderSwitchModal({
       onDone(status);
     } catch (error) {
       const normalized = normalizeError(error);
+      if (normalized.category === "cancelled") {
+        notifications.show({
+          title: t("Settings.Directories.MoveStoppedTitle"),
+          message: t("Settings.Directories.MoveStoppedMessage"),
+        });
+        onDone(null);
+        // The move is over. This only drops its grant, as closing the dialog does.
+        void tauri.cancelFolderSwitch(grant).catch(() => undefined);
+        return;
+      }
       const message = normalized.folderSwitch
         ? folderSwitchFailureMessage(normalized.folderSwitch, t)
         : normalized.message;
       setErrorMessage(message);
     } finally {
       setPendingMode(null);
+      setStopping(false);
     }
   }
 
@@ -96,13 +131,32 @@ function FolderSwitchModal({
             folder: displayName,
           })}
         </Text>
+        {moving && (
+          <div>
+            <Text role="status" size="sm">
+              {movingText}
+            </Text>
+            <Progress
+              value={progress}
+              animated={!stoppable}
+              size="sm"
+              mt="xs"
+              aria-label={movingText}
+            />
+          </div>
+        )}
         {errorMessage && (
           <Text c="danger" role="alert">
             {errorMessage}
           </Text>
         )}
         <Group justify="right">
-          <Button variant="default" onClick={() => void handleCancel()} disabled={pending}>
+          <Button
+            variant="default"
+            onClick={() => void (pending ? handleStop() : handleCancel())}
+            loading={stopping && stoppable}
+            disabled={pending && !stoppable}
+          >
             {t("Common.Cancel")}
           </Button>
           <Button

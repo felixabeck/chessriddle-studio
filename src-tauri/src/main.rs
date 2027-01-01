@@ -6053,7 +6053,7 @@ mod blocking_offload_scans {
             ),
             (
                 "cancel_folder_switch",
-                "drops a pending DialogGrant in memory only",
+                "stops a running move or drops a pending DialogGrant, in memory only",
             ),
             (
                 "issue_engine_binary",

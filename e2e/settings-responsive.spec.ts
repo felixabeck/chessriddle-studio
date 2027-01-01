@@ -1,5 +1,12 @@
 import { test as plain } from "@playwright/test";
-import { assertNothingClipped, assertPageNotClipped, expect, focusWithTab, test } from "./fixtures";
+import {
+    assertNothingClipped,
+    assertPageNotClipped,
+    expect,
+    focusWithTab,
+    releaseHeld,
+    test,
+} from "./fixtures";
 
 test("settings-responsive: preserves keyboard focus at narrow 200% font scale", async ({
     page,
@@ -451,4 +458,95 @@ for (const [mode, cases] of [
             },
         );
     }
+}
+
+for (const { name, fontSize, viewport } of [
+    { name: "narrow", fontSize: 200, viewport: { width: 320, height: 720 } },
+    { name: "wide", fontSize: 100, viewport: { width: 1280, height: 900 } },
+]) {
+    test(`settings-responsive: a folder move shows its progress and can be cancelled (${name})`, async ({
+        page,
+        mockScenario,
+        emitTauriEvent,
+        assertAccessible,
+        assertNoHorizontalOverflow,
+        capture,
+    }) => {
+        await page.addInitScript((size) => {
+            localStorage.setItem("font-size", JSON.stringify(size));
+        }, fontSize);
+        await page.setViewportSize(viewport);
+        const id = "folder-move-grant";
+        await mockScenario({
+            commands: {
+                issue_puzzle_workspace: {
+                    result: {
+                        status: "pending",
+                        grant: { id: { id }, kind: "puzzle" },
+                        displayName: "External disk",
+                        itemCount: 3,
+                    },
+                },
+                get_progress: { result: null },
+                apply_folder_switch: {
+                    hold: true,
+                    error: {
+                        tag: "cancellation",
+                        category: "cancellation",
+                        message: "Cancellation",
+                    },
+                },
+            },
+        });
+        await page.goto("/settings?category=directories");
+        const row = page.locator('[data-setting-id="puzzles-directory"]');
+        await row.getByRole("button", { name: "E2E puzzles" }).click();
+        const dialog = page.getByRole("dialog", { name: "Move existing files?", exact: true });
+        await dialog.getByRole("button", { name: "Move files to new folder", exact: true }).click();
+        const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+        await expect(cancel).toBeDisabled();
+
+        const report = (progress: number, revision: number) =>
+            emitTauriEvent({
+                event: "progress-event",
+                payload: {
+                    id,
+                    generation: "1",
+                    progress,
+                    finished: false,
+                    state: "running",
+                    cleared: false,
+                    revision,
+                },
+            });
+        await report(42.5, 1);
+        await expect(dialog.getByRole("status")).toHaveText("Copying and checking files… 42%");
+        await expect(dialog.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42.5");
+        await expect(cancel).toBeEnabled();
+        await expect(dialog).toHaveCSS("opacity", "1");
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+        await capture(`folder-move-running-${name}`);
+
+        await cancel.click();
+        await expect
+            .poll(() =>
+                page.evaluate(() =>
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .filter(({ command }) => command === "cancel_folder_switch")
+                        .map(({ args }) => args),
+                ),
+            )
+            .toEqual([{ grant: { id: { id }, kind: "puzzle" } }]);
+        await expect(dialog).toBeVisible();
+        await report(100, 2);
+        await expect(dialog.getByRole("status")).toHaveText("Finishing the move…");
+        await expect(cancel).toBeDisabled();
+
+        await releaseHeld(page, "apply_folder_switch");
+        await expect(dialog).toBeHidden();
+        await expect(page.getByText("Your previous folder is still in use.")).toBeVisible();
+        await capture(`folder-move-cancelled-${name}`);
+    });
 }

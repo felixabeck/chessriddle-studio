@@ -98,6 +98,7 @@ fn same_volume_move_preserves_path_refs_and_foreign_files_stay() {
         &prepared,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap();
     assert_eq!(status.display_name, "dst-dbs");
@@ -185,6 +186,7 @@ fn volume_identity_decides_rename_vs_copy_and_exdev_falls_back_to_copy() {
         &prepared,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap();
     assert_eq!(status.display_name, "dst-exdev");
@@ -276,6 +278,7 @@ fn copy_mode_verifies_and_rebinds_ecsi_and_integrity_headers() {
         &prepared,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap();
 
@@ -403,6 +406,7 @@ fn sidecar_rebind_followed_by_commit_failure_rolls_back_completely() {
         &prepared,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap_err();
     assert_eq!(
@@ -502,6 +506,7 @@ fn mismatched_or_corrupt_source_sidecar_is_not_rebound_on_move() {
         &prepared,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap();
 
@@ -596,6 +601,7 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
         &prepared_nested,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap_err();
     assert_eq!(
@@ -630,6 +636,7 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
         &prepared_outer,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap_err();
     assert_eq!(
@@ -664,6 +671,7 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
         &prepared_col,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap_err();
     assert_eq!(
@@ -697,6 +705,7 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
         &same_prepared,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap_err();
     assert_eq!(
@@ -737,6 +746,7 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
                 &ro_prepared,
                 &lookups,
                 &CancellationToken::new(),
+                &mut FolderMoveControl::unwatched(&CancellationToken::new()),
             )
             .unwrap_err();
             fs::set_permissions(&ro_target, fs::Permissions::from_mode(0o755)).unwrap();
@@ -867,6 +877,7 @@ fn transfer_failure_rolls_back_and_rollback_failure_returns_closed_reason() {
             &prepared,
             &lookups,
             &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
         )
         .unwrap_err();
         assert_eq!(
@@ -887,6 +898,7 @@ fn transfer_failure_rolls_back_and_rollback_failure_returns_closed_reason() {
             &prepared,
             &lookups,
             &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
         )
         .unwrap_err();
         assert_eq!(
@@ -915,6 +927,7 @@ fn transfer_failure_rolls_back_and_rollback_failure_returns_closed_reason() {
             &prepared,
             &lookups,
             &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
         )
         .unwrap_err();
         assert_ne!(err.category(), ErrorCategory::OperationAndCleanup);
@@ -1078,6 +1091,7 @@ fn copy_mode_mid_copy_failure_and_crash_after_creation_leave_target_clean() {
             &prepared,
             &lookups,
             &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
         )
         .unwrap_err();
         assert_eq!(
@@ -1381,6 +1395,7 @@ fn post_commit_cleanup_failure_serves_the_new_folder_and_keeps_the_originals() {
         &prepared,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap();
     assert_eq!(status.root_failure, None);
@@ -1576,6 +1591,7 @@ fn engine_kind_move_copies_catalog_install_verifies_inventory_and_rebases_uses()
             &prepared,
             &lookups,
             &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
         )
         .unwrap_err();
         assert_eq!(
@@ -1598,6 +1614,7 @@ fn engine_kind_move_copies_catalog_install_verifies_inventory_and_rebases_uses()
             &prepared,
             &lookups,
             &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
         )
         .unwrap_err();
         assert_eq!(
@@ -1617,6 +1634,7 @@ fn engine_kind_move_copies_catalog_install_verifies_inventory_and_rebases_uses()
         &prepared,
         &lookups,
         &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .unwrap();
     assert_eq!(status.display_name, "dst-eng");
@@ -4235,7 +4253,7 @@ async fn startup_migration_preserves_unrelated_active_read_while_interactive_mov
         prepared,
         crate::workspace_commands::FolderMoveMode::Interactive,
         "test_interactive_move",
-        tokio_util::sync::CancellationToken::new(),
+        FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .await
     .expect("interactive folder move must succeed");
@@ -4401,7 +4419,7 @@ async fn startup_migration_ignores_unrelated_downloads_and_migrates_second_kind_
         prepared,
         crate::workspace_commands::FolderMoveMode::Interactive,
         "test_interactive_busy",
-        tokio_util::sync::CancellationToken::new(),
+        FolderMoveControl::unwatched(&CancellationToken::new()),
     )
     .await
     .expect_err("interactive Move must refuse with RootBusy while a download is active");
@@ -4513,6 +4531,7 @@ impl NestedDatabases {
             &prepared,
             &lookups,
             &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
         )
     }
 }
@@ -4945,6 +4964,7 @@ impl EngineMove {
             &prepared,
             &lookups,
             &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
         )
     }
 
@@ -5069,7 +5089,10 @@ fn a_copied_folder_keeps_its_own_permissions() {
         OsStr::new("shared"),
         None,
         0,
-        &CancellationToken::new(),
+        &mut CopyRun::new(
+            &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
+        ),
         &mut |_| Ok(()),
     )
     .unwrap();
@@ -5379,4 +5402,390 @@ fn each_rebound_sidecar_is_journaled_before_the_next_one_is_replaced() {
     let rebound = file_identity(&target, "a.db3.ecsi");
     assert_ne!(rebound, copied);
     assert_eq!(written.items[1].target_identity, Some(rebound));
+}
+
+/// Two databases of the same size in `src`, an empty `dst`, and the question the dialog asks. In a
+/// copy each file takes a quarter of the bar to copy and a quarter to check.
+struct WatchedMove {
+    _tmp: TempDir,
+    home: PathBuf,
+    app_data: PathBuf,
+    source: PathBuf,
+    target: PathBuf,
+    authority: SharedPathAuthority,
+}
+
+impl WatchedMove {
+    const BYTES: usize = 512 * 1024;
+    /// What one buffer adds to the progress: both files are copied and checked.
+    const STEP_PERCENT: f32 = COPY_BUFFER_BYTES as f32 / (4 * Self::BYTES) as f32 * 100.0;
+
+    fn new() -> Self {
+        let tmp = TempDir::new().unwrap();
+        let [home, app_data, source, target] =
+            ["home", "app", "src", "dst"].map(|leaf| tmp.path().join(leaf));
+        for path in [&home, &app_data, &source, &target] {
+            fs::create_dir_all(path).unwrap();
+        }
+        for leaf in ["one.db3", "two.db3"] {
+            fs::write(source.join(leaf), vec![7_u8; Self::BYTES]).unwrap();
+        }
+        let authority = open_test_authority(&tmp);
+        authority
+            .with_mut(|auth| {
+                let root = auth.get_or_create_puzzle_root(&source, "src", None)?;
+                auth.set_active_puzzle_root(&root)
+            })
+            .unwrap()
+            .unwrap();
+        Self {
+            _tmp: tmp,
+            home,
+            app_data,
+            source,
+            target,
+            authority,
+        }
+    }
+
+    fn grant(&self) -> FolderSwitchGrant {
+        self.authority
+            .with_mut(|auth| {
+                auth.choose_folder_switch(
+                    FolderSwitchKind::Puzzle,
+                    &self.target,
+                    "dst".into(),
+                    None,
+                    &[],
+                )
+            })
+            .unwrap()
+            .unwrap()
+            .expect("Pending")
+            .0
+    }
+
+    fn run(
+        &self,
+        cancellation: &CancellationToken,
+        control: &mut FolderMoveControl,
+    ) -> Result<FolderStatus, Error> {
+        let grant = self.grant();
+        let prepared = self
+            .authority
+            .with_mut(|auth| auth.prepare_folder_move(&grant))
+            .unwrap()?
+            .expect("live grant");
+        let (home, app_data) = make_lookups(&self.home, &self.app_data);
+        execute_folder_move_blocking(
+            &self.authority,
+            Some(&grant),
+            &prepared,
+            &DefaultDirLookups::new(&home, &app_data),
+            cancellation,
+            control,
+        )
+    }
+
+    fn journal_exists(&self) -> bool {
+        self.authority
+            .with_mut(|auth| auth.journal_path(FolderSwitchKind::Puzzle).exists())
+            .unwrap()
+    }
+
+    /// The databases of `folder`, complete ones only.
+    fn databases(folder: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                assert_eq!(entry.metadata().unwrap().len(), Self::BYTES as u64);
+                entry.file_name().into_string().unwrap()
+            })
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+/// A control that reports every step, calls `at` on the first report of `percent` or more, and
+/// collects the reports.
+fn control_acting_at(
+    stop: &FolderMoveStop,
+    percent: f32,
+    at: impl FnOnce() + Send + 'static,
+) -> (
+    FolderMoveControl,
+    std::sync::Arc<std::sync::Mutex<Vec<f32>>>,
+) {
+    let reports = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = std::sync::Arc::clone(&reports);
+    let mut at = Some(at);
+    let mut control = FolderMoveControl::new(stop.clone(), move |reported| {
+        seen.lock().unwrap().push(reported);
+        if reported >= percent {
+            if let Some(at) = at.take() {
+                at();
+            }
+        }
+    });
+    control.report_interval = std::time::Duration::ZERO;
+    (control, reports)
+}
+
+#[test]
+fn a_copy_the_player_stops_is_undone_and_can_start_again_at_once() {
+    for (moment, percent) in [
+        ("in the middle of the first file", 10.0),
+        ("while the first file is checked", 35.0),
+        ("between the files", 50.0),
+        ("in the middle of the second file", 60.0),
+        ("while the second file is checked", 85.0),
+        ("before the commit", 99.0),
+    ] {
+        let folders = WatchedMove::new();
+        {
+            let _fault = install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode);
+            let stop = FolderMoveStop::new(&CancellationToken::new());
+            let asked = stop.clone();
+            let (mut control, reports) = control_acting_at(&stop, percent, move || asked.request());
+            let error = folders.run(stop.cancellation(), &mut control).unwrap_err();
+            assert!(matches!(error, Error::Cancellation), "{moment}: {error:?}");
+            let last = *reports.lock().unwrap().last().unwrap();
+            assert!(
+                last >= percent && last < percent + WatchedMove::STEP_PERCENT,
+                "{moment}: went on to {last}"
+            );
+        }
+        assert_eq!(
+            WatchedMove::databases(&folders.source),
+            ["one.db3", "two.db3"],
+            "{moment}"
+        );
+        assert!(
+            WatchedMove::databases(&folders.target).is_empty(),
+            "{moment}"
+        );
+        assert!(!folders.journal_exists(), "{moment}");
+
+        let _fault = install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode);
+        let never = CancellationToken::new();
+        let status = folders
+            .run(&never, &mut FolderMoveControl::unwatched(&never))
+            .unwrap_or_else(|error| panic!("{moment}: second move: {error:?}"));
+        assert_eq!(status.display_name, "dst");
+        assert_eq!(
+            WatchedMove::databases(&folders.target),
+            ["one.db3", "two.db3"],
+            "{moment}"
+        );
+    }
+}
+
+#[test]
+fn a_copy_ended_by_closing_the_app_still_leaves_its_journal() {
+    let folders = WatchedMove::new();
+    let _fault = install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode);
+    let closing = CancellationToken::new();
+    let stop = FolderMoveStop::new(&closing);
+    let (mut control, _) = control_acting_at(&stop, 60.0, move || closing.cancel());
+    let error = folders.run(stop.cancellation(), &mut control).unwrap_err();
+    assert!(matches!(error, Error::Cancellation), "{error:?}");
+    assert!(folders.journal_exists());
+    assert_eq!(
+        WatchedMove::databases(&folders.source),
+        ["one.db3", "two.db3"]
+    );
+    // The finished copy waits for the next start, which settles it from the journal.
+    assert_eq!(WatchedMove::databases(&folders.target), ["one.db3"]);
+    assert!(folders
+        .authority
+        .with_mut(|auth| auth.has_unresolved_journal(FolderSwitchKind::Puzzle))
+        .unwrap());
+}
+
+#[test]
+fn a_stop_after_the_commit_has_begun_changes_nothing() {
+    for copy in [true, false] {
+        let folders = WatchedMove::new();
+        let _fault =
+            copy.then(|| install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode));
+        let stop = FolderMoveStop::new(&CancellationToken::new());
+        let asked = stop.clone();
+        let (mut control, reports) = control_acting_at(&stop, 100.0, move || asked.request());
+        folders.run(stop.cancellation(), &mut control).unwrap();
+        let reports = reports.lock().unwrap();
+        assert!(reports.is_sorted());
+        assert_eq!(
+            reports
+                .iter()
+                .filter(|reported| **reported == 100.0)
+                .count(),
+            1
+        );
+        assert_eq!(reports.len() > 1, copy, "a rename reports the commit only");
+        assert!(WatchedMove::databases(&folders.source).is_empty());
+        assert_eq!(
+            WatchedMove::databases(&folders.target),
+            ["one.db3", "two.db3"]
+        );
+        assert!(!folders.journal_exists());
+    }
+}
+
+#[test]
+fn reports_come_no_more_often_than_the_interval() {
+    let folders = WatchedMove::new();
+    let _fault = install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode);
+    let stop = FolderMoveStop::new(&CancellationToken::new());
+    let (mut control, reports) = control_acting_at(&stop, 100.0, || {});
+    control.report_interval = std::time::Duration::from_secs(3600);
+    folders.run(stop.cancellation(), &mut control).unwrap();
+    assert_eq!(
+        reports.lock().unwrap().len(),
+        2,
+        "the first step and the commit"
+    );
+}
+
+#[test]
+fn a_copied_folder_counts_every_file_below_it() {
+    let tmp = TempDir::new().unwrap();
+    fs::create_dir_all(tmp.path().join("games/2025")).unwrap();
+    fs::write(tmp.path().join("games/a.db3"), [0; 30]).unwrap();
+    fs::write(tmp.path().join("games/2025/b.db3"), [0; 12]).unwrap();
+    let parent = open_directory_nofollow_readonly(tmp.path()).unwrap();
+    let bytes = bytes_to_copy(
+        &parent,
+        OsStr::new("games"),
+        true,
+        0,
+        &CancellationToken::new(),
+    );
+    assert_eq!(bytes.unwrap(), 42);
+}
+
+#[test]
+fn only_the_running_move_of_a_grant_can_be_stopped() {
+    let folders = WatchedMove::new();
+    let coordinator = FolderSwitchCoordinator::default();
+    let grant = folders.grant();
+    assert!(!coordinator.request_stop(&grant), "nothing runs yet");
+    let writer = coordinator.try_acquire(FolderSwitchKind::Puzzle).unwrap();
+    assert!(
+        !coordinator.request_stop(&grant),
+        "switching without a move has nothing to stop"
+    );
+    let stop = writer.offer_stop(&grant);
+    assert!(!coordinator.request_stop(&folders.grant()));
+    assert!(!stop.cancellation().is_cancelled());
+    assert!(coordinator.request_stop(&grant));
+    assert!(stop.cancellation().is_cancelled());
+    drop(writer);
+    assert!(!coordinator.request_stop(&grant), "the move is over");
+}
+
+#[tokio::test]
+async fn the_cancel_command_stops_a_copy_that_runs_on_its_worker() {
+    use tauri::Manager;
+
+    let folders = WatchedMove::new();
+    let state = make_migration_app_state(folders.authority.clone());
+    let app = tauri::test::mock_app();
+    app.manage(state.clone());
+    let grant = folders.grant();
+    let prepared = folders
+        .authority
+        .with_mut(|auth| auth.prepare_folder_move(&grant))
+        .unwrap()
+        .unwrap()
+        .expect("live grant");
+    let writer = state
+        .folder_switch
+        .try_acquire(FolderSwitchKind::Puzzle)
+        .unwrap();
+    let stop = writer.offer_stop(&grant);
+    let runtime = tokio::runtime::Handle::current();
+    let handle = app.handle().clone();
+    let cancelled = grant.clone();
+    let (mut control, reports) = control_acting_at(&stop, 30.0, move || {
+        runtime
+            .block_on(crate::workspace_commands::cancel_folder_switch(
+                cancelled,
+                handle.state(),
+            ))
+            .unwrap();
+        // The stop reaches the worker's own token through a task.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    });
+    control.force_copy = true;
+
+    let error = crate::workspace_commands::execute_quiesced_folder_move(
+        &state,
+        make_test_default_dir_source(&folders.home, &folders.app_data),
+        Some(grant.clone()),
+        prepared,
+        crate::workspace_commands::FolderMoveMode::Interactive,
+        "test_stopped_move",
+        control,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(error, Error::Cancellation), "{error:?}");
+    let last = *reports.lock().unwrap().last().unwrap();
+    assert!(
+        last < 30.0 + WatchedMove::STEP_PERCENT,
+        "the worker went on to {last}"
+    );
+    assert_eq!(
+        WatchedMove::databases(&folders.source),
+        ["one.db3", "two.db3"]
+    );
+    assert!(WatchedMove::databases(&folders.target).is_empty());
+    assert!(!folders.journal_exists());
+    assert!(
+        folders
+            .authority
+            .with_mut(|auth| auth.prepare_folder_move(&grant))
+            .unwrap()
+            .unwrap()
+            .is_ok(),
+        "stopping keeps the grant"
+    );
+}
+
+#[test]
+fn a_watched_move_reports_under_the_id_of_its_grant() {
+    use tauri::Manager;
+
+    let folders = WatchedMove::new();
+    let state = make_migration_app_state(folders.authority.clone());
+    let app = tauri::test::mock_app();
+    tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+        .events(tauri_specta::collect_events!(
+            crate::progress::ProgressEvent
+        ))
+        .mount_events(&app);
+    app.manage(state.clone());
+    let grant = folders.grant();
+    let item = || {
+        state
+            .progress_state
+            .get(&grant.id.id)
+            .unwrap()
+            .expect("progress of the grant")
+    };
+    let (progress, mut control) = crate::workspace_commands::watched_folder_move(
+        app.handle(),
+        &grant,
+        FolderMoveStop::new(&CancellationToken::new()),
+    );
+    assert_eq!(item().progress, 0.0);
+    (control.report)(42.0);
+    assert_eq!(item().progress, 42.0);
+    assert!(!item().finished);
+    progress
+        .unwrap()
+        .complete(crate::progress::ProgressState::Cancelled);
+    assert!(item().finished);
 }

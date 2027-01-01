@@ -1316,6 +1316,8 @@ async restoreEngineWorkspace() : Promise<Result<WorkspaceChoice<EngineRootDescri
 /**
  * Applies a pending folder switch grant in either `Move` or `UseOnly` mode.
  * Lost-reply replay for an already-committed grant returns the committed `FolderStatus`.
+ * A `Move` reports its progress under the grant's id. At 100 the move can no longer be stopped,
+ * before that `cancel_folder_switch` stops it.
  */
 async applyFolderSwitch(grant: FolderSwitchGrant, mode: FolderSwitchMode) : Promise<Result<FolderStatus, ErrorPayload>> {
     try {
@@ -1326,7 +1328,9 @@ async applyFolderSwitch(grant: FolderSwitchGrant, mode: FolderSwitchMode) : Prom
 }
 },
 /**
- * Drops a pending folder-switch grant when the user chooses Cancel.
+ * Stops the running move of this grant when the user chooses Cancel, or drops the pending grant.
+ * The stopped move answers its own `apply_folder_switch` with a cancellation once everything is
+ * back in the previous folder.
  */
 async cancelFolderSwitch(grant: FolderSwitchGrant) : Promise<Result<null, ErrorPayload>> {
     try {

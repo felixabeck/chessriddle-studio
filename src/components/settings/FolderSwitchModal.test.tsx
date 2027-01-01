@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { getDefaultStore, useAtomValue } from "jotai";
 import { notifications } from "@mantine/notifications";
+import type { ProgressEvent } from "@/bindings";
 import { enginesAtom, fileWorkspaceAtom, fileWorkspaceDisplayNameAtom } from "@/state/atoms";
 import { writeDefaultFileWorkspace } from "@/utils/files";
 import { choosePuzzleDatabase } from "@/utils/puzzles";
@@ -21,8 +22,15 @@ const getDefaultFileWorkspace = vi.fn();
 const issuePuzzleWorkspace = vi.fn();
 const getEngineFolderStatus = vi.fn();
 const issueEngineWorkspace = vi.fn();
+const progressListeners = new Set<(event: { payload: ProgressEvent }) => void>();
 
 vi.mock("@/platform/tauri", () => ({
+  tauriSubscriptions: {
+    progress: async (listener: (event: { payload: ProgressEvent }) => void) => {
+      progressListeners.add(listener);
+      return () => progressListeners.delete(listener);
+    },
+  },
   tauri: {
     applyFolderSwitch: (...args: unknown[]) => applyFolderSwitch(...args),
     cancelFolderSwitch: (...args: unknown[]) => cancelFolderSwitch(...args),
@@ -30,6 +38,7 @@ vi.mock("@/platform/tauri", () => ({
     issuePuzzleWorkspace: (...args: unknown[]) => issuePuzzleWorkspace(...args),
     getEngineFolderStatus: (...args: unknown[]) => getEngineFolderStatus(...args),
     issueEngineWorkspace: (...args: unknown[]) => issueEngineWorkspace(...args),
+    getProgress: async () => null,
   },
 }));
 
@@ -45,7 +54,10 @@ vi.mock("@/platform/native", () => ({
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { percent?: number }) =>
+      options?.percent === undefined ? key : `${key}:${options.percent}`,
+  }),
 }));
 
 let lastModalProps: { onClose?: () => void; pending?: boolean } | null = null;
@@ -66,8 +78,11 @@ vi.mock("@mantine/core", () => ({
       {children}
     </button>
   ),
-  Button: ({ children, onClick, disabled }: any) => (
-    <button type="button" onClick={onClick} disabled={disabled}>
+  Progress: ({ value, "aria-label": ariaLabel }: any) => (
+    <div role="progressbar" aria-label={ariaLabel} aria-valuenow={value} />
+  ),
+  Button: ({ children, onClick, disabled, loading }: any) => (
+    <button type="button" onClick={onClick} disabled={disabled || loading} data-loading={loading}>
       {children}
     </button>
   ),
@@ -272,6 +287,109 @@ test("apply rejection renders translated alert and dismissal is blocked while pe
   // Now Cancel dismisses cleanly.
   await act(async () => cancelBtn.click());
   expect(await pendingPromise).toEqual({ switched: false });
+});
+
+/** Opens the dialog for a move that runs until `settle` or `fail` is called. */
+async function startMove(id: string) {
+  let settle!: (status: unknown) => void;
+  let fail!: (reason: unknown) => void;
+  applyFolderSwitch.mockImplementationOnce(
+    () =>
+      new Promise((resolve, reject) => {
+        settle = resolve;
+        fail = reject;
+      }),
+  );
+  await act(async () => root.render(<FolderSwitchDialogHost />));
+  const grant = { id: { id }, kind: "database" as const };
+  const result = runFolderSwitch(async () => ({
+    status: "pending",
+    grant,
+    displayName: "Target",
+    itemCount: 2,
+  }));
+  await act(async () => {});
+  await act(async () => button("Settings.Directories.SwitchDialog.Move").click());
+  return { grant, result, settle, fail };
+}
+
+function button(label: string) {
+  return Array.from(host.querySelectorAll("button")).find(
+    (candidate) => candidate.textContent === label,
+  ) as HTMLButtonElement;
+}
+
+let revision = 0;
+async function reportProgress(id: string, progress: number) {
+  const payload: ProgressEvent = {
+    id,
+    generation: 1n,
+    progress,
+    finished: false,
+    state: "running",
+    cleared: false,
+    revision: ++revision,
+  };
+  await act(async () => {
+    for (const listener of progressListeners) listener({ payload });
+  });
+}
+
+test("a running move shows its progress and Cancel stops it until the commit begins", async () => {
+  const { grant, result, fail } = await startMove("g-stop");
+  const cancel = button("Common.Cancel");
+  expect(host.querySelector('[role="progressbar"]')).toBeNull();
+  expect(cancel.disabled).toBe(true);
+
+  await reportProgress("another-job", 80);
+  expect(host.querySelector('[role="progressbar"]')).toBeNull();
+  await reportProgress("g-stop", 42.7);
+  expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("42.7");
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(
+    "Settings.Directories.SwitchDialog.Moving:42",
+  );
+  expect(cancel.disabled).toBe(false);
+
+  await act(async () => cancel.click());
+  expect(cancelFolderSwitch).toHaveBeenCalledExactlyOnceWith(grant);
+  expect(cancel.dataset.loading).toBe("true");
+  // The dialog waits until the copies are gone.
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+
+  await act(async () =>
+    fail({ tag: "cancellation", category: "cancellation", message: "Cancellation" }),
+  );
+  expect(await result).toEqual({ switched: false });
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({
+    title: "Settings.Directories.MoveStoppedTitle",
+    message: "Settings.Directories.MoveStoppedMessage",
+  });
+});
+
+test("Cancel is off once the commit has begun", async () => {
+  const { result, settle } = await startMove("g-commit");
+  await reportProgress("g-commit", 99);
+  expect(button("Common.Cancel").disabled).toBe(false);
+  await reportProgress("g-commit", 100);
+  expect(button("Common.Cancel").disabled).toBe(true);
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(
+    "Settings.Directories.SwitchDialog.Finishing",
+  );
+  await act(async () => settle({ displayName: "Target", isDefault: false }));
+  expect((await result).switched).toBe(true);
+  expect(cancelFolderSwitch).not.toHaveBeenCalled();
+});
+
+test("a Cancel that could not be sent says so and can be tried again", async () => {
+  const { result, settle } = await startMove("g-unsent");
+  await reportProgress("g-unsent", 10);
+  cancelFolderSwitch.mockRejectedValueOnce(new Error("no answer"));
+  await act(async () => button("Common.Cancel").click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("no answer");
+  expect(button("Common.Cancel").disabled).toBe(false);
+  await act(async () => settle({ displayName: "Target", isDefault: false }));
+  await result;
 });
 
 test("post-commit deferred cleanup (rootFailure=interrupted-move) shows error toast instead of success", async () => {

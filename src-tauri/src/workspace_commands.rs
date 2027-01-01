@@ -1,4 +1,4 @@
-use crate::infra::path_authority::{FolderSwitchKind, Place};
+use crate::infra::path_authority::{FolderMoveControl, FolderMoveStop, FolderSwitchKind, Place};
 #[cfg(test)]
 use std::sync::{Arc, Barrier, Mutex, OnceLock};
 use std::{ffi::OsStr, io::Write, path::PathBuf};
@@ -10,6 +10,10 @@ use crate::file_workspace::{map_picker_join, open_resolved_folder, seed_folder_p
 use crate::infra::blocking::BLOCKING_GATEWAY;
 use crate::infra::operations::OperationRegistry;
 use crate::native_databases;
+use crate::progress::{
+    complete_preserving_result, handle_running_progress_result, update_progress_with_state,
+    JobProgress, ProgressState,
+};
 use crate::{native_read_operation, AppState};
 
 const MAX_ENGINE_IMAGE_BYTES: usize = 10 * 1024 * 1024;
@@ -1068,6 +1072,8 @@ fn restore_engine_workspace_blocking(
 
 /// Applies a pending folder switch grant in either `Move` or `UseOnly` mode.
 /// Lost-reply replay for an already-committed grant returns the committed `FolderStatus`.
+/// A `Move` reports its progress under the grant's id. At 100 the move can no longer be stopped,
+/// before that `cancel_folder_switch` stops it.
 #[tauri::command]
 #[specta::specta]
 pub async fn apply_folder_switch(
@@ -1080,7 +1086,7 @@ pub async fn apply_folder_switch(
         .folder_switch
         .wait_for_migration(grant.kind, None)
         .await?;
-    let _writer = state.folder_switch.try_acquire(grant.kind)?;
+    let writer = state.folder_switch.try_acquire(grant.kind)?;
     let authority = state.pgn_path_authority.clone();
     if mode == crate::infra::path_authority::FolderSwitchMode::UseOnly {
         return crate::infra::operations::run_accepted_blocking(
@@ -1114,16 +1120,48 @@ pub async fn apply_folder_switch(
         Err(replayed_status) => return Ok(replayed_status),
     };
 
-    execute_quiesced_folder_move(
+    // Offered before the progress starts, because the dialog enables Cancel with the first report.
+    let stop = writer.offer_stop(&grant);
+    let (progress, control) = watched_folder_move(&app, &grant, stop);
+    let result = execute_quiesced_folder_move(
         state.inner(),
         crate::infra::path_authority::DefaultDirSource::App(app),
         Some(grant),
         prepared,
         FolderMoveMode::Interactive,
         "apply_folder_switch",
-        tokio_util::sync::CancellationToken::new(),
+        control,
     )
-    .await
+    .await;
+    complete_preserving_result(result, |state| {
+        if let Some(progress) = &progress {
+            progress.complete(state);
+        }
+    })
+}
+
+/// Starts the progress of a move under its grant's id, which the dialog knows, and the control that
+/// reports into it. A move whose progress could not start runs without reports.
+pub(crate) fn watched_folder_move<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    grant: &crate::infra::path_authority::FolderSwitchGrant,
+    stop: FolderMoveStop,
+) -> (Option<JobProgress<R>>, FolderMoveControl) {
+    const OPERATION: &str = "apply_folder_switch";
+    let progress = JobProgress::best_effort(app.clone(), grant.id.id.clone(), OPERATION);
+    let lease = progress.as_ref().map(JobProgress::lease);
+    let app = app.clone();
+    let diagnosed = std::sync::atomic::AtomicBool::new(false);
+    let control = FolderMoveControl::new(stop, move |percent| {
+        let Some(lease) = &lease else {
+            return;
+        };
+        let store = &app.state::<AppState>().progress_state;
+        let sent = update_progress_with_state(store, &app, lease, percent, ProgressState::Running);
+        // Without a token to cancel, a failed report never ends the move.
+        let _ = handle_running_progress_result(sent, OPERATION, lease, &diagnosed, None);
+    });
+    (progress, control)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1154,8 +1192,9 @@ pub(crate) async fn execute_quiesced_folder_move<R: tauri::Runtime>(
     prepared: crate::infra::path_authority::PreparedFolderMove,
     mode: FolderMoveMode,
     operation_label: &'static str,
-    cancellation: tokio_util::sync::CancellationToken,
+    mut control: FolderMoveControl,
 ) -> Result<crate::infra::path_authority::FolderStatus, Error> {
+    let cancellation = control.cancellation().clone();
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
@@ -1290,6 +1329,7 @@ pub(crate) async fn execute_quiesced_folder_move<R: tauri::Runtime>(
                             &prepared,
                             lookups,
                             token,
+                            &mut control,
                         )
                     });
                     drop(search_guard);
@@ -1415,7 +1455,7 @@ async fn migrate_legacy_default_kind<R: tauri::Runtime>(
         prepared,
         FolderMoveMode::StartupMigration,
         "legacy_default_migration",
-        cancellation,
+        FolderMoveControl::unwatched(&cancellation),
     )
     .await?;
     if status.root_failure == Some(crate::error::RootFailure::InterruptedMove) {
@@ -1487,13 +1527,18 @@ pub async fn run_legacy_default_migrations<R: tauri::Runtime>(
     }
 }
 
-/// Drops a pending folder-switch grant when the user chooses Cancel.
+/// Stops the running move of this grant when the user chooses Cancel, or drops the pending grant.
+/// The stopped move answers its own `apply_folder_switch` with a cancellation once everything is
+/// back in the previous folder.
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_folder_switch(
     grant: crate::infra::path_authority::FolderSwitchGrant,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
+    if state.folder_switch.request_stop(&grant) {
+        return Ok(());
+    }
     let authority = state.pgn_path_authority.clone();
     crate::infra::operations::run_accepted_blocking(
         &state.operations,

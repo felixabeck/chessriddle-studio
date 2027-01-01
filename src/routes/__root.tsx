@@ -35,7 +35,6 @@ import { usePhotoDropRouter } from "@/components/coach/photoDropRouting";
 import QuitConfirmModal from "@/components/tabs/QuitConfirmModal";
 import PhotoGameDialog from "@/components/tabs/PhotoGameDialog";
 import { openPhotoGameDialogAtom } from "@/state/photoGame";
-import { FolderSwitchDialogHost } from "@/components/settings/FolderSwitchModal";
 import { requestBoardCommand } from "@/components/boards/boardCommands";
 import { showCurrentBoardTabs } from "@/state/boardLayoutKind";
 import { currentBoardTabsHiddenAtom, currentTabAtom, nativeBarAtom, tabsAtom } from "@/state/atoms";
@@ -104,6 +103,11 @@ const CoachRunnersHost = lazy(() => import("@/components/coach/CoachRunnersHost"
 // that page's chunk; a chunk of their own would split the page's shared code.
 const ImportDialogsHost = lazy(async () => ({
   default: (await import("./coach.lazy")).ImportDialogsHost,
+}));
+
+// Rarely needed. A folder switch asked for before it has loaded waits in `folderSwitch.ts`.
+const FolderSwitchDialogHost = lazy(async () => ({
+  default: (await import("@/components/settings/FolderSwitchModal")).FolderSwitchDialogHost,
 }));
 
 // Its layout library must not weigh on the start, which rarely has a second window.
@@ -635,7 +639,9 @@ function RootShell() {
           }}
           onSaveAndQuit={saveAndQuit}
         />
-        <FolderSwitchDialogHost />
+        <Suspense fallback={null}>
+          <FolderSwitchDialogHost />
+        </Suspense>
         <Suspense fallback={null}>
           <SecondWindowHost
             coachWithoutBoard={coachUsable && !showBoardLayouts}

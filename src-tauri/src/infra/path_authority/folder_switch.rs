@@ -4,13 +4,13 @@
 //! `.ecsi`/`.integrity` rebinding, identity-preserving registry rebase, write-ahead journal,
 //! explicit rollback, and startup recovery.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -28,7 +28,13 @@ use crate::infra::fs::{
 };
 
 pub(super) const JOURNAL_VERSION: u32 = 1;
-const COPY_BUFFER_BYTES: usize = 64 * 1024;
+pub(super) const COPY_BUFFER_BYTES: usize = 64 * 1024;
+/// A copy is flushed after this many bytes. Otherwise the system's write cache takes a whole
+/// database at once, and the progress and Cancel both wait for one long flush at its end.
+const COPY_FLUSH_BYTES: u64 = 64 * 1024 * 1024;
+/// The highest progress a copy reports. 100 says that the move can no longer be stopped.
+const MAX_COPY_PERCENT: f32 = 99.0;
+const COMMIT_PERCENT: f32 = 100.0;
 const MAX_ANCESTOR_WALK_DEPTH: usize = 256;
 const MAX_COPY_TREE_DEPTH: usize = 64;
 
@@ -269,18 +275,124 @@ impl<R: tauri::Runtime> DefaultDirSource<R> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StopPhase {
+    Open,
+    Requested,
+    /// The registry commit comes next, so the move can no longer be stopped.
+    Closed,
+}
+
+/// Lets the player stop a running move until its registry commit. Closing the app ends the move as
+/// well, and `is_requested` tells the two apart: a move the player stopped is undone at once, a move
+/// ended by closing leaves its journal for the next start.
+#[derive(Clone)]
+pub(crate) struct FolderMoveStop {
+    phase: Arc<Mutex<StopPhase>>,
+    cancellation: CancellationToken,
+}
+
+impl FolderMoveStop {
+    pub(crate) fn new(parent: &CancellationToken) -> Self {
+        Self {
+            phase: Arc::new(Mutex::new(StopPhase::Open)),
+            cancellation: parent.child_token(),
+        }
+    }
+
+    pub(crate) fn cancellation(&self) -> &CancellationToken {
+        &self.cancellation
+    }
+
+    fn phase(&self) -> std::sync::MutexGuard<'_, StopPhase> {
+        self.phase
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Does nothing after `close_before_commit`.
+    pub(crate) fn request(&self) {
+        let mut phase = self.phase();
+        if *phase == StopPhase::Open {
+            *phase = StopPhase::Requested;
+            self.cancellation.cancel();
+        }
+    }
+
+    fn is_requested(&self) -> bool {
+        *self.phase() == StopPhase::Requested
+    }
+
+    /// Ends the time in which the player can stop the move. `false` when they stopped it first.
+    fn close_before_commit(&self) -> bool {
+        let mut phase = self.phase();
+        if *phase == StopPhase::Requested {
+            return false;
+        }
+        *phase = StopPhase::Closed;
+        true
+    }
+}
+
+/// What a caller has of a running move: the way to stop it and its progress in percent.
+pub(crate) struct FolderMoveControl {
+    pub(super) stop: FolderMoveStop,
+    pub(super) report: Box<dyn FnMut(f32) + Send>,
+    pub(super) report_interval: Duration,
+    /// Copies on one drive too. Unlike `ForceCopyMode` it reaches the worker thread of a command.
+    #[cfg(test)]
+    pub(super) force_copy: bool,
+}
+
+impl FolderMoveControl {
+    pub(crate) fn new(stop: FolderMoveStop, report: impl FnMut(f32) + Send + 'static) -> Self {
+        Self {
+            stop,
+            report: Box::new(report),
+            report_interval: crate::progress::COUNT_EMIT_INTERVAL,
+            #[cfg(test)]
+            force_copy: false,
+        }
+    }
+
+    /// A move nobody watches. It ends early only with `parent`.
+    pub(crate) fn unwatched(parent: &CancellationToken) -> Self {
+        Self::new(FolderMoveStop::new(parent), |_| {})
+    }
+
+    pub(crate) fn cancellation(&self) -> &CancellationToken {
+        self.stop.cancellation()
+    }
+}
+
 /// Enforces one writer per `FolderSwitchKind` across choose, restore, apply, recovery and
-/// migration, and owns the per-kind startup legacy-migration gates. Non-blocking writer
-/// acquisition refuses concurrent callers with `SwitchInProgress`.
+/// migration, holds the way to stop a running move, and owns the per-kind startup legacy-migration
+/// gates. Non-blocking writer acquisition refuses concurrent callers with `SwitchInProgress`.
 #[derive(Clone, Default)]
 pub struct FolderSwitchCoordinator {
-    in_flight: Arc<Mutex<BTreeSet<FolderSwitchKind>>>,
+    in_flight: InFlightSwitches,
     migration: Arc<LegacyMigrationGates>,
 }
 
+/// The kinds with a writer, each with the move the player may stop. The writer's guard removes both.
+type InFlightSwitches =
+    Arc<Mutex<BTreeMap<FolderSwitchKind, Option<(FolderSwitchGrant, FolderMoveStop)>>>>;
+
 pub struct KindWriterGuard {
-    in_flight: Arc<Mutex<BTreeSet<FolderSwitchKind>>>,
+    in_flight: InFlightSwitches,
     kind: FolderSwitchKind,
+}
+
+impl KindWriterGuard {
+    /// Lets `FolderSwitchCoordinator::request_stop` reach the move of `grant` while this guard lives.
+    pub(crate) fn offer_stop(&self, grant: &FolderSwitchGrant) -> FolderMoveStop {
+        let stop = FolderMoveStop::new(&CancellationToken::new());
+        self.in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(self.kind, Some((grant.clone(), stop.clone())));
+        stop
+    }
 }
 
 impl Drop for KindWriterGuard {
@@ -299,13 +411,29 @@ impl FolderSwitchCoordinator {
             .in_flight
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !guard.insert(kind) {
+        if guard.contains_key(&kind) {
             return Err(Error::FolderSwitch(FolderSwitchFailure::SwitchInProgress));
         }
+        guard.insert(kind, None);
         Ok(KindWriterGuard {
             in_flight: Arc::clone(&self.in_flight),
             kind,
         })
+    }
+
+    /// Asks the running move of `grant` to stop. `false` when no such move runs.
+    pub(crate) fn request_stop(&self, grant: &FolderSwitchGrant) -> bool {
+        let guard = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match guard.get(&grant.kind) {
+            Some(Some((running, stop))) if running == grant => {
+                stop.request();
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn raise_migration_gate(
@@ -1059,17 +1187,124 @@ fn enumerate_database_movable(
     Ok(MovablePlan { item_count, items })
 }
 
+/// The bytes a copy of `leaf` reads, with everything below a folder.
+pub(super) fn bytes_to_copy(
+    parent: &fs::File,
+    leaf: &OsStr,
+    is_dir: bool,
+    depth: usize,
+    cancellation: &CancellationToken,
+) -> Result<u64, Error> {
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    if !is_dir {
+        let file = open_regular_at(parent, leaf, RegularFileAccess::ReadOnly)?;
+        return Ok(file.metadata()?.len());
+    }
+    if depth >= MAX_COPY_TREE_DEPTH {
+        return Err(Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable));
+    }
+    let directory = open_directory_at(parent, leaf, false)?;
+    let mut total: u64 = 0;
+    for entry in read_directory_entries_at(&directory, cancellation, None, &mut |_| true)? {
+        let is_dir = match entry.kind {
+            DirectoryEntryKind::Directory => true,
+            DirectoryEntryKind::RegularFile => false,
+            DirectoryEntryKind::Other => {
+                return Err(Error::FolderSwitch(FolderSwitchFailure::SymlinkInTree));
+            }
+        };
+        total = total.saturating_add(bytes_to_copy(
+            &directory,
+            &entry.name,
+            is_dir,
+            depth + 1,
+            cancellation,
+        )?);
+    }
+    Ok(total)
+}
+
+/// How far the copying of a whole move is, and whether it has to end. Every byte counts twice, once
+/// copied and once checked.
+pub(super) struct CopyRun<'a> {
+    cancellation: &'a CancellationToken,
+    control: &'a mut FolderMoveControl,
+    /// Known once the move has turned out to be a copy.
+    total: Option<u64>,
+    done: u64,
+    reported_at: Option<Instant>,
+}
+
+impl<'a> CopyRun<'a> {
+    pub(super) fn new(
+        cancellation: &'a CancellationToken,
+        control: &'a mut FolderMoveControl,
+    ) -> Self {
+        Self {
+            cancellation,
+            control,
+            total: None,
+            done: 0,
+            reported_at: None,
+        }
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        if self.cancellation.is_cancelled() {
+            return Err(Error::Cancellation);
+        }
+        Ok(())
+    }
+
+    fn measure_once(&mut self, source: &fs::File, items: &[JournalItem]) -> Result<(), Error> {
+        if self.total.is_some() {
+            return Ok(());
+        }
+        let mut bytes: u64 = 0;
+        for item in items {
+            let leaf = item.leaf.to_path()?;
+            bytes = bytes.saturating_add(bytes_to_copy(
+                source,
+                leaf.as_os_str(),
+                item.is_dir,
+                0,
+                self.cancellation,
+            )?);
+        }
+        self.total = Some(bytes.saturating_mul(2));
+        Ok(())
+    }
+
+    fn advance(&mut self, bytes: usize) {
+        self.done = self.done.saturating_add(bytes as u64);
+        let Some(total) = self.total else {
+            return;
+        };
+        let now = Instant::now();
+        if self
+            .reported_at
+            .is_some_and(|at| now.saturating_duration_since(at) < self.control.report_interval)
+        {
+            return;
+        }
+        self.reported_at = Some(now);
+        // A file that grew since it was measured must not reach `COMMIT_PERCENT`.
+        let percent = (self.done as f64 / total.max(1) as f64 * 100.0) as f32;
+        (self.control.report)(percent.min(MAX_COPY_PERCENT));
+    }
+}
+
 fn copy_and_verify_file_at(
     source_parent: &fs::File,
     target_parent: &fs::File,
     leaf: &OsStr,
     expected_source: Option<(u64, u64)>,
-    cancellation: &CancellationToken,
+    run: &mut CopyRun<'_>,
     on_created: &mut dyn FnMut((u64, u64)) -> Result<(), Error>,
 ) -> Result<(u64, u64), Error> {
-    if cancellation.is_cancelled() {
-        return Err(Error::Cancellation);
-    }
+    run.check()?;
     let mut source_file = open_regular_at(source_parent, leaf, RegularFileAccess::ReadOnly)
         .map_err(|error| {
             if matches!(error.unlabelled(), Error::InvalidInput(_)) {
@@ -1097,11 +1332,10 @@ fn copy_and_verify_file_at(
         on_created(dest_identity)?;
         let mut hasher = Sha256::new();
         let mut total_bytes: u64 = 0;
+        let mut unflushed_bytes: u64 = 0;
         let mut buf = vec![0u8; COPY_BUFFER_BYTES];
         loop {
-            if cancellation.is_cancelled() {
-                return Err(Error::Cancellation);
-            }
+            run.check()?;
             let read = source_file.read(&mut buf)?;
             if read == 0 {
                 break;
@@ -1109,6 +1343,12 @@ fn copy_and_verify_file_at(
             dest_file.write_all(&buf[..read])?;
             hasher.update(&buf[..read]);
             total_bytes = total_bytes.saturating_add(read as u64);
+            unflushed_bytes = unflushed_bytes.saturating_add(read as u64);
+            if unflushed_bytes >= COPY_FLUSH_BYTES {
+                dest_file.sync_all()?;
+                unflushed_bytes = 0;
+            }
+            run.advance(read);
             #[cfg(test)]
             if take_test_fault(FolderSwitchTestFault::FailCopyMidFile) {
                 return Err(Error::Io(Box::new(std::io::Error::other(
@@ -1141,12 +1381,14 @@ fn copy_and_verify_file_at(
         let mut verify_hasher = Sha256::new();
         let mut verified_bytes: u64 = 0;
         loop {
+            run.check()?;
             let read = verify_file.read(&mut buf)?;
             if read == 0 {
                 break;
             }
             verify_hasher.update(&buf[..read]);
             verified_bytes = verified_bytes.saturating_add(read as u64);
+            run.advance(read);
         }
         if verified_bytes != total_bytes || verify_hasher.finalize() != expected_hash {
             return Err(Error::Io(Box::new(std::io::Error::other(
@@ -1175,12 +1417,10 @@ pub(super) fn copy_and_verify_tree_at(
     leaf: &OsStr,
     expected_source: Option<(u64, u64)>,
     depth: usize,
-    cancellation: &CancellationToken,
+    run: &mut CopyRun<'_>,
     on_created: &mut dyn FnMut((u64, u64)) -> Result<(), Error>,
 ) -> Result<(u64, u64), Error> {
-    if cancellation.is_cancelled() {
-        return Err(Error::Cancellation);
-    }
+    run.check()?;
     if depth >= MAX_COPY_TREE_DEPTH {
         return Err(Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable));
     }
@@ -1204,11 +1444,10 @@ pub(super) fn copy_and_verify_tree_at(
 
     let populate = (|| -> Result<(), Error> {
         on_created(target_id)?;
-        let entries = read_directory_entries_at(&source_dir, cancellation, None, &mut |_| true)?;
+        let entries =
+            read_directory_entries_at(&source_dir, run.cancellation, None, &mut |_| true)?;
         for entry in entries {
-            if cancellation.is_cancelled() {
-                return Err(Error::Cancellation);
-            }
+            run.check()?;
             match entry.kind {
                 DirectoryEntryKind::Directory => {
                     copy_and_verify_tree_at(
@@ -1217,7 +1456,7 @@ pub(super) fn copy_and_verify_tree_at(
                         &entry.name,
                         Some(entry.identity),
                         depth + 1,
-                        cancellation,
+                        run,
                         &mut |_| Ok(()),
                     )?;
                 }
@@ -1227,7 +1466,7 @@ pub(super) fn copy_and_verify_tree_at(
                         &target_dir,
                         &entry.name,
                         Some(entry.identity),
-                        cancellation,
+                        run,
                         &mut |_| Ok(()),
                     )?;
                     #[cfg(test)]
@@ -2661,8 +2900,9 @@ impl PathAuthority {
     }
 }
 
-/// Rolls back a failed transfer or commit, settles the journal, disarms the backstop, and maps
-/// the outcome to the appropriate closed `FolderSwitchFailure`.
+/// Rolls back a failed or stopped transfer or a failed commit, settles the journal, disarms the
+/// backstop, and maps the outcome to the appropriate closed `FolderSwitchFailure`. A move the
+/// player stopped (`Error::Cancellation`) keeps that error once everything is back.
 fn settle_failed_move(
     authority: &SharedPathAuthority,
     phase: &str,
@@ -2677,14 +2917,22 @@ fn settle_failed_move(
         primary.unlabelled(),
         Error::FolderSwitch(FolderSwitchFailure::SymlinkInTree)
     );
-    log::error!(
-        "folder switch {phase} failed for {kind:?}: {}",
-        primary.diagnostic()
-    );
+    let stopped = matches!(primary.unlabelled(), Error::Cancellation);
+    if stopped {
+        log::info!("folder switch stopped by the player ({phase}) for {kind:?}");
+    } else {
+        log::error!(
+            "folder switch {phase} failed for {kind:?}: {}",
+            primary.diagnostic()
+        );
+    }
     match rollback_transfer(journal, source_dir, target_dir) {
         Ok(()) => {
             let _ = authority.with_mut(|auth| auth.remove_journal_file(kind));
             backstop.disarm();
+            if stopped {
+                return Error::Cancellation;
+            }
             Error::FolderSwitch(if is_symlink_error {
                 FolderSwitchFailure::SymlinkInTree
             } else {
@@ -2709,12 +2957,15 @@ fn settle_failed_move(
 
 /// Executes the blocking preflight + journal + transfer + commit + cleanup phase of a folder move.
 /// Caller holds the per-kind writer guard and all quiesce barriers (databases / engines / puzzles).
+/// `cancellation` is the token of the running operation: it ends when `control`'s token ends and when
+/// the app closes.
 pub(crate) fn execute_folder_move_blocking(
     authority: &SharedPathAuthority,
     grant: Option<&FolderSwitchGrant>,
     prepared: &PreparedFolderMove,
     lookups: &DefaultDirLookups<'_>,
     cancellation: &CancellationToken,
+    control: &mut FolderMoveControl,
 ) -> Result<FolderStatus, Error> {
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
@@ -2758,7 +3009,7 @@ pub(crate) fn execute_folder_move_blocking(
 
     // 3. Decide TransferMode from opened-handle device/volume identity.
     #[cfg(test)]
-    let force_copy = take_test_fault(FolderSwitchTestFault::ForceCopyMode);
+    let force_copy = control.force_copy || take_test_fault(FolderSwitchTestFault::ForceCopyMode);
     #[cfg(not(test))]
     let force_copy = false;
 
@@ -2817,6 +3068,7 @@ pub(crate) fn execute_folder_move_blocking(
     // 5. Perform transfer.
     let transfer_result: Result<(), Error> = (|| {
         journal.stage = JournalStage::Transferring;
+        let mut run = CopyRun::new(cancellation, control);
         let mut idx = 0usize;
         while idx < journal.items.len() {
             if cancellation.is_cancelled() {
@@ -2891,6 +3143,7 @@ pub(crate) fn execute_folder_move_blocking(
                     }
                 }
                 TransferMode::Copy => {
+                    run.measure_once(source_dir.as_file(), &journal.items)?;
                     let mut record_created = |dest_id: (u64, u64)| -> Result<(), Error> {
                         journal.items[idx].target_identity = Some(Identity {
                             a: dest_id.0,
@@ -2906,7 +3159,7 @@ pub(crate) fn execute_folder_move_blocking(
                             leaf,
                             Some(expected_source),
                             0,
-                            cancellation,
+                            &mut run,
                             &mut record_created,
                         )?
                     } else {
@@ -2915,7 +3168,7 @@ pub(crate) fn execute_folder_move_blocking(
                             target_dir.as_file(),
                             leaf,
                             Some(expected_source),
-                            cancellation,
+                            &mut run,
                             &mut record_created,
                         )?
                     };
@@ -2970,10 +3223,10 @@ pub(crate) fn execute_folder_move_blocking(
     };
 
     // If transfer failed, explicitly roll back in-process.
-    // On quit/cancellation, leave the durable write-ahead journal on disk so next-start recovery
-    // settles the tree without blocking shutdown.
+    // When the app closes, leave the durable write-ahead journal on disk so next-start recovery
+    // settles the tree without blocking shutdown. A move the player stopped is rolled back here.
     if let Err(primary) = transfer_result {
-        if matches!(primary.unlabelled(), Error::Cancellation) {
+        if matches!(primary.unlabelled(), Error::Cancellation) && !control.stop.is_requested() {
             return Err(abandon_cancelled_move("during transfer", &mut backstop));
         }
         return Err(settle_failed_move(
@@ -2987,9 +3240,21 @@ pub(crate) fn execute_folder_move_blocking(
         ));
     }
 
+    if !control.stop.close_before_commit() {
+        return Err(settle_failed_move(
+            authority,
+            "before commit",
+            Error::Cancellation,
+            &mut journal,
+            source_dir.as_file(),
+            target_dir.as_file(),
+            &mut backstop,
+        ));
+    }
     if cancellation.is_cancelled() {
         return Err(abandon_cancelled_move("before commit", &mut backstop));
     }
+    (control.report)(COMMIT_PERCENT);
 
     // 6. Commit the rebased entries and active-root switch.
     #[cfg(test)]

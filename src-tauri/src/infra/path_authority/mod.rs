@@ -127,8 +127,8 @@ pub(crate) use engine_attachments::{
 pub use folder_switch::LegacyMigrationCandidate;
 pub(crate) use folder_switch::{
     db3_sidecar_candidates, execute_folder_move_blocking, fold_leaf_name_for_collision,
-    is_cross_device_error, open_directory_for_identity_probe, MigrationGateGuard,
-    PreparedFolderMove,
+    is_cross_device_error, open_directory_for_identity_probe, FolderMoveControl, FolderMoveStop,
+    MigrationGateGuard, PreparedFolderMove,
 };
 pub use folder_switch::{DefaultDirSource, FolderSwitchCoordinator};
 pub use folder_switch::{FolderSwitchGrant, FolderSwitchKind, FolderSwitchMode, WorkspaceChoice};
