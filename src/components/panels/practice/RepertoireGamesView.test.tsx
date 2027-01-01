@@ -64,6 +64,7 @@ vi.mock("@tanstack/react-virtual", () => ({
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
+    i18n: { language: "en-US" },
     t: (key: string, options?: Record<string, unknown>) => {
       const shown = Object.entries(options ?? {})
         .filter(([name]) => name !== "defaultValue")

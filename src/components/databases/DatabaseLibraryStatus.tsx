@@ -164,7 +164,9 @@ function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[
                           games: formatNumber(entry.totalGames, i18n.language),
                           total: formatNumber(expectedGames, i18n.language),
                         })
-                      : t("Files.GameCountSuffix", { number: entry.totalGames })}
+                      : t("Files.GameCountSuffix", {
+                          number: formatNumber(entry.totalGames, i18n.language),
+                        })}
                     {entry.elapsedSeconds > 0
                       ? ` • ${t("Databases.Add.GamesPerSecond", { rate: formatDecimal(entry.totalGames / entry.elapsedSeconds, i18n.language) })}`
                       : ""}

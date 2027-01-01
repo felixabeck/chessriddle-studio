@@ -107,7 +107,7 @@ export function TrainRepertoireButton({
   file: FileMetadata;
   fullWidth: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const training = useRepertoireTraining([file]);
   const { total } = training.due;
   return (
@@ -121,7 +121,7 @@ export function TrainRepertoireButton({
             color="gold"
             aria-label={t("Home.DuePractice.Positions", { count: total })}
           >
-            {formatNumber(total)}
+            {formatNumber(total, i18n.language)}
           </Badge>
         ) : undefined
       }

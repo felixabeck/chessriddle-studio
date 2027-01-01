@@ -60,7 +60,7 @@ import { positionFromFen, parseSanOrUci } from "@/utils/chessops";
 import { databaseGameHeaders } from "@/utils/databaseGameTree";
 import { MIN_OPENING_BOARD_SIZE_REM } from "@/state/openingBoardSize";
 import { databaseHandleKey, type LocalOptions } from "@/utils/db";
-import { formatNumberedMove, numberMoves } from "@/utils/format";
+import { formatNumberedMove, formatPercent, numberMoves } from "@/utils/format";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { formatPgnYearMonth } from "@/utils/pgnDate";
 import { isTextField } from "@/utils/textField";
@@ -898,7 +898,7 @@ function MovesPanel({
   // The compiler otherwise caches Date construction for the lifetime of this mount.
   "use no memo";
 
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const formatSan = useFormatSan();
   const { openings, loading, progressId, failures, failed } = combined;
   const total = positionTotal(openings);
@@ -1075,7 +1075,9 @@ function MovesPanel({
                               defaultValue: "Score",
                             })}
                           </span>
-                          {scored ? `${(((won + row.draw / 2) / scored) * 100).toFixed(1)}%` : "–"}
+                          {scored
+                            ? formatPercent((won + row.draw / 2) / scored, i18n.language)
+                            : "–"}
                         </td>
                         <td className={classes.results}>
                           <span className={classes.compactColumnLabel} data-opening-column-label>

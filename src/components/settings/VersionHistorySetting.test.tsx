@@ -128,10 +128,10 @@ it("announces that the space used could not be read", async () => {
 it("shows the space used and restores a removed file's version into the Library root", async () => {
   mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "file", entry: {}, practiceMissing: false });
   await render();
-  expect(container.textContent).toContain("Files: 2 KB");
+  expect(container.textContent).toContain("Files: 2 kB");
   await click(button("Versions of removed files (1)"));
   expect(container.textContent).toContain("Old repertoire.pgn");
-  expect(container.textContent).toContain("Chapters: 3 · 2 KB · with practice progress");
+  expect(container.textContent).toContain("Chapters: 3 · 2 kB · with practice progress");
   await click(button("Restore as copy"));
   expect(mocks.restoreVersionAsCopy).toHaveBeenCalledWith(
     { kind: "removed", bucket: "a".repeat(64) },
@@ -194,7 +194,7 @@ it("restores a removed database's version into the Databases root with its own t
   mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "database", file: {} });
   await render();
   await click(button("Versions of removed files (1)"));
-  expect(container.textContent).toContain("Games: 40 · 4 KB");
+  expect(container.textContent).toContain("Games: 40 · 4 kB");
   expect(container.textContent).not.toContain("with practice progress");
   await click(button("Restore as copy"));
   expect(mocks.restoreVersionAsCopy).toHaveBeenCalledWith(
@@ -217,7 +217,7 @@ it("restores a removed file of games as games", async () => {
   mocks.restoreVersionAsCopy.mockResolvedValue({ kind: "file", entry: {}, practiceMissing: false });
   await render();
   await click(button("Versions of removed files (1)"));
-  expect(container.textContent).toContain("Games: 3 · 2 KB");
+  expect(container.textContent).toContain("Games: 3 · 2 kB");
   await click(button("Restore as copy"));
   expect(mocks.restoreVersionAsCopy).toHaveBeenCalledWith(
     expect.anything(),

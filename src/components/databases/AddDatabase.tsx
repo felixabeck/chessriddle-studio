@@ -142,7 +142,7 @@ function AddDatabase({
   disableLocalConversion: boolean;
   reloadDatabases: () => Promise<DatabaseList | undefined>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { mutate } = useSWRConfig();
   const store = useStore();
   const runConversion = useLibraryConversion(reloadDatabases);
@@ -268,9 +268,18 @@ function AddDatabase({
                     key={card.progressId}
                     kindLabel={t("Board.Tabs.Database")}
                     stats={[
-                      { label: t("Common.Size"), value: formatBytes(db.storage_size ?? 0) },
-                      { label: t("Databases.Card.Games"), value: formatNumber(db.game_count) },
-                      { label: t("Databases.Card.Players"), value: formatNumber(db.player_count) },
+                      {
+                        label: t("Common.Size"),
+                        value: formatBytes(db.storage_size ?? 0, i18n.language),
+                      },
+                      {
+                        label: t("Databases.Card.Games"),
+                        value: formatNumber(db.game_count, i18n.language),
+                      },
+                      {
+                        label: t("Databases.Card.Players"),
+                        value: formatNumber(db.player_count, i18n.language),
+                      },
                     ]}
                     credit={db.credit && <DatabaseCredit credit={db.credit} />}
                     update={
@@ -279,7 +288,7 @@ function AddDatabase({
                             note: t("Databases.Add.OlderReleaseInstalled"),
                             confirmTitle: t("Databases.Add.UpdateTitle", { title: db.title }),
                             confirmMessage: t("Databases.Add.UpdateMessage", {
-                              size: formatBytes(db.storage_size ?? 0),
+                              size: formatBytes(db.storage_size ?? 0, i18n.language),
                             }),
                             beginReplacement: async () => {
                               const carryTo = await deleteForReplacement(

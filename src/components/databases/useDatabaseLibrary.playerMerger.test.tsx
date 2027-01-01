@@ -32,7 +32,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("react-i18next", () => {
   const t = (key: string) => key;
-  return { useTranslation: () => ({ t }) };
+  return { useTranslation: () => ({ t, i18n: { language: "en-US" } }) };
 });
 // The catalog credit verifies the signed catalog natively; it has its own tests.
 vi.mock("./DatabaseCredit", () => ({ InstalledDatabaseCredit: () => null }));

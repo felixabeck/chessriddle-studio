@@ -38,9 +38,14 @@ export function voiceName(t: TFunction, voice: Pick<SpeechVoiceEntry, "name" | "
 }
 
 /** A voice in a list to choose from; one that is not `installed` names its download's size. */
-export function voiceChoice(t: TFunction, voice: SpeechVoiceEntry, installed: boolean): string {
+export function voiceChoice(
+  t: TFunction,
+  voice: SpeechVoiceEntry,
+  installed: boolean,
+  uiLanguage: string,
+): string {
   const name = voiceName(t, voice);
-  return installed ? name : `${name} · ${formatBytes(voice.size, 0)}`;
+  return installed ? name : `${name} · ${formatBytes(voice.size, uiLanguage, 0)}`;
 }
 
 /** Install with its progress and cancel, as wide as its label until it runs. */
@@ -116,7 +121,7 @@ export function SpeechEntryRow({
       <div className={classes.name}>
         <Text size="sm">{title}</Text>
         <Text size="xs" c="dimmed">
-          {formatBytes(entry.size, 0)}
+          {formatBytes(entry.size, i18n.language, 0)}
           {entry.kind !== "helper" && (
             <>
               {" · "}

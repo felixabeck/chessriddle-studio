@@ -40,7 +40,7 @@ import {
   reportRootFingerprint,
 } from "@/utils/chess";
 import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
-import { formatMoveNumber } from "@/utils/format";
+import { formatMoveNumber, formatNumber } from "@/utils/format";
 import {
   type GameSummary,
   getMoveTimeUsage,
@@ -640,22 +640,20 @@ function formatGameSummary(
   }
 }
 
-function formatLimit(t: TFunction, goMode: ReportSummary["goMode"]): string {
+function formatLimit(t: TFunction, goMode: ReportSummary["goMode"], language: string): string {
   if (goMode.t === "Depth") return t("Board.Analysis.Report.Limit.Depth", { value: goMode.c });
   if (goMode.t === "Time")
-    return t("Board.Analysis.Report.Limit.Time", { value: goMode.c / MS_PER_SECOND });
-  return t("Board.Analysis.Report.Limit.Nodes", { value: goMode.c.toLocaleString() });
+    return t("Board.Analysis.Report.Limit.Time", {
+      value: formatNumber(goMode.c / MS_PER_SECOND, language),
+    });
+  return t("Board.Analysis.Report.Limit.Nodes", { value: formatNumber(goMode.c, language) });
 }
 
 function formatReportDate(language: string, timestamp: number): string {
   if (!Number.isFinite(timestamp) || Number.isNaN(new Date(timestamp).getTime())) {
     return "";
   }
-  try {
-    return new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(timestamp);
-  } catch {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(timestamp);
-  }
+  return new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(timestamp);
 }
 
 /** Which engine and limit produced the report on the board, and when. */
@@ -666,7 +664,7 @@ function ReportProvenance({ summary }: { summary: ReportSummary }) {
     <Text fz="sm" c="dimmed" className={classes.provenanceText} data-testid="report-provenance">
       {t("Board.Analysis.Report.Provenance", {
         engine: summary.engine,
-        limit: formatLimit(t, summary.goMode),
+        limit: formatLimit(t, summary.goMode, i18n.language),
         date,
       })}
       {summary.missingEvaluations > 0 &&

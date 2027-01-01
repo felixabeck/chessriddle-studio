@@ -157,7 +157,7 @@ function FileDetail({
   notices?: ReactNode;
   actions?: (fullWidth: boolean) => ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const store = useStore();
@@ -296,7 +296,7 @@ function FileDetail({
         type={t(`Files.FileType.${capitalize(file.metadata.type)}`)}
         meta={t("Files.GameCountSuffix", {
           count: file.numGames,
-          number: formatNumber(file.numGames),
+          number: formatNumber(file.numGames, i18n.language),
           context: repertoire ? "chapter" : undefined,
         })}
         groups={[fileActions, ...trainingActions, ...groups, deletion]}

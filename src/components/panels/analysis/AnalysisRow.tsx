@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useClipboardCopy } from "@/hooks/useClipboardCopy";
 import type { Score } from "@/bindings";
 import type { ChessDBLine } from "@/utils/chessdb/api";
-import { formatDateTime } from "@/utils/format";
+import { formatDateTime, formatPercent } from "@/utils/format";
 import { formatScore } from "@/utils/score";
 import { EngineLinePreviewMoves, useEngineLinePreview } from "./EngineLinePreview";
 import { EngineScoreBubble } from "./ScoreBubble";
@@ -61,9 +61,9 @@ function AnalysisRow({
     [
       ...(chances
         ? [
-            `${t("Board.Analysis.Tablebase.WhiteWins")} ${chances.white.toFixed(1)}%`,
-            `${t("Board.Analysis.Tablebase.Draw")} ${chances.draw.toFixed(1)}%`,
-            `${t("Board.Analysis.Tablebase.BlackWins")} ${chances.black.toFixed(1)}%`,
+            `${t("Board.Analysis.Tablebase.WhiteWins")} ${formatPercent(chances.white / 100, i18n.language)}`,
+            `${t("Board.Analysis.Tablebase.Draw")} ${formatPercent(chances.draw / 100, i18n.language)}`,
+            `${t("Board.Analysis.Tablebase.BlackWins")} ${formatPercent(chances.black / 100, i18n.language)}`,
           ]
         : []),
       t("Board.Analysis.ChessDBRetrieved", {

@@ -103,7 +103,7 @@ export function DatabaseLibraryDetail({
   /** Opens the dialog that links this database to a PGN file; absent where linking is unavailable. */
   onLinkCollection?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { selectedDatabase } = library;
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const openPhotoGameDialog = useSetAtom(openPhotoGameDialogAtom);
@@ -205,7 +205,7 @@ export function DatabaseLibraryDetail({
           selectedDatabase.type === "success" &&
           t("Files.GameCountSuffix", {
             count: selectedDatabase.game_count,
-            number: formatNumber(selectedDatabase.game_count),
+            number: formatNumber(selectedDatabase.game_count, i18n.language),
           })
         }
         groups={library.selectedIsTransient ? [] : groups}
@@ -321,7 +321,7 @@ export function DatabaseLibraryDetail({
                 {t("Databases.Card.Games")}
               </Text>
               <Text fw={700} size="lg">
-                {formatNumber(selectedDatabase.game_count)}
+                {formatNumber(selectedDatabase.game_count, i18n.language)}
               </Text>
             </Stack>
             <Stack gap={0} justify="center" ta="center">
@@ -329,7 +329,7 @@ export function DatabaseLibraryDetail({
                 {t("Databases.Card.Players")}
               </Text>
               <Text fw={700} size="lg">
-                {formatNumber(selectedDatabase.player_count - 1)}
+                {formatNumber(selectedDatabase.player_count - 1, i18n.language)}
               </Text>
             </Stack>
             <Stack gap={0} justify="center" ta="center">
@@ -337,7 +337,7 @@ export function DatabaseLibraryDetail({
                 {t("Databases.Settings.Events")}
               </Text>
               <Text fw={700} size="lg">
-                {formatNumber(selectedDatabase.event_count - 1)}
+                {formatNumber(selectedDatabase.event_count - 1, i18n.language)}
               </Text>
             </Stack>
           </Group>

@@ -30,7 +30,7 @@ function AddPuzzle({
   refreshPuzzleDbs: (signal?: AbortSignal) => Promise<void>;
   onWorkspaceChanged: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const previewRequest = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!opened) previewRequest.current?.abort();
@@ -79,8 +79,11 @@ function AddPuzzle({
                 key={card.progressId}
                 kindLabel={t("Puzzle.Database")}
                 stats={[
-                  { label: t("Common.Size"), value: formatBytes(db.storageSize) },
-                  { label: t("Puzzle.Puzzles"), value: formatNumber(db.puzzleCount) },
+                  { label: t("Common.Size"), value: formatBytes(db.storageSize, i18n.language) },
+                  {
+                    label: t("Puzzle.Puzzles"),
+                    value: formatNumber(db.puzzleCount, i18n.language),
+                  },
                 ]}
                 progressId={card.progressId}
                 initInstalled={card.initInstalled}

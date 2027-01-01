@@ -13,7 +13,10 @@ import { fontSizeAtom } from "@/state/atoms";
 import GameSelector, { type GameSelectorRow } from "./GameSelector";
 import classes from "./GameSelector.module.css";
 
-const translation = vi.hoisted(() => ({ t: (value: string) => value }));
+const translation = vi.hoisted(() => ({
+  t: (value: string) => value,
+  i18n: { language: "en-US" },
+}));
 const mocks = vi.hoisted(() => ({
   useVirtualPageLoader: vi.fn(),
   readGames: vi.fn(),

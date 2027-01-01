@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react-i18next", async (original) => ({
   ...(await original<typeof import("react-i18next")>()),
   useTranslation: () => ({
+    i18n: { language: "en-US" },
     t: (key: string, options?: Record<string, unknown>) =>
       options && "position" in options ? `${key}:${options.position}/${options.total}` : key,
   }),

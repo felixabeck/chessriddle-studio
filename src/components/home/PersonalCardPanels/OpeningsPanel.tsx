@@ -25,6 +25,7 @@ import {
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { fontSizeAtom, tabsAtom } from "@/state/atoms";
 import { parsePGN } from "@/utils/chess";
+import { formatPercent } from "@/utils/format";
 import type { AccountSite } from "@/utils/session";
 import { createTab, runTabCreation } from "@/utils/tabs";
 import { countMainPly, defaultTree } from "@/utils/treeReducer";
@@ -307,7 +308,7 @@ function OpeningDetail({
   pending: boolean;
   onOpen: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const openingRate = opening.games / totalGames;
   return (
     <Stack py="sm" gap={4}>
@@ -324,12 +325,12 @@ function OpeningDetail({
       <div className={classes.figures} data-opening-figures>
         <Text size="sm">
           {opening.games} {t("Common.Games")} · {t("Databases.OpeningTree.Score")}{" "}
-          {formatScorePercent(opening.won, opening.draw, opening.lost)}
+          {formatScorePercent(opening.won, opening.draw, opening.lost, i18n.language)}
         </Text>
         <Text size="sm" c="dimmed">
           {t("Home.Personal.Openings.Share", {
             defaultValue: "{{share}} of games",
-            share: `${(openingRate * 100).toFixed(1)}%`,
+            share: formatPercent(openingRate, i18n.language),
           })}
         </Text>
       </div>

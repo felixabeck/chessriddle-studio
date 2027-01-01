@@ -18,7 +18,7 @@ export default function TableSetCard({
   tableSet: string;
   onInstalled: () => Promise<unknown>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { data: catalog, error } = useSWRImmutable("endgame_table_sets", getTableSetCatalog);
   const entry = catalog?.find((candidate) => candidate.id === tableSet);
 
@@ -52,7 +52,7 @@ export default function TableSetCard({
           signature: entry.signature,
         }}
         kindLabel={t("Endgames.TableSet.Kind")}
-        stats={[{ label: t("Common.Size"), value: formatBytes(entry.size) }]}
+        stats={[{ label: t("Common.Size"), value: formatBytes(entry.size, i18n.language) }]}
         credit={
           <Text size="xs" c="dimmed">
             {t("Endgames.TableSet.Credit")}

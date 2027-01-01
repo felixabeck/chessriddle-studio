@@ -9,6 +9,7 @@ import {
   isBasicAnnotation,
 } from "@/utils/annotation";
 import type { GameStats } from "@/utils/chess";
+import { formatDecimal, formatPercent } from "@/utils/format";
 import type { GameHeaders } from "@/utils/treeReducer";
 import classes from "./AnalysisPanel.module.css";
 import { ExplainedLabel } from "@/components/common/ExplainedLabel";
@@ -41,12 +42,12 @@ function PlayerHeader({
   );
 }
 
-function formatAccuracy(value: number | null): string {
-  return value === null ? NO_VALUE : `${value.toFixed(1)}%`;
+function formatAccuracy(value: number | null, language: string): string {
+  return value === null ? NO_VALUE : formatPercent(value / 100, language);
 }
 
-function formatCpl(value: number | null): string {
-  return value === null ? NO_VALUE : value.toFixed(1);
+function formatCpl(value: number | null, language: string): string {
+  return value === null ? NO_VALUE : formatDecimal(value, language);
 }
 
 interface ScoreboardProps {
@@ -60,7 +61,7 @@ export const Scoreboard = memo(function Scoreboard({
   headers,
   goToAnnotation,
 }: ScoreboardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const hasAccuracy = stats.white.accuracy !== null || stats.black.accuracy !== null;
   const { phases, phaseAccuracy } = stats;
 
@@ -126,7 +127,7 @@ export const Scoreboard = memo(function Scoreboard({
                   data-testid="report-accuracy"
                   className={cx(classes.heroAccuracy, classes.figure)}
                 >
-                  {formatAccuracy(stats.white.accuracy)}
+                  {formatAccuracy(stats.white.accuracy, i18n.language)}
                 </Table.Td>
                 <Table.Th scope="row" fw={600} className={classes.metricCell}>
                   <ExplainedLabel
@@ -139,13 +140,13 @@ export const Scoreboard = memo(function Scoreboard({
                   data-testid="report-accuracy"
                   className={cx(classes.heroAccuracy, classes.figure)}
                 >
-                  {formatAccuracy(stats.black.accuracy)}
+                  {formatAccuracy(stats.black.accuracy, i18n.language)}
                 </Table.Td>
               </Table.Tr>
 
               <Table.Tr>
                 <Table.Td ta="center" className={classes.figure}>
-                  {formatCpl(stats.white.acpl)}
+                  {formatCpl(stats.white.acpl, i18n.language)}
                 </Table.Td>
                 <Table.Th scope="row" fw="normal" className={classes.metricCell}>
                   <ExplainedLabel
@@ -154,7 +155,7 @@ export const Scoreboard = memo(function Scoreboard({
                   />
                 </Table.Th>
                 <Table.Td ta="center" className={classes.figure}>
-                  {formatCpl(stats.black.acpl)}
+                  {formatCpl(stats.black.acpl, i18n.language)}
                 </Table.Td>
               </Table.Tr>
 
@@ -164,13 +165,13 @@ export const Scoreboard = memo(function Scoreboard({
                   className={index === phaseRows.length - 1 ? classes.sectionEndRow : undefined}
                 >
                   <Table.Td ta="center" className={classes.figure} fz="sm">
-                    {formatAccuracy(phaseAccuracy.white[key])}
+                    {formatAccuracy(phaseAccuracy.white[key], i18n.language)}
                   </Table.Td>
                   <Table.Th scope="row" fw="normal" fz="sm" className={classes.metricCell}>
                     {label}
                   </Table.Th>
                   <Table.Td ta="center" className={classes.figure} fz="sm">
-                    {formatAccuracy(phaseAccuracy.black[key])}
+                    {formatAccuracy(phaseAccuracy.black[key], i18n.language)}
                   </Table.Td>
                 </Table.Tr>
               ))}

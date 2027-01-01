@@ -22,6 +22,7 @@ import { isCollectionConsumer, useCollectionCurrency } from "@/state/linkedColle
 export { isCollectionConsumer } from "@/state/linkedCollections";
 import { databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
 import { pickPgnFile } from "@/utils/files";
+import { formatNumber } from "@/utils/format";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import AppModal from "@/components/common/AppModal";
 import ConfirmModal from "@/components/common/ConfirmModal";
@@ -638,7 +639,7 @@ function CollectionMigrationForm({
   onComplete,
   onAnswered,
 }: CollectionMigrationProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const replaceExplorerDatabase = useSetAtom(replaceExplorerDatabaseAtom);
   const setCoachLookup = useSetAtom(coachLookupAtom);
   const [source, setSource] = useState<string | null>(null);
@@ -697,7 +698,7 @@ function CollectionMigrationForm({
         <Text>{t("Collections.MigrationExplanation")}</Text>
         <Text>
           {t("Collections.DatabaseCount", {
-            games: database.game_count,
+            games: formatNumber(database.game_count, i18n.language),
           })}
         </Text>
         <Select
@@ -709,7 +710,7 @@ function CollectionMigrationForm({
           nothingFoundMessage={t("Common.NoResults")}
           data={files.map(({ file, path }) => ({
             value: fileWorkspaceKey(file.handle),
-            label: `${path} (${file.numGames})`,
+            label: `${path} (${formatNumber(file.numGames, i18n.language)})`,
           }))}
         />
         <Select

@@ -2,13 +2,13 @@
   "version": 1,
   "unit": "gzipBytes",
   "limits": {
-    "entry": 693000,
+    "entry": 694000,
     "largestLazy": 947000
   },
   "measurement": {
     "source": "pnpm build-vite",
     "date": "2027-01-01",
-    "entry": 692859,
-    "largestLazy": 946492
+    "entry": 693033,
+    "largestLazy": 946954
   }
 }

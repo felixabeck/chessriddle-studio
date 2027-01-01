@@ -1780,11 +1780,15 @@ for (const corner of [
         await page
             .getByRole("option", { name: copy["Home.Personal.Openings.SortBest"], exact: true })
             .click();
+        const percent = new Intl.NumberFormat(corner.locale, {
+            style: "percent",
+            maximumFractionDigits: 1,
+        });
         // The Italian Game scores 90% over ten games; the four-game gambit stays below.
         await expect(figures.first()).toContainText(`10 ${copy["Common.Games"]}`);
-        await expect(figures.first()).toContainText("90%");
+        await expect(figures.first()).toContainText(percent.format(0.9));
         // Ten of the thirty-four games with White.
-        await expect(figures.first()).toContainText("29.4%");
+        await expect(figures.first()).toContainText(percent.format(0.294));
         await assertNoHorizontalOverflow();
         await capture(`openings-${corner.width}-${corner.scale}-best-score`);
         await expect(panel).toHaveScreenshot(
@@ -1817,7 +1821,7 @@ for (const corner of [
 
         // Back in the list, the rows return under the sort chosen before.
         await panel.getByText(copy["Home.Personal.Openings.List"], { exact: true }).click();
-        await expect(figures.first()).toContainText("90%");
+        await expect(figures.first()).toContainText(percent.format(0.9));
         await expect(tree).toHaveCount(0);
     });
 }

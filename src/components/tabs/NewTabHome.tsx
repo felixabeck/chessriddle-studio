@@ -112,12 +112,12 @@ function rowFileType(row: HomeRow): FileType {
 const recentFileDateFormat = "YYYY-MM-DD HH:mm";
 
 function PositionsToTrainBadge({ count }: { count: number | null }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   if (!count) return null;
 
   return (
     <Badge className={classes.dueBadge} size="sm" variant="light" color="warning">
-      {formatNumber(count)} {t("Home.Library.Due")}
+      {formatNumber(count, i18n.language)} {t("Home.Library.Due")}
     </Badge>
   );
 }

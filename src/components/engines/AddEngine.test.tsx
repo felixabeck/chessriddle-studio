@@ -139,6 +139,7 @@ vi.mock("@/i18n", async (original) => ({
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
+    i18n: { language: "en-US" },
     t: (key: string) =>
       key.startsWith("Common.Require") || key === "Common.NameAlreadyUsed"
         ? `translated:${key}`

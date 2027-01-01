@@ -1,13 +1,23 @@
-/** A signed difference to one decimal with a real minus sign ("+0.8", "−1.1"); zero is "0.0". */
-export function formatSignedTenths(difference: number): string {
+/**
+ * A signed difference to one decimal with a real minus sign, zero without a sign: "+0.8", "−1.1"
+ * and "0.0" in English, "+0,8", "−1,1" and "0,0" in German.
+ *
+ * Like every helper here that writes a number, it takes the language from its caller: the React
+ * Compiler caches a call by its arguments, so a language read inside would go stale.
+ */
+export function formatSignedTenths(difference: number, locale: string): string {
     const rounded = Math.round(difference * 10) / 10;
-    if (rounded === 0) return "0.0";
-    return `${rounded > 0 ? "+" : "\u2212"}${Math.abs(rounded).toFixed(1)}`;
+    const magnitude = formatDecimal(Math.abs(rounded), locale);
+    if (rounded === 0) return magnitude;
+    return `${rounded > 0 ? "+" : "\u2212"}${magnitude}`;
 }
 
-export function formatNumber(value?: number, locale?: string): string {
-    if (!value) return "0";
-    return new Intl.NumberFormat(locale).format(value);
+function numberText(value: number, locale: string, options?: Intl.NumberFormatOptions): string {
+    return new Intl.NumberFormat(locale, options).format(value);
+}
+
+export function formatNumber(value: number | undefined, locale: string): string {
+    return value ? numberText(value, locale) : "0";
 }
 
 /** A local date and time as the player's language writes it. */
@@ -64,11 +74,11 @@ function formatShortUnit(
     unit: "minute" | "hour" | "day" | "month",
     locale: string,
 ): string {
-    return new Intl.NumberFormat(locale, {
+    return numberText(value, locale, {
         style: "unit",
         unit,
         unitDisplay: "short",
-    }).format(value);
+    });
 }
 
 export function formatReviewInterval(due: number, now: number, locale: string): string {
@@ -93,24 +103,54 @@ export function formatReviewInterval(due: number, now: number, locale: string): 
 
 const DECIMAL_FRACTION_DIGITS = 1;
 
-/** Formats `value` with one decimal place in `locale`. */
-export function formatDecimal(value: number, locale: string): string {
-    return new Intl.NumberFormat(locale, {
-        minimumFractionDigits: DECIMAL_FRACTION_DIGITS,
-        maximumFractionDigits: DECIMAL_FRACTION_DIGITS,
-    }).format(value);
+/** Formats `value` with a fixed number of decimal places, one by default, in `locale`. */
+export function formatDecimal(
+    value: number,
+    locale: string,
+    fractionDigits = DECIMAL_FRACTION_DIGITS,
+): string {
+    return numberText(value, locale, {
+        minimumFractionDigits: fractionDigits,
+        maximumFractionDigits: fractionDigits,
+    });
 }
 
-export function formatBytes(bytes: bigint | number | string, decimals = 2) {
-    const k = 1024;
-    const dm = decimals < 0 ? 0 : decimals;
-    const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
+/**
+ * Formats the share `fraction` (0 to 1) as a percentage with one decimal place ("50.0%" in
+ * English); with `minimumFractionDigits` 0 a whole percentage has none ("50%").
+ */
+export function formatPercent(
+    fraction: number,
+    locale: string,
+    minimumFractionDigits = DECIMAL_FRACTION_DIGITS,
+): string {
+    return numberText(fraction, locale, {
+        style: "percent",
+        minimumFractionDigits,
+        maximumFractionDigits: DECIMAL_FRACTION_DIGITS,
+    });
+}
 
-    const value = Number(bytes);
-    const i =
-        value === 0 ? 0 : Math.min(Math.floor(Math.log(value) / Math.log(k)), sizes.length - 1);
+const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
+const BYTES_PER_STEP = 1024;
 
-    return `${Number.parseFloat((value / k ** i).toFixed(dm))} ${sizes[i]}`;
+/**
+ * A file or memory size in steps of 1024, with the unit as `locale` writes it: "2.6 GB" in English,
+ * "2,6 Go" in French. Plain bytes take the long unit, the only one with a plural: "3 bytes".
+ */
+export function formatBytes(bytes: bigint | number | string, locale: string, decimals = 2): string {
+    let value = Number(bytes);
+    let step = 0;
+    while (value >= BYTES_PER_STEP && step < BYTE_UNITS.length - 1) {
+        value /= BYTES_PER_STEP;
+        step += 1;
+    }
+    return numberText(value, locale, {
+        style: "unit",
+        unit: BYTE_UNITS[step],
+        unitDisplay: step === 0 ? "long" : "short",
+        maximumFractionDigits: Math.max(decimals, 0),
+    });
 }
 
 /** "12." before a White move, "12..." before a Black one; `halfMoves` is the ply the move completes. */
@@ -215,13 +255,13 @@ export function formatTime(ms: number, locale: string): string {
                 ?.value ?? ".";
         return `${minutes}:${seconds.toString().padStart(2, "0")}${decimalSeparator}${tenths}`;
     }
-    return new Intl.NumberFormat(locale, {
+    return numberText(seconds + tenths / TENTHS_PER_SECOND, locale, {
         style: "unit",
         unit: "second",
         unitDisplay: "narrow",
         minimumFractionDigits: DECIMAL_FRACTION_DIGITS,
         maximumFractionDigits: DECIMAL_FRACTION_DIGITS,
-    }).format(seconds + tenths / TENTHS_PER_SECOND);
+    });
 }
 
 export function roundKeepSum(numbers: number[], targetSum = 100): number[] {

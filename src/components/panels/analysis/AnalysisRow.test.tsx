@@ -6,6 +6,7 @@ import { press } from "@/tests/keyboard";
 import { formatDateTime } from "@/utils/format";
 
 const mocks = vi.hoisted(() => ({
+  language: "en-US",
   scoreTypeFamily: vi.fn((_engineId: string) => Symbol("scoreType")),
   setEvalDisplay: vi.fn(),
   makeMoves: vi.fn(),
@@ -19,7 +20,7 @@ import scoreBubbleClasses from "./ScoreBubble.module.css";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, values?: { time: string }) => (values ? `${key} ${values.time}` : key),
-    i18n: { language: "en-US" },
+    i18n: { language: mocks.language },
   }),
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
@@ -231,6 +232,32 @@ test.each([
     expect(host.textContent).toBe(["+0.34", mark].filter(Boolean).join(""));
   },
 );
+
+test("ChessDB's chances use the decimal sign of Studio's language", async () => {
+  mocks.language = "de-DE";
+  try {
+    await act(async () =>
+      root.render(
+        <AnalysisRow
+          engineId="chessdb"
+          engineName="ChessDB"
+          score={{ value: { type: "cp", value: 34 }, wdl: null }}
+          moves={[]}
+          halfMoves={1}
+          threat={false}
+          fen="4k3/8/8/8/8/8/8/4K3 b - - 0 1"
+          orientation="white"
+          chessdb={{ note: "", chances, retrievedAt: 0 }}
+        />,
+      ),
+    );
+    expect(host.querySelector("[title]")?.getAttribute("title")).toContain(
+      "Board.Analysis.Tablebase.Draw 96,4\u00a0%",
+    );
+  } finally {
+    mocks.language = "en-US";
+  }
+});
 
 test("regression coverage: rows without ChessDB annotations keep their score and move output", async () => {
   await act(async () =>

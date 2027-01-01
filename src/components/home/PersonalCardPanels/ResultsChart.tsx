@@ -1,6 +1,7 @@
 import { Progress, useComputedColorScheme } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { ResultBar } from "@/components/common/ResultBar";
+import { formatPercent } from "@/utils/format";
 
 const LABEL_STYLE = { textOverflow: "clip" } as const;
 /** Success fills are mid-green in both schemes; black is the AA foreground. */
@@ -19,12 +20,12 @@ function ResultsChart({
   size: string;
   labelThreshold?: number;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const colorScheme = useComputedColorScheme("dark");
   const total = won + draw + lost;
   if (total === 0) return <Progress.Root size={size} />;
   const formatLabel = (count: number) =>
-    count / total > labelThreshold ? `${((count / total) * 100).toFixed(1)}%` : "";
+    count / total > labelThreshold ? formatPercent(count / total, i18n.language) : "";
   // Mantine gray-filled is gray[8] in light (dark bar) and gray[4] in dark (light bar).
   const drawLabelColor =
     colorScheme === "light" ? "var(--mantine-color-white)" : "var(--mantine-color-black)";

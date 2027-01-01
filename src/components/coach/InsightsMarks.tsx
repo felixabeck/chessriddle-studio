@@ -37,7 +37,7 @@ export function ChangeMark({
   if (delta === null) return null;
 
   const amount = format(Math.abs(delta));
-  const direction = Number.parseFloat(amount) === 0 ? "none" : delta > 0 ? "up" : "down";
+  const direction = amount === format(0) ? "none" : delta > 0 ? "up" : "down";
   const valence: ChangeValence =
     direction === "none" || goal === "none"
       ? "neutral"

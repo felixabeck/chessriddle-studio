@@ -16,7 +16,7 @@ function FileInfo({
 }: {
   setGames: React.Dispatch<React.SetStateAction<Map<number, GameSelectorRow>>>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [tab, setCurrentTab] = useOwnerTab();
   // A game tab or a repertoire's tree tab: both show their file and its number of games.
   const tabFile = getTabStoredFile(tab);
@@ -82,7 +82,7 @@ function FileInfo({
         <Text>
           {t("Files.GameCountSuffix", {
             count: tabFile.numGames ?? 0,
-            number: formatNumber(tabFile.numGames ?? 0),
+            number: formatNumber(tabFile.numGames ?? 0, i18n.language),
             context: tabFile.metadata.type === "repertoire" ? "chapter" : undefined,
           })}
         </Text>

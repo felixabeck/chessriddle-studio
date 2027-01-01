@@ -5,12 +5,16 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import ResultsChart from "./ResultsChart";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const locale = vi.hoisted(() => ({ language: "en-US" }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: locale.language } }),
+}));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  locale.language = "en-US";
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -52,6 +56,12 @@ test("the tree's 20% threshold shows a 25% label and omits a 15% label", async (
   expect(
     [...container.querySelectorAll(".mantine-Progress-label")].map((label) => label.textContent),
   ).toEqual(["60.0%", "25.0%", ""]);
+});
+
+test("labels use the decimal sign of Studio's language", async () => {
+  locale.language = "de-DE";
+  await render(528, 236, 236);
+  expect(container.textContent).toContain("52,8\u00a0%");
 });
 
 test("renders player-perspective Wins and Losses tooltips", async () => {

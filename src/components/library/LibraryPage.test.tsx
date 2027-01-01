@@ -105,6 +105,7 @@ vi.mock("react-i18next", async () => {
   >;
   return {
     useTranslation: () => ({
+      i18n: { language: "en-US" },
       t: (key: string, options?: { defaultValue?: string }) =>
         catalogue[key] ?? options?.defaultValue ?? key,
     }),

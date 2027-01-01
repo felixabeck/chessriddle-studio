@@ -396,7 +396,7 @@ test("Due sorts waiting reviews before untrained positions, includes failed deck
     "Failed",
   ]);
   expect(host.textContent).toContain(mockedDueTotal(1051, 3));
-  expect(rows()[2].textContent).toContain(`${formatNumber(1044)} Home.Library.Due`);
+  expect(rows()[2].textContent).toContain(`${formatNumber(1044, mocks.language)} Home.Library.Due`);
   expect(host.textContent).toContain("Home.DuePractice.Incomplete");
   expect(rows().every((row) => row.tagName === "BUTTON" && !row.disabled)).toBe(true);
   await open("Failed");

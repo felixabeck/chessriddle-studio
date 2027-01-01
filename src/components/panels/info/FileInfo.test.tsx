@@ -66,7 +66,9 @@ vi.mock("@mantine/core", () => {
   };
 });
 vi.mock("lucide-react", () => ({ RotateCcw: () => null }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
+}));
 vi.mock("@/components/common/IconAction", () => ({
   IconAction: ({
     children,
@@ -264,7 +266,7 @@ test("renders a zero game count when the file has none recorded", async () => {
   currentTab.gameOrigin.file.numGames = undefined as unknown as number;
 
   await act(async () => root.render(<FileInfo setGames={mocks.setGames} />));
-  expect(mocks.formatNumber).toHaveBeenCalledWith(0);
+  expect(mocks.formatNumber).toHaveBeenCalledWith(0, "en-US");
 });
 
 test("renders nothing when no tab is selected", async () => {

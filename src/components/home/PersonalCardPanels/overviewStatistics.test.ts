@@ -136,9 +136,9 @@ const mixedResultSites: SiteStatsData[] = [
 describe("mixed-result fixture", () => {
     test("White 2W 1D 1L 62.5%, Black 0W 1D 1L 25%, total 2W 2D 2L 50%", () => {
         const stats = deriveOverviewStatistics(mixedResultSites, websiteRatingScales);
-        expect(formatScorePercent(stats.white.won, stats.white.drawn, stats.white.lost)).toBe(
-            "62.5%",
-        );
+        expect(
+            formatScorePercent(stats.white.won, stats.white.drawn, stats.white.lost, "en-US"),
+        ).toBe("62.5%");
         expect(formatResultCounts(stats.white.won, stats.white.drawn, stats.white.lost)).toBe(
             "+2 =1 −1",
         );
@@ -152,16 +152,16 @@ describe("mixed-result fixture", () => {
             averageOpponent: null,
             performance: null,
         });
-        expect(formatScorePercent(stats.black.won, stats.black.drawn, stats.black.lost)).toBe(
-            "25%",
-        );
+        expect(
+            formatScorePercent(stats.black.won, stats.black.drawn, stats.black.lost, "en-US"),
+        ).toBe("25%");
         expect(formatResultCounts(stats.black.won, stats.black.drawn, stats.black.lost)).toBe(
             "+0 =1 −1",
         );
         expect(stats.black.games).toBe(2);
-        expect(formatScorePercent(stats.total.won, stats.total.drawn, stats.total.lost)).toBe(
-            "50%",
-        );
+        expect(
+            formatScorePercent(stats.total.won, stats.total.drawn, stats.total.lost, "en-US"),
+        ).toBe("50%");
         expect(formatResultCounts(stats.total.won, stats.total.drawn, stats.total.lost)).toBe(
             "+2 =2 −2",
         );
@@ -195,9 +195,9 @@ describe("zero and one-colour cases", () => {
         expect(stats.white.games).toBe(1);
         expect(stats.black.games).toBe(0);
         expect(stats.total.games).toBe(1);
-        expect(formatScorePercent(stats.white.won, stats.white.drawn, stats.white.lost)).toBe(
-            "100%",
-        );
+        expect(
+            formatScorePercent(stats.white.won, stats.white.drawn, stats.white.lost, "en-US"),
+        ).toBe("100%");
     });
 });
 

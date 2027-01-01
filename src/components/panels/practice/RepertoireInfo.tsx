@@ -75,7 +75,7 @@ import {
   type RepertoireView as RepertoireViewName,
 } from "@/state/atoms";
 import { selectStripTab } from "@/state/stripTab";
-import { formatMoveNumber, roundKeepSum } from "@/utils/format";
+import { formatMoveNumber, formatNumber, roundKeepSum } from "@/utils/format";
 import { isPrefix } from "@/utils/misc";
 import {
   findBiggestGap,
@@ -297,7 +297,7 @@ const COVERAGE_COLUMN_WIDTH = 120;
 const COVERAGE_TEXT_WIDTH = "2.75em";
 
 function RepertoireView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const atoms = useAtomStore();
   const store = useContext(TreeStateContext)!;
   // The whole-tree figures follow the settled tree, so an edit paints first. The cursor and its
@@ -843,7 +843,7 @@ function RepertoireView() {
           {dueCards > 0 && (
             <Group gap="sm" px="xs" justify="space-between" data-repertoire-due={dueCards}>
               <Text fz="sm" fw={600}>
-                {t("Board.Repertoire.Due", { number: dueCards.toLocaleString() })}
+                {t("Board.Repertoire.Due", { number: formatNumber(dueCards, i18n.language) })}
               </Text>
               <Button
                 variant="light"
@@ -1227,12 +1227,12 @@ function CoverageFeedback({
   complete: boolean;
   goToMove: (path: number[]) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const formatSan = useFormatSan();
   const searchIndexText = useSearchIndexText();
   const gamesText = (gap: number[]) => {
     const games = coverage?.missingGamesMap.get(gap.join(",")) ?? 0;
-    return `${t("Common.Games")}: ${games.toLocaleString()}`;
+    return `${t("Common.Games")}: ${formatNumber(games, i18n.language)}`;
   };
   /** The most played opponent move without an answer at a position, numbered (`missingMovesMap`). */
   const missingMoveText = (gap: number[]) => {
@@ -1440,7 +1440,7 @@ function MoveRow({
   /** Due cards below a move in the repertoire. */
   due?: number;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const formatSan = useFormatSan();
   const notation = numberedMoveText(halfMoves, move.san, formatSan);
   const coverageColor = getCoverageColor(move.coverage ?? 0);
@@ -1491,7 +1491,7 @@ function MoveRow({
                 {pct}
               </Text>
               <Text fz="sm" c="dimmed" w={GAMES_COLUMN_WIDTH} ta="center">
-                {move.games > 0 ? move.games.toLocaleString() : "—"}
+                {move.games > 0 ? formatNumber(move.games, i18n.language) : "—"}
               </Text>
               <Tooltip
                 label={t("Board.Practice.ResultDistribution", {
@@ -1532,7 +1532,7 @@ function MoveRow({
             </>
           )}
           <Text fz="sm" c="dimmed" w={LINES_COLUMN_WIDTH} ta="center" data-move-row-lines>
-            {lines !== undefined ? lines.toLocaleString() : "—"}
+            {lines !== undefined ? formatNumber(lines, i18n.language) : "—"}
           </Text>
           {showStatistics && (
             <Box w={COVERAGE_COLUMN_WIDTH} aria-busy={coverageRefreshing || undefined}>
@@ -1592,6 +1592,7 @@ function PanelRow({
   "data-next-open-variation"?: boolean;
   "data-start-gap"?: boolean;
 }) {
+  const { i18n } = useTranslation();
   const content = (
     <Group justify="space-between" wrap="nowrap">
       <Stack gap={2} miw={0}>
@@ -1605,7 +1606,7 @@ function PanelRow({
       <Group gap="xs" wrap="nowrap">
         {count !== undefined && (
           <Text fz="sm" fw={count > 0 ? 600 : undefined} c={count > 0 ? undefined : "dimmed"}>
-            {count.toLocaleString()}
+            {formatNumber(count, i18n.language)}
           </Text>
         )}
         {onClick && <ChevronRight size={16} color="var(--mantine-color-dimmed)" />}

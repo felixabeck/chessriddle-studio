@@ -38,7 +38,7 @@ export function DatabaseLibraryRow({
   /** Moves this database to another folder of the Databases tree; absent when it cannot move. */
   onMove?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tabIndex = useRowButtonTabIndex();
   const key = databaseHandleKey(item.file);
   const isReference = sameDatabaseHandle(library.referenceDatabase, item.file);
@@ -102,13 +102,15 @@ export function DatabaseLibraryRow({
               <div className={libraryClasses.databaseStat}>
                 <span className={libraryClasses.statLabel}>{t("Databases.Card.Games")}</span>
                 <Text fz="sm" fw={600}>
-                  {item.type === "success" ? formatNumber(item.game_count) : "???"}
+                  {item.type === "success" ? formatNumber(item.game_count, i18n.language) : "???"}
                 </Text>
               </div>
               <div className={libraryClasses.databaseStat}>
                 <span className={libraryClasses.statLabel}>{t("Databases.Card.Storage")}</span>
                 <Text fz="sm" c="dimmed">
-                  {item.type === "success" ? formatBytes(item.storage_size ?? 0) : "???"}
+                  {item.type === "success"
+                    ? formatBytes(item.storage_size ?? 0, i18n.language)
+                    : "???"}
                 </Text>
               </div>
             </>

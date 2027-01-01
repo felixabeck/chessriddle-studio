@@ -24,7 +24,7 @@ function PlayerResults({
   canAdd: boolean;
   onPick: (database: DatabaseHandle, player: Player, color: "white" | "black") => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // The field only searches: a result is added with W or B, never kept as the field's value.
   const search = useDatabaseNameSearch({
     file: database,
@@ -58,7 +58,9 @@ function PlayerResults({
               <Text fz="xs" c="dimmed">
                 {[
                   player.elo ? String(player.elo) : null,
-                  t("Files.GameCountSuffix", { number: formatNumber(player.game_count ?? 0) }),
+                  t("Files.GameCountSuffix", {
+                    number: formatNumber(player.game_count ?? 0, i18n.language),
+                  }),
                 ]
                   .filter(Boolean)
                   .join(" · ")}

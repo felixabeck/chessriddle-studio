@@ -57,7 +57,7 @@ vi.mock("react-i18next", async () => {
   >;
   const t = (key: string, options?: { defaultValue?: string }) =>
     english[key] ?? options?.defaultValue ?? key;
-  return { useTranslation: () => ({ t }) };
+  return { useTranslation: () => ({ t, i18n: { language: "en-US" } }) };
 });
 const source = {
   type: "file" as const,

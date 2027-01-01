@@ -15,7 +15,7 @@ import { useDatabaseContentRevision } from "@/state/linkedCollections";
 import { databaseHandleKey, getPlayerTournamentGames } from "@/utils/db";
 import { dateOrderKey } from "@/utils/pgnDate";
 import { type PlayerTournamentSummary, summarizePlayerTournament } from "@/utils/fideRating";
-import { formatSignedTenths } from "@/utils/format";
+import { formatDecimal, formatSignedTenths } from "@/utils/format";
 import {
   dateColumn,
   displayedRound,
@@ -372,11 +372,11 @@ export function PlayerTournamentsTable({
 }
 
 function DifferenceCell({ summary }: { summary: PlayerTournamentSummary }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   if (summary.difference === null || summary.expected === null) return <>–</>;
   const lines = [
     t("Databases.PlayerTournaments.ExpectedScore", {
-      expected: summary.expected.toFixed(1),
+      expected: formatDecimal(summary.expected, i18n.language),
       games: summary.ratedGames,
     }),
   ];
@@ -395,7 +395,7 @@ function DifferenceCell({ summary }: { summary: PlayerTournamentSummary }) {
     <Tooltip label={label} withinPortal>
       <Group gap={0} justify="flex-end" wrap="nowrap" aria-label={label}>
         <Text fz="sm" c={color} style={{ fontVariantNumeric: "tabular-nums" }}>
-          {formatSignedTenths(summary.difference)}
+          {formatSignedTenths(summary.difference, i18n.language)}
         </Text>
       </Group>
     </Tooltip>

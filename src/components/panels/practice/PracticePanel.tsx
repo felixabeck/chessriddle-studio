@@ -88,9 +88,10 @@ function formatRunClock(ms: number): string {
 
 /** How many cards a start button trains, in the button's own text colour. */
 function StartCount({ count }: { count: number }) {
+  const { i18n } = useTranslation();
   return (
     <Text component="span" fz="xs" fw={600} style={{ fontVariantNumeric: "tabular-nums" }}>
-      {formatNumber(count)}
+      {formatNumber(count, i18n.language)}
     </Text>
   );
 }
@@ -560,13 +561,13 @@ function PracticePanel() {
                   {syncMessage.added > 0 &&
                     t("Board.Practice.SyncAdded", {
                       count: syncMessage.added ?? 0,
-                      number: formatNumber(syncMessage.added ?? 0),
+                      number: formatNumber(syncMessage.added ?? 0, i18n.language),
                     })}
                   {syncMessage.added > 0 && syncMessage.removed > 0 && " · "}
                   {syncMessage.removed > 0 &&
                     t("Board.Practice.SyncRemoved", {
                       count: syncMessage.removed ?? 0,
-                      number: formatNumber(syncMessage.removed ?? 0),
+                      number: formatNumber(syncMessage.removed ?? 0, i18n.language),
                     })}
                 </Alert>
               )}

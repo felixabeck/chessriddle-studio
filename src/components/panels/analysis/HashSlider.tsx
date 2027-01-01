@@ -2,6 +2,7 @@ import { tauri } from "@/platform/tauri";
 import { Group, rem, Slider, Text } from "@mantine/core";
 import { GripVertical } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import useSWRImmutable from "swr/immutable";
 import { formatBytes } from "@/utils/format";
 
@@ -16,6 +17,7 @@ export default function HashSlider(props: {
   setValue: (v: number) => void;
   ariaLabel?: string;
 }) {
+  const { i18n } = useTranslation();
   const [tempValue, setTempValue] = useState(Math.log2(props.value));
 
   useEffect(() => {
@@ -39,7 +41,7 @@ export default function HashSlider(props: {
         value={tempValue}
         onChange={(v) => setTempValue(withinLimit(v))}
         onChangeEnd={(v) => props.setValue(hashSize(withinLimit(v)))}
-        label={(v) => formatBytes(hashSize(v) * 1024 * 1024)}
+        label={(v) => formatBytes(hashSize(v) * 1024 * 1024, i18n.language)}
         thumbLabel={props.ariaLabel}
         thumbChildren={<GripVertical style={{ width: rem(20), height: rem(20) }} strokeWidth={2} />}
         styles={(theme) => ({
@@ -57,7 +59,7 @@ export default function HashSlider(props: {
       />
       {/* The size stays readable without hovering the thumb. */}
       <Text size="sm" c="dimmed" miw="4.5rem" ta="right">
-        {formatBytes(hashSize(tempValue) * 1024 * 1024)}
+        {formatBytes(hashSize(tempValue) * 1024 * 1024, i18n.language)}
       </Text>
     </Group>
   );

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import { MAX_QUESTION_CHARS } from "@/state/coach";
 import { charCount } from "@/utils/coach/charCount";
+import { formatNumber } from "@/utils/format";
 import inputClasses from "@/styles/Input.module.css";
 import { AiConnectionProblem } from "./AiModelSelection";
 import { AiSelectionHint } from "./AiSelectionHint";
@@ -86,7 +87,7 @@ export function AiComposer({
   /** The question field, for placing recognized text at its cursor. */
   inputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const theme = useMantineTheme();
   const length = questionLength(draft);
   const overLimit = length > MAX_QUESTION_CHARS;
@@ -209,8 +210,8 @@ export function AiComposer({
             data-testid="ai-composer-count"
           >
             {t("Coach.Composer.Count", {
-              length: length.toLocaleString(),
-              limit: MAX_QUESTION_CHARS.toLocaleString(),
+              length: formatNumber(length, i18n.language),
+              limit: formatNumber(MAX_QUESTION_CHARS, i18n.language),
             })}
           </Text>
         </Group>

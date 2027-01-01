@@ -97,7 +97,12 @@ export function CoachReadingBar({ reading }: { reading: CoachReading }) {
           data={voice.all.map((entry) => ({
             value: entry.id,
             // Without the list of installed voices no voice claims to need a download.
-            label: voiceChoice(t, entry, !installed.data || isInstalled(entry, installed.data)),
+            label: voiceChoice(
+              t,
+              entry,
+              !installed.data || isInstalled(entry, installed.data),
+              i18n.language,
+            ),
           }))}
           onChange={(id) => {
             const picked = voice.all.find((entry) => entry.id === id);

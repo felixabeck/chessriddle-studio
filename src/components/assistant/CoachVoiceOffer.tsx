@@ -46,7 +46,7 @@ function OfferedDownload({
   offer: VoiceOffer;
   onInstalled: () => Promise<unknown>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const store = useAtomStore();
   const hasJob = useDownloadJob(speechProgressId(voice));
   const busy = installing || hasJob;
@@ -54,7 +54,10 @@ function OfferedDownload({
   return (
     <Box className={className} role="status" data-testid="coach-voice-offer">
       <Text size="xs" mb={6}>
-        {t("CoachVoice.Offer", { voice: voiceName(t, voice), size: formatBytes(voice.size, 0) })}
+        {t("CoachVoice.Offer", {
+          voice: voiceName(t, voice),
+          size: formatBytes(voice.size, i18n.language, 0),
+        })}
       </Text>
       <Group gap="xs">
         <Box flex={busy ? 1 : undefined}>

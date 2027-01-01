@@ -488,7 +488,7 @@ describe("DatabasePanel", () => {
     const total = Array.from(rows).find((row) =>
       row.querySelector("td")?.textContent?.startsWith("Board.Database.StatsTable.Total"),
     );
-    expect(total?.querySelectorAll("td")[1]?.textContent).toBe(formatNumber(count));
+    expect(total?.querySelectorAll("td")[1]?.textContent).toBe(formatNumber(count, "en-US"));
   }
 
   test("both Stats and Games regions show together without tabs or tablist", async () => {

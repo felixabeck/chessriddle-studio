@@ -1467,7 +1467,7 @@ function mixedDesktopLibraryFixture() {
             id: "mixed-masters",
             filename: "masters.db3",
             games: "116",
-            storage: "320 KB",
+            storage: "320 kB",
             count: 116,
             bytes: "327680",
         },

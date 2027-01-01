@@ -138,8 +138,8 @@ export function VersionHistorySetting() {
           {overview
             ? t("VersionHistory.Usage", {
                 defaultValue: "Files: {{files}} · Databases: {{databases}}",
-                files: formatBytes(overview.pgnBytes),
-                databases: formatBytes(overview.databaseBytes),
+                files: formatBytes(overview.pgnBytes, i18n.language),
+                databases: formatBytes(overview.databaseBytes, i18n.language),
               })
             : "…"}
         </Text>
@@ -155,7 +155,7 @@ export function VersionHistorySetting() {
         >
           {t("VersionHistory.RemovedFiles", {
             defaultValue: "Versions of removed files ({{number}})",
-            number: formatNumber(removed.length),
+            number: formatNumber(removed.length, i18n.language),
           })}
         </Button>
         <Button

@@ -18,6 +18,7 @@ import { getDefaultStore } from "jotai";
 import { moveNotationTypeAtom } from "@/state/atoms";
 
 const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
+const locale = vi.hoisted(() => ({ language: "en-US" }));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {
   const { atom } = await import("jotai");
   coachOn.atom = atom(false);
@@ -27,7 +28,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
       params ? `${key}:${JSON.stringify(params)}` : key,
-    i18n: { language: "en-US" },
+    i18n: { language: locale.language },
   }),
 }));
 
@@ -219,6 +220,7 @@ beforeEach(() => {
   onOpenDepartureGame.mockClear();
   onOpenDepartureInRepertoire.mockClear();
   openingKey = null;
+  locale.language = "en-US";
   // These tests read moves in English SAN; the notation setting has its own tests.
   getDefaultStore().set(moveNotationTypeAtom, "english");
   host = document.createElement("div");
@@ -376,6 +378,30 @@ describe("InsightsCard", () => {
     expect(basis).toContain('Coach.Insights.ClockedGamesBasis:{"count":8,"share":"26.7%"}');
     expect(basis).toContain(UP("6.7%"));
     expect(basis).not.toContain(`${UP("6.7%")}, Coach.Insights.Change`);
+  });
+
+  test("a language with a decimal comma keeps the marks of values below one", async () => {
+    locale.language = "de-DE";
+    const current = makeMetrics({
+      mistakesPerGameByPhase: { opening: 0.25, middlegame: 0.75, endgame: 0.5 },
+    });
+    const previous = makeMetrics({
+      accuracy: 82.7,
+      mistakesPerGameByPhase: { opening: 0.25, middlegame: 0.5, endgame: 0.6 },
+    });
+    await renderCard(makeInsights(current, previous));
+
+    const shown = (host.textContent ?? "").replace(/\u00a0/g, " ");
+    expect(shown).toContain("83,2 %");
+    expect(shown).toContain(`${UP("0,5 %")}, ${BETTER}`);
+
+    const mistakes = readRows(byTestId("coach-insights-phases"), 1);
+    expect(mistakes.map((row) => row.strong || !row.soft)).toEqual([false, true, false]);
+    expect(mistakes.map((row) => [row.direction, row.spoken])).toEqual([
+      ["none", "Coach.Insights.ChangeNone"],
+      ["up", `${UP("0,25")}, ${WORSE}`],
+      ["down", `${DOWN("0,10")}, ${BETTER}`],
+    ]);
   });
 
   test("says when the window reached the query limit and then compares nothing", async () => {

@@ -103,7 +103,7 @@ export function CoachVoiceSelect() {
                 .filter((voice) => voice.language === region)
                 .map((voice) => ({
                   value: voice.id,
-                  label: voiceChoice(t, voice, isInstalled(voice, installedVoices)),
+                  label: voiceChoice(t, voice, isInstalled(voice, installedVoices), i18n.language),
                 })),
             }))}
             allowDeselect={false}

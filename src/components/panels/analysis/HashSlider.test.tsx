@@ -59,7 +59,7 @@ test("shows the chosen size beside the slider without hovering it", async () => 
     );
   });
 
-  expect(host.textContent).toContain(formatBytes(256 * 1024 * 1024));
+  expect(host.textContent).toContain(formatBytes(256 * 1024 * 1024, "en-US"));
 });
 
 test.each([
@@ -86,6 +86,6 @@ test.each([
       thumb.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     });
     expect(setValue.mock.calls).toEqual([[expected]]);
-    expect(host.textContent).toContain(formatBytes(expected * 1024 * 1024));
+    expect(host.textContent).toContain(formatBytes(expected * 1024 * 1024, "en-US"));
   },
 );

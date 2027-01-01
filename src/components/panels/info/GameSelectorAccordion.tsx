@@ -58,7 +58,7 @@ export default function GameSelectorAccordion({
     ? lineTitleOf(headers)
     : { name: getGameName(headers) };
 
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const countRefreshAbortRef = useRef<AbortController | null>(null);
   const countRefreshGenerationRef = useRef(0);
@@ -366,7 +366,7 @@ export default function GameSelectorAccordion({
         >
           <Accordion.Control>
             <Text truncate>
-              {formatNumber(gameNumber + 1)}.{" "}
+              {formatNumber(gameNumber + 1, i18n.language)}.{" "}
               <GameTitle title={currentTitle} repertoire={repertoire} />
             </Text>
           </Accordion.Control>

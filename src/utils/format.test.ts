@@ -3,13 +3,16 @@ import {
     formatDateTime,
     localTimestamp,
     capitalize,
+    formatNumber,
     formatNumberedLine,
     formatBytes,
     formatDecimal,
     formatMoveNumber,
     formatNumberedMove,
+    formatPercent,
     MOVE_NUMBER_NO_BREAK,
     formatRelativeTime,
+    formatSignedTenths,
     formatSkippedAndFailed,
     formatReviewInterval,
     formatThemeLabel,
@@ -56,7 +59,46 @@ describe("formatReviewInterval", () => {
     });
 });
 
+/** Languages differ in which no-break space they put before a unit. */
+const plainSpaces = (text: string) => text.replace(/\s/g, " ");
+
+describe("formatNumber", () => {
+    test("groups by the given language", () => {
+        expect(formatNumber(9570564, "de-DE")).toBe("9.570.564");
+        expect(formatNumber(9570564, "en-US")).toBe("9,570,564");
+        expect(formatNumber(undefined, "de-DE")).toBe("0");
+    });
+});
+
+describe("formatSignedTenths", () => {
+    test.each([
+        ["en-US", "+0.8", "\u22121.1", "0.0"],
+        ["de-DE", "+0,8", "\u22121,1", "0,0"],
+    ])("writes the decimal sign of %s", (locale, positive, negative, zero) => {
+        expect(formatSignedTenths(0.84, locale)).toBe(positive);
+        expect(formatSignedTenths(-1.1, locale)).toBe(negative);
+        expect(formatSignedTenths(-0.04, locale)).toBe(zero);
+    });
+});
+
+describe("formatPercent", () => {
+    test("writes a share with the decimal sign and percent spacing of the language", () => {
+        expect(formatPercent(0.528, "en-US")).toBe("52.8%");
+        expect(plainSpaces(formatPercent(0.528, "de-DE"))).toBe("52,8 %");
+    });
+
+    test("leaves out a trailing zero on request", () => {
+        expect(formatPercent(0.5, "en-US")).toBe("50.0%");
+        expect(formatPercent(0.5, "en-US", 0)).toBe("50%");
+        expect(formatPercent(0.625, "en-US", 0)).toBe("62.5%");
+    });
+});
+
 describe("formatDecimal", () => {
+    test("writes as many places as asked", () => {
+        expect(formatDecimal(0.25, "de-DE", 2)).toBe("0,25");
+    });
+
     test("formats numbers according to locale", () => {
         expect(formatDecimal(21, "en-US")).toBe("21.0");
         expect(formatDecimal(21, "de-DE")).toBe("21,0");
@@ -83,39 +125,49 @@ describe("formatTime", () => {
 });
 
 describe("formatBytes", () => {
+    const EN = "en-US";
+
     test.each([
-        [0, "0 Bytes"],
-        [1, "1 Bytes"],
-        [1023, "1023 Bytes"],
-        [1024, "1 KB"],
-        [1536, "1.5 KB"],
-        [1024 ** 2 - 1, "1024 KB"],
+        ["en-US", "2.6 GB", "3 bytes"],
+        ["de-DE", "2,6 GB", "3 Byte"],
+        ["fr-FR", "2,6 Go", "3 octets"],
+    ])("writes the decimal sign and the unit of %s", (locale, gigabytes, bytes) => {
+        expect(plainSpaces(formatBytes(2.6 * 1024 ** 3, locale))).toBe(gigabytes);
+        expect(plainSpaces(formatBytes(3, locale))).toBe(bytes);
+    });
+
+    test.each([
+        [0, "0 bytes"],
+        [1, "1 byte"],
+        [1023, "1,023 bytes"],
+        [1024, "1 kB"],
+        [1536, "1.5 kB"],
+        [1024 ** 2 - 1, "1,024 kB"],
         [1024 ** 2, "1 MB"],
         [1024 ** 3, "1 GB"],
         [1024 ** 4, "1 TB"],
-        [1024 ** 5, "1024 TB"],
+        [1024 ** 5, "1,024 TB"],
     ])("formats %i consistently for number, bigint and decimal string", (bytes, expected) => {
-        expect(formatBytes(bytes)).toBe(expected);
-        expect(formatBytes(BigInt(bytes))).toBe(expected);
-        expect(formatBytes(bytes.toString())).toBe(expected);
+        expect(formatBytes(bytes, EN)).toBe(expected);
+        expect(formatBytes(BigInt(bytes), EN)).toBe(expected);
+        expect(formatBytes(bytes.toString(), EN)).toBe(expected);
     });
 
     test.each(["9007199254740991", "9007199254740992", "9007199254740993", "18446744073709551615"])(
         "keeps a finite TB label for the native byte count %s",
         (bytes) => {
-            const formatted = formatBytes(bytes);
-            expect(formatted).toMatch(/^\d+(\.\d+)? TB$/);
-            expect(Number.isFinite(Number.parseFloat(formatted))).toBe(true);
-            expect(formatted).toBe(formatBytes(BigInt(bytes)));
-            expect(formatted).toBe(formatBytes(Number(bytes)));
+            const formatted = formatBytes(bytes, EN);
+            expect(formatted).toMatch(/^[\d,]+(\.\d+)? TB$/);
+            expect(formatted).toBe(formatBytes(BigInt(bytes), EN));
+            expect(formatted).toBe(formatBytes(Number(bytes), EN));
         },
     );
 
     test("preserves rounding and the existing decimals argument", () => {
-        expect(formatBytes("1264")).toBe("1.23 KB");
-        expect(formatBytes("1264", 3)).toBe("1.234 KB");
-        expect(formatBytes("1536", -1)).toBe("2 KB");
-        expect(formatBytes("18446744073709551615")).toBe("16777216 TB");
+        expect(formatBytes("1264", EN)).toBe("1.23 kB");
+        expect(formatBytes("1264", EN, 3)).toBe("1.234 kB");
+        expect(formatBytes("1536", EN, -1)).toBe("2 kB");
+        expect(formatBytes("18446744073709551615", EN)).toBe("16,777,216 TB");
     });
 });
 

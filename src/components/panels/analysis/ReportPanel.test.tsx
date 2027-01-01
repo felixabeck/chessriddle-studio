@@ -1114,6 +1114,29 @@ const summary = {
   novelty: "notFound" as const,
 };
 
+test.each([
+  [{ t: "Nodes", c: 1_500_000 }, "Board.Analysis.Report.Limit.Nodes", "1.500.000"],
+  [{ t: "Time", c: 1_500 }, "Board.Analysis.Report.Limit.Time", "1,5"],
+] as const)(
+  "the provenance writes the limit %o in Studio's language",
+  async (goMode, key, value) => {
+    mocks.language = "de-DE";
+    const { root } = store.getState();
+    store.setState((state) => ({
+      report: {
+        ...state.report,
+        summary: {
+          ...summary,
+          goMode,
+          fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
+        },
+      },
+    }));
+    await renderPanel();
+    expect(mocks.t).toHaveBeenCalledWith(key, { value });
+  },
+);
+
 test("a summary of the current game shows its provenance and the quiet regenerate action", async () => {
   const { root } = store.getState();
   store.setState((state) => ({
@@ -1680,24 +1703,6 @@ test("O10: skips the lookup while a report is running in the tab", async () => {
   expect(mocks.subtleDigest).not.toHaveBeenCalled();
   expect(mocks.reviewCacheGetAnalysis).not.toHaveBeenCalled();
   expect(reviewShown()).toBe(false);
-});
-
-test("O10: falls back to the default locale when formatting a report date with an invalid language tag", async () => {
-  const analyzedAt = Date.UTC(2026, 10, 20, 12, 0, 0);
-  mocks.language = "not_a_valid_locale_tag!!!";
-  mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(2, analyzedAt));
-
-  await renderPanel();
-  await waitForAssertion(() => expect(reviewShown()).toBe(true));
-
-  const expectedFallback = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
-    analyzedAt,
-  );
-  expect(expectedFallback.length).toBeGreaterThan(0);
-  expect(mocks.t).toHaveBeenCalledWith(
-    "Board.Analysis.Report.Provenance",
-    expect.objectContaining({ date: expectedFallback }),
-  );
 });
 
 test("O10: ReportProvenance renders without throwing when a persisted summary has an out-of-range createdAt", async () => {

@@ -3,6 +3,7 @@ import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { openControlProps } from "@/utils/openGesture";
 import type { ReviewedGameSummaryDocument } from "@/utils/coach/reviewDocuments";
+import { formatDecimal } from "@/utils/format";
 import { MISTAKE_KINDS, type MistakeKind } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
 import { formatCoachMistakeKind, formatReviewTimeClass } from "./coachPageState";
@@ -34,7 +35,7 @@ export function ReviewedGamesCard({
   onRetry,
   onOpenGame,
 }: ReviewedGamesCardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   return (
     <Card
@@ -111,7 +112,7 @@ export function ReviewedGamesCard({
                     {summary.accuracy !== null && (
                       <Text size="xs" c="dimmed" className={classes.tabular}>
                         {t("Coach.Games.AccuracyValue", {
-                          value: summary.accuracy.toFixed(1),
+                          value: formatDecimal(summary.accuracy, i18n.language),
                         })}
                       </Text>
                     )}

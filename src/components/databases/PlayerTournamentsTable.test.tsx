@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
+    i18n: { language: "en-US" },
     t: (key: string, options?: Record<string, unknown>) =>
       options && "expected" in options
         ? `${key}:${options.expected}/${options.games}`

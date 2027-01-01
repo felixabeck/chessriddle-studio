@@ -11,13 +11,13 @@ export function VersionDetails({
   /** A repertoire's games are called chapters. */
   repertoire: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   return (
     <>
       {t("VersionHistory.Details", {
         defaultValue: "Games: {{games}} · {{size}}",
-        games: formatNumber(version.gameCount),
-        size: formatBytes(version.size),
+        games: formatNumber(version.gameCount, i18n.language),
+        size: formatBytes(version.size, i18n.language),
         context: repertoire ? "chapter" : undefined,
       })}
       {version.hasPractice

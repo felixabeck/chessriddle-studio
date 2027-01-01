@@ -132,7 +132,7 @@ function DatabaseInfo({ origin }: { origin: DatabaseGameOrigin }) {
 
 /** ‹ › through the list the game was opened from, with the game's place in it. */
 function DatabaseGameStepper({ origin }: { origin: DatabaseGameOrigin }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const stepGame = useStepGame();
   const position = origin.list?.position;
   const count = origin.list?.count;
@@ -151,8 +151,8 @@ function DatabaseGameStepper({ origin }: { origin: DatabaseGameOrigin }) {
       <Text size="sm" c="dimmed" truncate data-testid="database-game-place">
         {positioned
           ? t("Board.GameNavigation.Position", {
-              position: formatNumber(position + 1),
-              total: formatNumber(count),
+              position: formatNumber(position + 1, i18n.language),
+              total: formatNumber(count, i18n.language),
             })
           : `#${origin.gameId}`}
       </Text>

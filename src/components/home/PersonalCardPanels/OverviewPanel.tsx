@@ -121,7 +121,7 @@ function OverviewPanel({
   /** The sites of a database player's online games; more than one offers the Website filter. */
   onlineSites?: AccountSite[];
 } & OverviewFiltersProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const websiteAccountFilter = useWebsiteAccountFilter({
     playerKey,
     allowAll: true,
@@ -169,7 +169,12 @@ function OverviewPanel({
           <>
             <Group justify="center" gap="md" wrap="wrap">
               <Text fw={500}>
-                {formatScorePercent(stats.total.won, stats.total.drawn, stats.total.lost)}
+                {formatScorePercent(
+                  stats.total.won,
+                  stats.total.drawn,
+                  stats.total.lost,
+                  i18n.language,
+                )}
               </Text>
               <Text>
                 {formatResultCounts(stats.total.won, stats.total.drawn, stats.total.lost)}
@@ -281,6 +286,7 @@ function ColorRow({
   color: ColorOverview;
   gamesLabel: string;
 }) {
+  const { i18n } = useTranslation();
   return (
     <Stack gap={4} data-testid={testId}>
       <Group justify="space-between" wrap="wrap" gap="xs">
@@ -291,7 +297,8 @@ function ColorRow({
           </Text>
         ) : (
           <Text size="sm">
-            {color.games} {gamesLabel} {formatScorePercent(color.won, color.drawn, color.lost)}{" "}
+            {color.games} {gamesLabel}{" "}
+            {formatScorePercent(color.won, color.drawn, color.lost, i18n.language)}{" "}
             {formatResultCounts(color.won, color.drawn, color.lost)}
           </Text>
         )}
@@ -323,6 +330,7 @@ function OpeningColumn({
   title: string;
   openings: { name: string; games: number; won: number; draw: number; lost: number }[];
 }) {
+  const { i18n } = useTranslation();
   return (
     <Stack gap={4} data-testid={testId} style={{ minWidth: 0 }}>
       <Text ta="center" fw={500}>
@@ -334,7 +342,8 @@ function OpeningColumn({
             {opening.name}
           </Text>
           <Text size="sm" style={{ flexShrink: 0 }}>
-            {opening.games} {formatScorePercent(opening.won, opening.draw, opening.lost)}
+            {opening.games}{" "}
+            {formatScorePercent(opening.won, opening.draw, opening.lost, i18n.language)}
           </Text>
         </Group>
       ))}

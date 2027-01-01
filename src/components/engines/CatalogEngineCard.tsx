@@ -42,7 +42,7 @@ export default function CatalogEngineCard({
   recovery,
   ...progressProps
 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const adding = layout === "add";
   const note = catalogNote(engine.note, t);
 
@@ -87,7 +87,7 @@ export default function CatalogEngineCard({
           )}
           <Group wrap="nowrap" gap="xs" mb="xs" fz={adding ? "xs" : undefined}>
             <HardDriveDownload size="1rem" />
-            <Text size="xs">{formatBytes(engine.downloadSize ?? 0)}</Text>
+            <Text size="xs">{formatBytes(engine.downloadSize ?? 0, i18n.language)}</Text>
           </Group>
           <Box mt="auto">
             {recovery ? (

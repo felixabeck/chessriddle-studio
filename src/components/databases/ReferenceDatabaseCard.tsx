@@ -68,7 +68,7 @@ export default function ReferenceDatabaseCard({
   deleteDatabase: (file: DatabaseHandle) => Promise<void>;
   reloadDatabases: () => Promise<DatabaseList | undefined>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { mutate } = useSWRConfig();
   const store = useStore();
   const runConversion = useLibraryConversion(reloadDatabases);
@@ -156,11 +156,17 @@ export default function ReferenceDatabaseCard({
       stats={[
         {
           label: t("Common.Size"),
-          value: formatBytes(chosen.reduce((sum, source) => sum + source.storage_size, 0)),
+          value: formatBytes(
+            chosen.reduce((sum, source) => sum + source.storage_size, 0),
+            i18n.language,
+          ),
         },
         {
           label: t("Databases.Reference.GamesWithDuplicates"),
-          value: formatNumber(chosen.reduce((sum, source) => sum + source.game_count, 0)),
+          value: formatNumber(
+            chosen.reduce((sum, source) => sum + source.game_count, 0),
+            i18n.language,
+          ),
         },
       ]}
       credit={
@@ -218,7 +224,9 @@ export default function ReferenceDatabaseCard({
             titles("replace") &&
               t("Databases.Reference.ConfirmReplace", { titles: titles("replace") }),
             installed && t("Databases.Reference.ConfirmRebuild", { title: entry.title }),
-            t("Databases.Reference.ConfirmSpace", { size: formatBytes(result.requiredBytes) }),
+            t("Databases.Reference.ConfirmSpace", {
+              size: formatBytes(result.requiredBytes, i18n.language),
+            }),
           ];
           return {
             title: t("Databases.Reference.ConfirmTitle", { title: entry.title }),

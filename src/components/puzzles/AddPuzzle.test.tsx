@@ -26,7 +26,9 @@ const mocks = await vi.hoisted(async () => {
   });
 });
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
+}));
 vi.mock("swr/immutable", () => ({
   default: () => ({ data: mocks.defaultDatabases, error: mocks.catalogError }),
 }));

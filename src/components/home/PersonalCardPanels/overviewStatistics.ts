@@ -10,6 +10,7 @@ import type {
 import type { Color } from "chessops";
 import type { AccountSite } from "@/utils/session";
 import { fidePerformanceRating } from "@/utils/fideRating";
+import { formatPercent } from "@/utils/format";
 import { getTimeControl, type PlayerTimeControl } from "@/utils/timeControl";
 import type { RatingScale, RatingScalesOf } from "./ratingScales";
 
@@ -187,11 +188,13 @@ export function scoreFraction(won: number, drawn: number, lost: number): number 
     return (won + 0.5 * drawn) / games;
 }
 
-export function formatScorePercent(won: number, drawn: number, lost: number): string {
-    const games = won + drawn + lost;
-    if (games === 0) return "0%";
-    const percent = scoreFraction(won, drawn, lost) * 100;
-    return `${percent.toFixed(1).replace(/\.0$/, "")}%`;
+export function formatScorePercent(
+    won: number,
+    drawn: number,
+    lost: number,
+    locale: string,
+): string {
+    return formatPercent(scoreFraction(won, drawn, lost), locale, 0);
 }
 
 export function formatResultCounts(won: number, drawn: number, lost: number): string {

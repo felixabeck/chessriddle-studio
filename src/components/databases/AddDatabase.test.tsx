@@ -92,7 +92,9 @@ vi.mock("@/i18n", async (original) => ({
     t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key,
   },
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
+}));
 vi.mock("@/platform/native", () => ({
   error: mocks.logError,
   warn: async () => undefined,
@@ -373,7 +375,7 @@ test("labels each catalog card stat with its own manifest value", async () => {
   mocks.defaultDatabases = [manifestDb];
   await renderAddDatabase();
   expect(host.textContent).toContain(
-    `Board.Tabs.DatabaseLichessGamesCommon.Size${formatBytes(3)}Databases.Card.Games2Databases.Card.Players1`,
+    `Board.Tabs.DatabaseLichessGamesCommon.Size${formatBytes(3, "en-US")}Databases.Card.Games2Databases.Card.Players1`,
   );
 });
 

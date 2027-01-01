@@ -13,7 +13,7 @@ import { tableScrollAreaProps } from "@/components/databases/databaseColumns";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import type { ExplorerColumnId } from "@/state/atoms";
 import type { Opening } from "@/utils/db";
-import { formatNumber, formatSignedTenths } from "@/utils/format";
+import { formatDecimal, formatNumber, formatSignedTenths } from "@/utils/format";
 import { moveTrend, sectionYearTotals } from "@/components/databases/openingRecency";
 import BookMoveMarks, { hasBookMarks } from "./BookMoveMarks";
 import MoveTrend from "./MoveTrend";
@@ -116,7 +116,7 @@ function OpeningsTable({
   /** Several sources: each one shows a ± column. */
   comparisonPar?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const store = useContext(TreeStateContext)!;
   const makeMove = useStore(store, (s) => s.makeMove);
   const formatSan = useFormatSan();
@@ -207,7 +207,7 @@ function OpeningsTable({
             {!row.isTotal && <Text fz={cellFontSize}>{percentage.toFixed(0)}%</Text>}
             {multiSource && hasBookMarks(opening) && <BookMoveMarks opening={opening} />}
             <Text fz={cellFontSize} flex={1} ta="right">
-              {formatNumber(games)}
+              {formatNumber(games, i18n.language)}
             </Text>
           </Group>
         );
@@ -285,9 +285,9 @@ function OpeningsTable({
               ? "Board.Database.StatsTable.ParSummaryWhite"
               : "Board.Database.StatsTable.ParSummaryBlack",
             {
-              score: par.score.toFixed(1),
-              expected: par.expected.toFixed(1),
-              games: formatNumber(par.games),
+              score: formatDecimal(par.score, i18n.language),
+              expected: formatDecimal(par.expected, i18n.language),
+              games: formatNumber(par.games, i18n.language),
             },
           ),
           ...(reliable ? [] : [t("Board.Database.StatsTable.ParFewGames")]),
@@ -299,8 +299,8 @@ function OpeningsTable({
                 : "Board.Database.StatsTable.ParBandLineFew",
               {
                 band: bandLabel(band),
-                delta: formatSignedTenths(band.delta),
-                games: formatNumber(band.games),
+                delta: formatSignedTenths(band.delta, i18n.language),
+                games: formatNumber(band.games, i18n.language),
               },
             ),
           ),
@@ -316,7 +316,7 @@ function OpeningsTable({
             }
           >
             <Text fz={cellFontSize} ta="right" c={color}>
-              {formatSignedTenths(par.delta)}
+              {formatSignedTenths(par.delta, i18n.language)}
             </Text>
           </Tooltip>
         );

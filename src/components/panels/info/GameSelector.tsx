@@ -741,7 +741,7 @@ function GameRow({
   repertoire: boolean;
   title?: LineTitle;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [deleteModal, toggleDelete] = useToggle();
   const [deleteSnapshot, setDeleteSnapshot] = useState<DeleteGameSnapshot | null>(null);
   const deletable = deletableSnapshot(index, game);
@@ -869,7 +869,7 @@ function GameRow({
           }}
         >
           <Text fz="xs" c="dimmed" className={classes.index}>
-            {formatNumber(index + 1)}
+            {formatNumber(index + 1, i18n.language)}
           </Text>
           <Text fz="sm" truncate flex={1} lh="sm">
             {title || game ? <GameTitle title={title ?? game!} repertoire={repertoire} /> : "..."}

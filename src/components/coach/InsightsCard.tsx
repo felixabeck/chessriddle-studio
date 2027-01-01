@@ -18,6 +18,7 @@ import {
   type InsightsWindow,
   type InsightsWindowMetrics,
 } from "@/utils/coach/insights";
+import { formatDecimal, formatPercent } from "@/utils/format";
 import { MISTAKE_KINDS } from "@/utils/gameReview";
 import type { ReviewTimeClass } from "@/utils/timeControl";
 import { CoachMeter } from "./CoachMarks";
@@ -43,18 +44,18 @@ const NO_VALUE = "—";
 
 const PHASES = ["opening", "middlegame", "endgame"] as const satisfies readonly GamePhase[];
 
-function formatAccuracyPercent(value: number | null): string {
+function formatAccuracyPercent(value: number | null, language: string): string {
   if (value === null) return NO_VALUE;
-  return `${value.toFixed(1)}%`;
+  return formatPercent(value / 100, language);
 }
 
-function formatSharePercent(share: number | null): string {
+function formatSharePercent(share: number | null, language: string): string {
   if (share === null) return NO_VALUE;
-  return `${(share * 100).toFixed(1)}%`;
+  return formatPercent(share, language);
 }
 
-function formatRate(value: number): string {
-  return value.toFixed(2);
+function formatRate(value: number, language: string): string {
+  return formatDecimal(value, language, 2);
 }
 
 function formatPhase(t: TFunction, phase: GamePhase): string {
@@ -90,7 +91,7 @@ function findSingledOutRow(
   if (extreme === null || shownCount < 2) return null;
   const { index: extremeIndex, value: extremeValue } = extreme;
   const printed = format(extremeValue);
-  if (pick === "highest" && Number.parseFloat(printed) === 0) return null;
+  if (pick === "highest" && printed === format(0)) return null;
   const sharesPrintedValue = values.some(
     (value, index) => index !== extremeIndex && value !== null && format(value) === printed,
   );
@@ -114,7 +115,10 @@ function InsightsMetrics({
   current: InsightsWindowMetrics;
   departureActions: RepertoireDepartureActions;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const accuracyText = (value: number | null) => formatAccuracyPercent(value, i18n.language);
+  const shareText = (share: number | null) => formatSharePercent(share, i18n.language);
+  const rateText = (value: number) => formatRate(value, i18n.language);
   const kindsHeadingId = useId();
   const previous = insights.previous;
   const showComparison = insights.showComparison;
@@ -123,8 +127,8 @@ function InsightsMetrics({
 
   const phaseAccuracies = PHASES.map((phase) => current.phaseAccuracy[phase]);
   const phaseMistakes = PHASES.map((phase) => current.mistakesPerGameByPhase[phase]);
-  const lowestAccuracyRow = findSingledOutRow(phaseAccuracies, "lowest", formatAccuracyPercent);
-  const mostMistakesRow = findSingledOutRow(phaseMistakes, "highest", formatRate);
+  const lowestAccuracyRow = findSingledOutRow(phaseAccuracies, "lowest", accuracyText);
+  const mostMistakesRow = findSingledOutRow(phaseMistakes, "highest", rateText);
   const phaseMistakesScale = Math.max(...phaseMistakes);
   const overallReference = current.accuracy === null ? null : current.accuracy / 100;
 
@@ -138,7 +142,7 @@ function InsightsMetrics({
   const clockedChange = (
     <ChangeMark
       delta={deltaOf(current.clockedGamesShare, previous?.clockedGamesShare)}
-      format={formatSharePercent}
+      format={shareText}
       goal="none"
     />
   );
@@ -182,15 +186,15 @@ function InsightsMetrics({
           <div className={marks.heroFigure}>
             <SectionHeading>{t("Coach.Insights.AccuracyOverall")}</SectionHeading>
             <div className={marks.heroValueRow}>
-              <span className={marks.heroValue}>{formatAccuracyPercent(current.accuracy)}</span>
+              <span className={marks.heroValue}>{accuracyText(current.accuracy)}</span>
               <ChangeMark
                 delta={deltaOf(current.accuracy, previous?.accuracy)}
-                format={formatAccuracyPercent}
+                format={accuracyText}
                 goal="higher"
               />
             </div>
           </div>
-          <AccuracyTrendPlot trend={current.accuracyTrend} format={formatAccuracyPercent} />
+          <AccuracyTrendPlot trend={current.accuracyTrend} format={accuracyText} />
         </div>
 
         <table
@@ -236,11 +240,11 @@ function InsightsMetrics({
                       fraction={accuracy === null ? null : accuracy / 100}
                       soft={lowestAccuracyRow !== null && index !== lowestAccuracyRow}
                       reference={overallReference}
-                      value={formatAccuracyPercent(accuracy)}
+                      value={accuracyText(accuracy)}
                       change={
                         <ChangeMark
                           delta={deltaOf(accuracy, previous?.phaseAccuracy[phase])}
-                          format={formatAccuracyPercent}
+                          format={accuracyText}
                           goal="higher"
                         />
                       }
@@ -255,11 +259,11 @@ function InsightsMetrics({
                       tone="mistakes"
                       fraction={phaseMistakesScale > 0 ? mistakes / phaseMistakesScale : null}
                       soft={mostMistakesRow !== null && index !== mostMistakesRow}
-                      value={formatRate(mistakes)}
+                      value={rateText(mistakes)}
                       change={
                         <ChangeMark
                           delta={deltaOf(mistakes, previous?.mistakesPerGameByPhase[phase])}
-                          format={formatRate}
+                          format={rateText}
                           goal="lower"
                         />
                       }
@@ -299,11 +303,11 @@ function InsightsMetrics({
                     <CoachMeter
                       tone="mistakes"
                       fraction={kindsScale > 0 ? rate / kindsScale : null}
-                      value={formatRate(rate)}
+                      value={rateText(rate)}
                       change={
                         <ChangeMark
                           delta={deltaOf(rate, previous?.mistakesPerGameByKind[kind])}
-                          format={formatRate}
+                          format={rateText}
                           goal="lower"
                         />
                       }
@@ -322,7 +326,7 @@ function InsightsMetrics({
                   <CoachMeter
                     tone="mistakes"
                     fraction={null}
-                    value={formatRate(current.mistakesPerGameByKind.other)}
+                    value={rateText(current.mistakesPerGameByKind.other)}
                     valueClassName={marks.tfootValue}
                     change={
                       <ChangeMark
@@ -330,7 +334,7 @@ function InsightsMetrics({
                           current.mistakesPerGameByKind.other,
                           previous?.mistakesPerGameByKind.other,
                         )}
-                        format={formatRate}
+                        format={rateText}
                         goal="lower"
                       />
                     }
@@ -356,7 +360,7 @@ function InsightsMetrics({
                 <Text size="xs" c="dimmed" className={classes.tabular}>
                   {t("Coach.Insights.ClockedGamesBasis", {
                     count: current.clockedGameCount,
-                    share: formatSharePercent(current.clockedGamesShare),
+                    share: shareText(current.clockedGamesShare),
                   })}
                 </Text>
                 {clockedChange}
@@ -368,14 +372,14 @@ function InsightsMetrics({
                     track
                     tone="mistakes"
                     fraction={current.timeTroubleGamesShare}
-                    value={formatSharePercent(current.timeTroubleGamesShare)}
+                    value={shareText(current.timeTroubleGamesShare)}
                     change={
                       <ChangeMark
                         delta={deltaOf(
                           current.timeTroubleGamesShare,
                           previous?.timeTroubleGamesShare,
                         )}
-                        format={formatSharePercent}
+                        format={shareText}
                         goal="lower"
                       />
                     }
@@ -387,14 +391,14 @@ function InsightsMetrics({
                     track
                     tone="mistakes"
                     fraction={current.timeTroubleMistakesShare}
-                    value={formatSharePercent(current.timeTroubleMistakesShare)}
+                    value={shareText(current.timeTroubleMistakesShare)}
                     change={
                       <ChangeMark
                         delta={deltaOf(
                           current.timeTroubleMistakesShare,
                           previous?.timeTroubleMistakesShare,
                         )}
-                        format={formatSharePercent}
+                        format={shareText}
                         goal="lower"
                       />
                     }
