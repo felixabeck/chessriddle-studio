@@ -44850,7 +44850,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### With a large text size the rating axis on the Accounts page loses its first digit, so 1500 reads 500, and small games charts count fractions of a game
 
-* **ID:** f-20261230-68 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-68 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/home/PersonalCardPanels/RatingsPanel.tsx:403-404; src/components/home/PersonalCardPanels/OverviewPanel.tsx:360; the chart that does it right: src/components/home/ratingSystems/RatingHistoryChart.tsx:129-135; the database card's workaround: src/components/databases/GridLayout.module.css:71-77.
@@ -44859,6 +44859,10 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Set width="auto" and allowDecimals={false} on the value axis of both charts, as in the history chart. CSS cannot do this, so it is separate from the colour rule. The slider under the rating chart takes its position from the drawn chart (PlotInsetsReporter.tsx) and follows. Keep the overflow rule of the database card: it also holds the date labels at the right end.
 * **Proof:** At text size 200% on the Accounts page every value label lies inside the drawing, in Overview and Ratings, and the slider's ends still stand under the curve's ends. A chart with at most three games a bar shows whole numbers only.
 * **Prior art:** No entry for these two charts. Measured in the first review in WebKit: labels start 14 to 16 px outside the drawing on Ratings at 200%; the picture was looked at again in the second check.
+* **Done (2027-01-01):** The cut labels were already fixed by b60be6b8f (`width="auto"` on both value axes, with a 200% text size test). This run added `allowDecimals={false}` to the games chart in `OverviewPanel.tsx` and an e2e test that reads 0.75 and 1.5 without it. The 200% test now also checks that the slider's ends stand under the rating curve's ends.
+* **Not changed:** the rating chart. Its range is always cut at multiples of 50, and Recharts 3.7.0 gives whole-number labels for all 3321 such ranges from 0 to 4000, the same with and without the setting, so neither the setting nor a test of it could do anything.
+* **Proof:** ten e2e projects in the pinned container, 321 passed; 386 related unit tests passed. Three snapshots moved, in the chart only.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"4a047fdae88432a44622ca61dff034f7022cf8a1a6432e4dbd068c22cd6436bd","header_sha256":"66626cc9ecff6d6b52492906a313a39de8a096aefa0469d65388d2b783b812de","header_status":"handled","input_sha256":"e3f11bab975f22e3bdaadb52e1713574f9eb7fcf3a009db52f34789fdd7be84c","kind":"mutation-receipt","operation":"4f04349555c75674bf8e593fac552b63bfa1e223e782bf39007fb68c3be9a4b2","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-68"],"target":"f-20261230-68","v":1} -->
 
 ### The Website and Time control filters of a player's statistics are forgotten on every change between Overview, Ratings and Openings
 
