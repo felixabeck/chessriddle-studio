@@ -317,14 +317,14 @@ test("settings search TextInput keeps Mantine outline-none on keyboard focus", a
     await expect(search).toHaveCSS("outline-style", "none");
 });
 
-test("row Feedback button keeps its 2px inset outline on keyboard focus", async ({ page }) => {
+test("row Feedback button draws its 2px focus outline outside its fill", async ({ page }) => {
     await page.goto("/settings");
     const feedback = page.getByRole("button", { name: "Feedback", exact: true });
     await expect(feedback).toBeVisible();
     await focusWithTab(page, feedback);
     expect(await feedback.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
     await expect(feedback).toHaveCSS("outline-width", "2px");
-    await expect(feedback).toHaveCSS("outline-offset", "-2px");
+    await expect(feedback).toHaveCSS("outline-offset", "0px");
 });
 
 test("settings-responsive: retired Anarchy setting is absent from search", async ({
