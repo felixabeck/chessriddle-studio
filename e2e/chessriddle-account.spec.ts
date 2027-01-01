@@ -4,9 +4,20 @@ import { serializeStorageValue } from "../src/state/store/debouncedStorage";
 import english from "../src/translation/en-US.json" with { type: "json" };
 import german from "../src/translation/de-DE.json" with { type: "json" };
 
-const connected: AccountStatus = {
+const connected: Extract<AccountStatus, { status: "connected" }> = {
     status: "connected",
-    account: { handle: "native-account", user_id: "user-one", username: "Alex", plan: "gold" },
+    account: {
+        handle: "native-account",
+        user_id: "user-one",
+        username: "Alex",
+        plan: "gold",
+        tactic_rating: null,
+        positional_rating: null,
+        visualization_rating: null,
+        evaluation_rating: null,
+        best_find_square_score: null,
+        best_name_square_score: null,
+    },
     durability_uncertain: false,
 };
 

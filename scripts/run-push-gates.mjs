@@ -129,7 +129,7 @@ export const PRE_REVIEW_GATE_SCHEDULE = Object.freeze({
       commands: Object.freeze([
         "pnpm exec oxfmt --check <changed-format-files>",
         "pnpm exec oxlint --deny-warnings <changed-js-ts-files>",
-        "pnpm exec tsgo --noEmit",
+        "pnpm types:check",
         "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check",
       ]),
     }),
@@ -555,7 +555,7 @@ export function selectPreReviewLanes(
   if (lintFiles.length) {
     commands.push(commandSpec("pnpm", ["exec", "oxlint", "--deny-warnings", ...lintFiles]));
   }
-  if (typescriptChanged) commands.push(commandSpec("pnpm", ["exec", "tsgo", "--noEmit"]));
+  if (typescriptChanged) commands.push(commandSpec("pnpm", ["types:check"]));
   if (rustFormatChanged) {
     commands.push(
       commandSpec("cargo", ["fmt", "--manifest-path", "src-tauri/Cargo.toml", "--", "--check"]),

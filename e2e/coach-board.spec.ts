@@ -53,6 +53,7 @@ const noted: CoachChangeRecord = {
     entryId: "entry-1",
     entryKind: "coachNote",
     entryTitle: "Plays 1. e4",
+    entryDate: null,
     undone: false,
     canUndo: true,
 };
@@ -205,7 +206,7 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
                     .filter(({ command }) => command === "personal_turn")
                     .map(({ args }) => args),
             );
-            sent = calls[1] as never;
+            sent = calls[1] as typeof sent;
             return sent?.ticket;
         })
         .toBe("analysis-ticket");
@@ -347,6 +348,7 @@ test("a game link in a board panel's answer opens the game in another tab and le
                     rowNumberHint: 3,
                     players: "Felix – Elena",
                     dateKey: "20261127",
+                    analysisKey: null,
                 },
             },
             { type: "text", text: "." },

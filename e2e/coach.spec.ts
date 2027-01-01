@@ -16,6 +16,7 @@ const connection: ConnectionSummary = {
     label: "Local model",
     address: "http://localhost:11434/v1",
     hasKey: false,
+    account: null,
     status: "ready",
 };
 const models: ModelList = {
@@ -173,6 +174,7 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
         label: "Google Gemini",
         address: "https://generativelanguage.googleapis.com/v1beta/openai",
         hasKey: true,
+        account: null,
         status: "ready",
     };
     const listed = (id: string, name: string) => ({
@@ -252,7 +254,7 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
     await expect(modelButton).toHaveText("models/gemini-helium · Medium");
     await assertButtonGlyphsUnclipped(modelButton);
 
-    const overflowPx = await modelButton.evaluate((button) => {
+    const overflowPx = await modelButton.evaluate((button: HTMLElement) => {
         let node: HTMLElement | null = button;
         while (node) {
             if (getComputedStyle(node).containerType === "inline-size") {

@@ -36,6 +36,8 @@ const settings: TrainingSettings = {
     pieces: 6,
     openingMoves: 8,
     showOpeningMoves: false,
+    voiceOutput: false,
+    voiceSpeed: 100,
     lastQuickstart: { minutes: 45, focus: "tactics", difficulty: "easy", motif: "fork" },
 };
 const run = trainingRun({

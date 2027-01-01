@@ -19,7 +19,6 @@ const databaseId = "drag-target-db";
 const databaseTitle = "Drag target";
 
 const database = databaseCommands(databaseId, "drag.db3", {
-    type: "success",
     title: databaseTitle,
     description: "Games to prepare with",
     player_count: 2,

@@ -89,7 +89,7 @@ test.describe("legacy layout carry-over", () => {
             },
             saved: [],
         });
-        await assertNoHorizontalOverflow("wide-carried-over");
+        await assertNoHorizontalOverflow();
         await expect(layout).toHaveScreenshot("board-arrange-beside-database.png");
 
         // Dragging the outer row divider persists in `analysis-board-layouts` (game kind) across reload.
@@ -132,7 +132,7 @@ test.describe("legacy layout carry-over", () => {
         await expect(layout).toHaveAttribute("data-board-layout", "mosaic");
         await expect(dbArea).toHaveCount(0);
         await expect(page.getByRole("tab", { name: "Database", exact: true })).toBeVisible();
-        await assertNoHorizontalOverflow("fallback-800x720");
+        await assertNoHorizontalOverflow();
 
         // Case 1: narrower than two pane floors switches to stacked.
         await page.setViewportSize({ width: 600, height: 720 });
@@ -143,7 +143,7 @@ test.describe("legacy layout carry-over", () => {
         await page.setViewportSize({ width: 1440, height: 1000 });
         await expect(layout).toHaveAttribute("data-board-layout", "mosaic");
         await expect(dbArea).toBeVisible();
-        await assertNoHorizontalOverflow("wide-1440x1000");
+        await assertNoHorizontalOverflow();
 
         // Return button moves Database back to the tabs and selects it.
         await dbArea.getByRole("button", { name: "Return to the tabs", exact: true }).click();
@@ -327,7 +327,7 @@ test("board-arrange: drag Database below board and reload, move notation beside 
         second: "topRight",
         splitPercentage: 50,
     });
-    await assertNoHorizontalOverflow("dragged-database-and-notation");
+    await assertNoHorizontalOverflow();
 
     // Return Database by button.
     await dbArea.getByRole("button", { name: "Return to the tabs", exact: true }).click();
@@ -548,7 +548,7 @@ test("board-arrange: hiding the tabs keeps their place and size, survives reload
         .locator("#bottomRight")
         .getByRole("button", { name: "Show the tabs", exact: true });
     await expect(showTabs).toBeVisible();
-    await assertNoHorizontalOverflow("tabs-hidden-notation-header");
+    await assertNoHorizontalOverflow();
     const buttonBox = (await showTabs.boundingBox())!;
     const tileBox = (await page.locator("#bottomRight").boundingBox())!;
     expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(tileBox.x + tileBox.width);
@@ -1252,7 +1252,7 @@ test("board-arrange: the tabs stay on one line and shrink only as far as the pan
     expect(await texts()).toEqual(["Annotate"]);
     expect(await lines()).toBe(1);
     await page.mouse.move(0, 0);
-    await assertNoHorizontalOverflow("board-tabs-icons");
+    await assertNoHorizontalOverflow();
     await assertAccessible();
 
     // The stacked layout has no grip beside the tabs and uses the same line.

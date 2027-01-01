@@ -268,7 +268,7 @@ uses the same Rust allocation as push. Signals and unconfirmed cleanup prevent q
 pnpm build-vite
 pnpm exec oxfmt --check <changed-format-files>
 pnpm exec oxlint --deny-warnings <changed-js-ts-files>
-pnpm exec tsgo --noEmit
+pnpm types:check
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 pnpm coverage:mapping:frontend
 pnpm coverage:mapping:backend

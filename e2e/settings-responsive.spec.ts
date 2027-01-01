@@ -629,7 +629,7 @@ for (const { name, fontSize, viewport } of [
                 apply_folder_switch: {
                     hold: true,
                     error: {
-                        tag: "cancellation",
+                        tag: "backend-error",
                         category: "cancellation",
                         message: "Cancellation",
                     },

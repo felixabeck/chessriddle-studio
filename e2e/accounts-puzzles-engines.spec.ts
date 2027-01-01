@@ -30,6 +30,7 @@ import {
     deserializeStorageValue,
     serializeStorageValue,
 } from "../src/state/store/debouncedStorage";
+import type { AccountImportRequest } from "../src/bindings/generated";
 import type { TreeState } from "../src/utils/treeReducer";
 import type { Locator, Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
@@ -2172,7 +2173,7 @@ test("accounts-puzzles-engines: a first download shows the live game count again
         retiredDatabase: null,
         fetchSinceMs: null,
     };
-    const request = {
+    const request: AccountImportRequest = {
         provider: "chesscom",
         account: "download-player",
         accountHandle: null,
@@ -2238,6 +2239,7 @@ test("accounts-puzzles-engines: a first download shows the live game count again
             importing: false,
             outcome: { state: "running" },
             publication: null,
+            stored: false,
             committedDatabase: null,
             deletionPending: false,
         });
@@ -2536,6 +2538,7 @@ test("accounts-puzzles-engines: a retained running completion keeps download una
             importing: false,
             outcome: { state: "running" },
             publication: null,
+            stored: false,
             committedDatabase: null,
             deletionPending: false,
         });
@@ -2572,6 +2575,7 @@ test("accounts-puzzles-engines: a retained uncertain failure shows the do-not-re
                 handle: { id: { id: "retained-publication" }, kind: "fileWorkspace" },
                 durability: { DurabilityUncertain: "DownloadTargetReplacement" },
             },
+            stored: true,
             committedDatabase: null,
             deletionPending: false,
         });

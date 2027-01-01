@@ -155,7 +155,7 @@ test("automatic install stays visible across routes, cancels, and never starts a
         content: ".mantine-AppShell-main { visibility: hidden; }",
     });
     await expect(notice).toHaveScreenshot("automatic-stockfish-notice.png");
-    await hiddenPage.evaluate((style) => style.remove());
+    await hiddenPage.evaluate((style) => (style as HTMLStyleElement).remove());
     await goToEngines(page);
     await expect(notice).toBeVisible();
     await expect(page.getByRole("button", { name: /Downloading/ })).toHaveCount(2);

@@ -5,6 +5,7 @@ import type { KeyedNode } from "@lichess-org/chessground/types";
 import { expect, test as base, type Locator, type Page, type Request } from "@playwright/test";
 import { INITIAL_FEN } from "chessops/fen";
 import type {
+    AccountCompletion,
     BestMovesPayload,
     CalendarRange,
     CalendarRangeQuery,
@@ -2604,7 +2605,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
 
     const state = {
         commands: {} as Record<string, Response>,
-        invocations: [] as { command: string; args: unknown }[],
+        invocations: [] as { command: string; args: Record<string, unknown> }[],
         settledSearches: [] as MockEngineSearchState["settled"],
         stops: [] as MockEngineSearchState["stops"],
     };
@@ -2627,9 +2628,9 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
     // Held calls by command, oldest first: several calls of one command can wait at a time.
     const pendingHolds = new Map<string, (() => void)[]>();
     const accountCompletionKey = "__E2E_ACCOUNT_COMPLETIONS__";
-    const readAccountCompletions = (): { id?: string; deletionPending?: boolean }[] =>
+    const readAccountCompletions = (): AccountCompletion[] =>
         JSON.parse(sessionStorage.getItem(accountCompletionKey) ?? "[]");
-    const writeAccountCompletions = (records: { id?: string; deletionPending?: boolean }[]) =>
+    const writeAccountCompletions = (records: AccountCompletion[]) =>
         sessionStorage.setItem(accountCompletionKey, JSON.stringify(records));
     const scoresheetPhotoStoreKey = "__E2E_SCORESHEET_PHOTOS__";
     const readStoredPhotosMap = (): Record<string, string> =>
@@ -2740,7 +2741,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             if (typeof failure.error === "string") throw new Error(failure.error);
             throw failure.error;
         }
-        if (outcome) return outcome.result;
+        if (outcome && !("error" in outcome)) return outcome.result;
         if (response.gameList && (command === "get_games" || command === "get_game_position")) {
             const options =
                 (
@@ -2963,7 +2964,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         ) {
             const retained = readAccountCompletions();
             if (!retained.some((entry) => entry?.id === result.id))
-                writeAccountCompletions([...retained, result]);
+                writeAccountCompletions([...retained, result as AccountCompletion]);
         }
         if (command === "acknowledge_account_completion" && !state.commands[command]) {
             writeAccountCompletions(
@@ -3060,7 +3061,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 return true;
             },
             invocations: () => [...state.invocations],
-            retainAccountCompletion(record: { id?: string; deletionPending?: boolean }) {
+            retainAccountCompletion(record: AccountCompletion) {
                 const retained = readAccountCompletions();
                 writeAccountCompletions([
                     ...retained.filter((entry) => entry.id !== record.id),
@@ -3282,8 +3283,8 @@ declare global {
             configure(scenario: MockScenario): void;
             release(command: string, index?: number): boolean;
             emit(event: string, payload: unknown): void;
-            invocations(): { command: string; args: unknown }[];
-            retainAccountCompletion(record: { id?: string; deletionPending?: boolean }): void;
+            invocations(): { command: string; args: Record<string, unknown> }[];
+            retainAccountCompletion(record: AccountCompletion): void;
             engineSearchState(): MockEngineSearchState;
             failEngineSearch(
                 engine: string,

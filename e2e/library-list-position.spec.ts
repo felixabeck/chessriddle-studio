@@ -25,7 +25,6 @@ for (const selectedName of ["Game file 60", databaseTitle]) {
                 list_file_workspace: { result: { entries: files, unread: [] } },
                 ...pgnFileCommands,
                 ...databaseCommands("listed-db", "listed.db3", {
-                    type: "success",
                     title: databaseTitle,
                     description: "Games",
                     player_count: 2,

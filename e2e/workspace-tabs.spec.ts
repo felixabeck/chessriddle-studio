@@ -780,7 +780,7 @@ for (const surface of [
             body: JSON.stringify(
                 await retry.evaluate((element) => {
                     const ancestors = [];
-                    for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+                    for (let node: Element | null = element; node; node = node.parentElement) {
                         const style = getComputedStyle(node);
                         ancestors.push({
                             tag: node.tagName,

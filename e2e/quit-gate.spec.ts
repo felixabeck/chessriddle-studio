@@ -55,7 +55,7 @@ async function activeTabTreeDirty(page: Page) {
     if (!tab) return false;
     const key = tab.treeKey ?? tab.value;
     const stored = await page.evaluate((id) => sessionStorage.getItem(id), key);
-    const tree = stored && deserializeStorageValue<{ state?: { dirty?: boolean } }>(stored);
+    const tree = stored ? deserializeStorageValue<{ state?: { dirty?: boolean } }>(stored) : null;
     return tree?.state?.dirty === true;
 }
 

@@ -15,7 +15,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
@@ -512,9 +512,16 @@ test("pre-review changed-path selection covers every lane and excludes unrelated
     [
       "pnpm exec oxfmt --check src/state/workspace.ts",
       "pnpm exec oxlint --deny-warnings src/state/workspace.ts",
-      "pnpm exec tsgo --noEmit",
+      "pnpm types:check",
       "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check",
     ],
+  );
+  assert.deepEqual(
+    selectPreReviewLanes(["e2e/guide.spec.ts"], { root }).map(({ name, commands }) => ({
+      name,
+      commands: commands.map(({ display }) => display),
+    })),
+    [{ name: "format-lint", commands: ["pnpm types:check"] }],
   );
   assert.deepEqual(selectPreReviewLanes(["README.md"], { root }), []);
   const tauriConfigLanes = selectPreReviewLanes(["src-tauri/tauri.conf.json"], { root });
@@ -528,6 +535,36 @@ test("pre-review changed-path selection covers every lane and excludes unrelated
     selectPreReviewLanes(["backend-coverage-baselines.json"], { root }).map(({ name }) => name),
     ["format-lint", "coverage-mapping-backend"],
   );
+});
+
+test("the type check of lint and pre-review reads the app and every browser spec (f-20270101-05)", async () => {
+  const { scripts } = JSON.parse(await readFile(join(repositoryRoot, "package.json"), "utf8"));
+  for (const name of ["lint", "lint:ci"]) {
+    assert.ok(scripts[name].split(" && ").includes("pnpm types:check"), name);
+  }
+  const checked = new Set();
+  for (const command of scripts["types:check"].split(" && ")) {
+    const [executable, ...args] = command.split(" ");
+    const result = spawnSync(
+      join(repositoryRoot, "node_modules/.bin", executable),
+      [...args, "--listFilesOnly"],
+      { cwd: repositoryRoot, encoding: "utf8", maxBuffer: 16 * 1024 ** 2 },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    for (const path of result.stdout.split("\n")) {
+      checked.add(relative(repositoryRoot, resolve(repositoryRoot, path)));
+    }
+  }
+  for (const sources of ["src/*.ts", "src/*.tsx", "e2e/*.ts", "playwright.config.ts"]) {
+    const tracked = git(repositoryRoot, ["ls-files", "-z", sources])
+      .stdout.split("\0")
+      .filter(Boolean);
+    assert.ok(tracked.length > 0, sources);
+    assert.deepEqual(
+      tracked.filter((path) => !checked.has(path)),
+      [],
+    );
+  }
 });
 
 test("root TypeScript config changes select the frontend bundle lane", () => {
@@ -2653,7 +2690,7 @@ test("per-command heavy-gate placement wraps only Rust-compiling commands and ne
         "pnpm coverage:mapping:frontend",
         "pnpm exec oxfmt --check src/state/workspace.ts",
         "pnpm exec oxlint --deny-warnings src/state/workspace.ts",
-        "pnpm exec tsgo --noEmit",
+        "pnpm types:check",
       ]);
     },
   );

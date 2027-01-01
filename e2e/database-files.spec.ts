@@ -39,6 +39,7 @@ import {
     chooseColorScheme,
     expectColorScheme,
 } from "./fixtures";
+import type { ErrorPayload } from "../src/bindings/generated";
 import { serializeStorageValue } from "../src/state/store/debouncedStorage";
 import type { Locator, Page } from "@playwright/test";
 
@@ -403,7 +404,7 @@ test("database-files: player opening recency fits narrow and font-scaled Opening
         );
         await expect(e4.locator("[data-count]")).toHaveCount(9);
         await tree.evaluate((element) => {
-            for (let node: HTMLElement | null = element; node; node = node.parentElement)
+            for (let node: Element | null = element; node; node = node.parentElement)
                 node.scrollLeft = 0;
         });
         const beforeHover = await openingLayout(tree);
@@ -417,7 +418,7 @@ test("database-files: player opening recency fits narrow and font-scaled Opening
         await expect(page.getByRole("tooltip")).toHaveCount(0);
         const afterHover = await openingLayout(tree);
         await tree.evaluate((element) => {
-            for (let node: HTMLElement | null = element; node; node = node.parentElement)
+            for (let node: Element | null = element; node; node = node.parentElement)
                 node.scrollLeft = 0;
         });
         const origin = await openingLayout(tree);
@@ -692,7 +693,7 @@ for (const width of [1920, 1440, 320]) {
         await expect(page.getByRole("button", { name: "e4", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "e5", exact: true })).toBeVisible();
         const tab = await activeWorkspaceTab(page);
-        expect(tab.type).toBe("analysis");
+        expect(tab?.type).toBe("analysis");
         await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
     });
 }
@@ -3431,7 +3432,7 @@ test("database-files: a player's Openings tab takes several time controls and th
     // The pair without fast games is readable in the closed field.
     expect(await filter.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
     await assertNoHorizontalOverflow();
-    await assertAccessible("player openings time controls");
+    await assertAccessible();
 
     await tree.getByRole("button", { name: "Prepare on board", exact: true }).click();
     await expect
@@ -4229,7 +4230,7 @@ test("database-files: admission conflicts show temporary-use recovery while ordi
     page,
     mockScenario,
 }) => {
-    const conflict = {
+    const conflict: ErrorPayload = {
         tag: "backend-error",
         category: "conflict",
         message: "Conflict: database is open through another name",
@@ -4667,7 +4668,7 @@ test("database-files: windowed All mode bounds DOM across chunks, keeps ArrowDow
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL("/");
     const tabAfterEnter = await activeWorkspaceTab(page);
-    expect(tabAfterEnter.name).toBe("Window White 160 - Window Black 160");
+    expect(tabAfterEnter?.name).toBe("Window White 160 - Window Black 160");
 
     // Return to the database, scroll down to another row (180), and open it with double-click.
     // Extra All-mode chunks survive when the Games list stays mounted and reset to the
@@ -4703,7 +4704,7 @@ test("database-files: windowed All mode bounds DOM across chunks, keeps ArrowDow
     await dblClickTarget.dblclick();
     await expect(page).toHaveURL("/");
     const tabAfterDblClick = await activeWorkspaceTab(page);
-    expect(tabAfterDblClick.name).toBe("Window White 180 - Window Black 180");
+    expect(tabAfterDblClick?.name).toBe("Window White 180 - Window Black 180");
 
     // Return, scroll down, then sort by Plies: restarts at top (scrollTop = 0) with the new order.
     await goToDatabaseTab(page);
@@ -4757,7 +4758,7 @@ const lichessExplorerCommands: NonNullable<MockScenario["commands"]> = {
  */
 async function openBoardOverDatabases(
     page: Page,
-    mockScenario: MockScenario,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
     options: {
         comparison?: boolean;
         signedIn?: boolean;
@@ -4889,7 +4890,7 @@ async function openBoardOverDatabases(
 
 async function openBoardOverTwoDatabases(
     page: Page,
-    mockScenario: MockScenario,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
     stored: Record<string, string> = {},
 ) {
     return openBoardOverDatabases(page, mockScenario, { comparison: true, stored });
@@ -4897,7 +4898,7 @@ async function openBoardOverTwoDatabases(
 
 async function openBoardOverMegaDatabase(
     page: Page,
-    mockScenario: MockScenario,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
     signedIn: boolean,
 ) {
     const { mega } = await openBoardOverDatabases(page, mockScenario, { signedIn });
@@ -5771,7 +5772,7 @@ test("database-files: the card's Overview and Ratings switch to a linked opponen
 
 async function openPreparedFirstWhiteCard(
     page: Page,
-    mockScenario: MockScenario,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
     options: { signedIn?: boolean } = {},
 ) {
     const referenceDbHandle = { id: { id: "reference-mega-db" }, kind: "database" as const };
@@ -5950,7 +5951,7 @@ async function openPreparedFirstWhiteCard(
 
 async function prepareFirstWhiteOnBoard(
     page: Page,
-    mockScenario: MockScenario,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
     options: { signedIn?: boolean } = {},
 ) {
     const preview = await openPreparedFirstWhiteCard(page, mockScenario, options);
@@ -6585,7 +6586,7 @@ test("database-files: the database settings toggle moves stats and games in one 
     for (const label of ["Show database settings", "Hide database settings"]) {
         const result = await toggle(label);
         expect(result, label).not.toHaveProperty("error");
-        if (!("immediate" in result)) throw new Error(label);
+        if (result.error !== undefined) throw new Error(result.error);
         expect(result.toggled, label).toBe(true);
         // The selects line is only a few pixels taller than the captions line it replaces.
         expect(Math.abs(result.bodyShift), label).toBeGreaterThan(4);
@@ -6726,7 +6727,6 @@ test.describe("Library database column captions", () => {
                         },
                         ...pgnFileCommands,
                         ...databaseCommands("caption-check-db", "caption-check.db3", {
-                            type: "success",
                             title: "Caption check",
                             description: "Caption spacing check",
                             player_count: 2,

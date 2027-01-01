@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type {
     EndgameCatalog,
     EndgameExerciseAnswer,
+    EndgameFamilyEntry,
     EndgameJudgement,
     EndgameSelection,
 } from "../src/bindings/generated";
@@ -397,7 +398,7 @@ test("failed and unavailable catalogues offer a retry, and a failed judgement of
                     {
                         error: {
                             tag: "backend-error",
-                            category: "unexpected",
+                            category: "io",
                             message: "catalogue failed",
                         },
                     },
@@ -484,14 +485,14 @@ test("a rook family whose tables are missing shows their download and starts aft
     page,
     mockScenario,
 }) => {
-    const rook = {
+    const rook: Omit<EndgameFamilyEntry, "tables"> = {
         family: "rookPawnRook",
         tableSet: "krpkr",
         techniques: [
             { technique: "lucena", role: "attacker", levels: [11, 5, 3] },
             { technique: "philidor", role: "defender", levels: [9, 4, 6] },
         ],
-    } as const;
+    };
     const missing: EndgameCatalog = {
         families: [...catalog.families, { ...rook, tables: "missing" }],
     };

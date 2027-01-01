@@ -16,6 +16,7 @@ const connection: ConnectionSummary = {
     label: "Local model",
     address: "http://localhost:11434/v1",
     hasKey: false,
+    account: null,
     status: "ready",
 };
 
@@ -70,7 +71,9 @@ async function sentTurn(page: Page): Promise<SentTurn> {
                 () =>
                     window.__E2E_TAURI__
                         .invocations()
-                        .find(({ command }) => command === "personal_turn")?.args as never,
+                        .find(({ command }) => command === "personal_turn")?.args as
+                        | SentTurn
+                        | undefined,
             );
             return sent?.id;
         })

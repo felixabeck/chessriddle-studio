@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
-import type { CalendarRange, NotebookEntry } from "../src/bindings/generated";
+import type {
+    CalendarRange,
+    NormalizedGame,
+    NotebookEntry,
+    Outcome,
+} from "../src/bindings/generated";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import {
@@ -1180,7 +1185,7 @@ test("Coach Notebook lessons tab renders board preview with move-numbered line a
     ).toBeGreaterThan(0);
     // Back to the top for the page capture; the card keeps its read picture while mounted.
     await page.getByTestId("coach-notebook-section").evaluate((element) => {
-        for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+        for (let node: Element | null = element; node; node = node.parentElement) {
             node.scrollTop = 0;
         }
         window.scrollTo(0, 0);
@@ -2836,6 +2841,7 @@ const calendarSunday: CalendarRange = {
             repeatWeekly: true,
             repeatUntil: null,
             skippedDays: [],
+            coachWritten: false,
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
@@ -2852,6 +2858,7 @@ const calendarSunday: CalendarRange = {
             repeatWeekly: false,
             repeatUntil: null,
             skippedDays: [],
+            coachWritten: false,
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
@@ -2876,6 +2883,7 @@ const calendarSunday: CalendarRange = {
             activity: null,
             loggedMinutes: null,
             doneMinutes: null,
+            coachWritten: false,
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
@@ -2895,6 +2903,7 @@ const calendarSunday: CalendarRange = {
             activity: "chessriddle",
             loggedMinutes: 6,
             doneMinutes: null,
+            coachWritten: false,
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
@@ -7321,7 +7330,7 @@ function historyGame(
     white: string,
     black: string,
     date: string,
-    result: string,
+    result: Outcome,
     moves: string,
 ) {
     return {
@@ -7350,7 +7359,7 @@ function historyGame(
 
 // Newest first: two of Felix's games with his comments, a game of other players, and one of his
 // games with too little to read.
-const HISTORY_GAMES = [
+const HISTORY_GAMES: NormalizedGame[] = [
     historyGame(
         1,
         "Felix",
@@ -7569,7 +7578,7 @@ test("Coach Game notes from a tracking sheet: games of one day are told apart an
         "The choice of a game is proven wide and at 320 px",
     );
     await seedGameHistoryProfile(page);
-    const games = [
+    const games: NormalizedGame[] = [
         { ...HISTORY_GAMES[0], id: 1, round: "2", time: "18:20:00", eco: "C54", ply_count: 20 },
         { ...HISTORY_GAMES[0], id: 2, result: "1-0", time: "18:05:00", eco: "B40", ply_count: 61 },
     ];
@@ -8355,7 +8364,7 @@ test("Personal Coach: a picture attached to a question is sent with that questio
             window.__E2E_TAURI__
                 .invocations()
                 .filter(({ command }) => command === "personal_turn")
-                .map(({ args }) => args as never),
+                .map(({ args }) => args),
         ) as Promise<
             {
                 turn: {
@@ -8485,7 +8494,7 @@ test("Personal Coach: while an answer is read its sentence is marked and a bar a
                 window.__E2E_TAURI__
                     .invocations()
                     .filter((call) => call.command === name)
-                    .map(({ args }) => args as never),
+                    .map(({ args }) => args),
             command,
         );
 

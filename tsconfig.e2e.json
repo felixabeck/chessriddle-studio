@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // A cached run misses changes to global types, such as the Window members e2e/fixtures.ts declares.
+    "incremental": false,
+    "types": ["node"]
+  },
+  // vite-env.d.ts types the asset imports and import.meta.env of the src/ modules the specs import.
+  "include": ["src/vite-env.d.ts", "e2e/**/*.ts", "playwright.config.ts"]
+}
