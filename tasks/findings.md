@@ -45086,7 +45086,7 @@ Fixed in adc23c7424: documented version history (PGN hourly capture/30 versions,
 
 ### In the Library the captions "Storage" and "Reference database" print over each other in Spanish, Polish and Portuguese
 
-* **ID:** f-20261230-82 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-82 · **Status:** handled · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/translation/es-ES.json:2216`, `src/translation/pl-PL.json:2299`, `src/translation/pt-PT.json:2216`, `src/translation/id-ID.json:2050` (key `Databases.Card.Storage`); the column: `src/components/library/Library.module.css:9,198-205`; the captions: `src/components/library/presentation.tsx:86-109`, `src/components/files/DirectoryTree.tsx:686-691`
@@ -45095,6 +45095,9 @@ Fixed in adc23c7424: documented version history (PGN hourly capture/30 versions,
 * **Fix direction:** Use the word these catalogues already have under `Common.Size`: "Tamaño", "Rozmiar", "Tamanho", "Ukuran". It also describes the value better, and Italian, Korean and Japanese already say size or capacity here. The same key labels the value on a narrow card (`src/components/databases/DatabaseLibraryRow.tsx:104`), where the word fits too. A wider column would take room from the database names in every language.
 * **Proof:** In all 20 languages each caption ends at least 8 px before the next one begins, at 1440x900 and the default text size; red for the four languages before the change.
 * **Prior art:** No ledger entry or decision on the captions. The shared column widths come from 40c51aaf2 (2026-10-30). Run: WebKit probe on the built interface with a mocked backend, all 20 languages, at 1440x900 and 1280x800 at 100% and 1440x900 at 200%; the Polish picture was looked at. The replacement words were not measured; each is shorter than captions that fit. The uncommitted work in the worktree folder-rename adds a component to `src/components/library/presentation.tsx` below line 109 and changes neither these lines, the style sheet nor the catalogues.
+
+Fixed in 713fc856cc: updated Databases.Card.Storage in es-ES ("Tamaño"), pl-PL ("Rozmiar"), pt-PT ("Tamanho"), and id-ID ("Ukuran") to match each catalogue's Common.Size. Added a 20-locale e2e caption-clearance regression test in e2e/database-files.spec.ts (1440x900, 100% font size, >= 8 px between adjacent caption text boxes) and a database-files-webkit project in playwright.config.ts. Proof: failed before the edit in WebKit on es-ES (-26.5 px), pl-PL (-28.4 px), pt-PT (-23.3 px), and id-ID (0.8 px); passed 40/40 across database-files (Chromium) and database-files-webkit (WebKit) after the edit; Polish WebKit screenshot visually verified; pnpm i18n:check and pnpm checks:pre-review green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ce8a6951318c3ad033933b5cad8534fd0340cb212e68683235a6552e47506769","header_sha256":"dd34fe6de6c3d20c8b049c4b4c6ead963d5d0e62215640bf3d5d77c06e351eff","header_status":"handled","input_sha256":"ca563cbe3e2f1afbbd086ecd664dea72473d68d2e249ce1adfb255fb5af116c7","kind":"mutation-receipt","operation":"5108b8e24bb68366713ff2021c7999b425a20573458d9be634400a030f991e63","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-82"],"target":"f-20261230-82","v":1} -->
 
 ### In a narrow window or with large text the Guide's topics stand in one endless row, and the Guide and Settings scroll the wrong element
 
