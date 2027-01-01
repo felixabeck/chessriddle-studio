@@ -46220,7 +46220,7 @@ Fixed in 6403f4240. Added shared ratingTimeAxisProps(fontSize) in RatingsPanel.s
 
 ### CI is red on master: one focus-ring assertion and one database picture still show the state before today's changes
 
-* **ID:** f-20270101-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270101-11 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2027-01-01, session 13532595-037d-4bad-95c1-527abc5e2d3c, remote CI check before the push of f-20261230-76.
 * **CI run:** 53166670155 (e2e 3/5, first red run not determined, already red in 53153641333), 53158753206 (e2e 2/5, first red run 53155539740 at 69eec09c4)
@@ -46231,6 +46231,10 @@ Fixed in 6403f4240. Added shared ratingTimeAxisProps(fontSize) in RatingsPanel.s
 * **Fix direction:** Expect the ring at offset 0. Re-record the one picture in the container after checking that only the search bar and what it pushes down have changed.
 * **Proof:** `pnpm test:e2e:container --project=settings-responsive --project=new-game-to-database` is green, then both CI jobs.
 * **Prior art:** f-20270101-06 and f-20261231-03 (handled) made the two changes.
+
+Fixed in 4619aa1de. The focus-ring test expects offset 0, and database-header-add-games-menu is re-recorded; only the search bar and the table below it changed.
+Proof: `pnpm test:e2e:container --project=new-game-to-database --project=settings-responsive --project=settings-shortcut-webkit`, 61 passed.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"63db0e4eb58cef2a318c2b4c3d6d550ff77f0a3a550a0bc81f1f61d4d89febc1","header_sha256":"389284bd25da33cd6f4e77ba88f96a8ea98f1e8db80f57fcc522c3b60415fc30","header_status":"handled","input_sha256":"4bea43914f95473ee421015d1e637dd2ced9c0efad6629328602155a379542bd","kind":"mutation-receipt","operation":"a6be7b2cac0d684d9db01d9eef58c32a607392c3652a4e997273ebfd9868a600","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-11"],"target":"f-20270101-11","v":1} -->
 
 ---
 
