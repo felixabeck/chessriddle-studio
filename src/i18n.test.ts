@@ -135,4 +135,63 @@ describe("i18n catalogue loading", () => {
             }
         },
     );
+
+    test("zh-TW, zh-CN and tr-TR each use one consistent name for Studio's Library", () => {
+        const en = catalogues["./translation/en-US.json"].translation;
+        const zhTw = catalogues["./translation/zh-TW.json"].translation;
+        const zhCn = catalogues["./translation/zh-CN.json"].translation;
+        const trTr = catalogues["./translation/tr-TR.json"].translation;
+
+        expect(zhTw["SideBar.Library"]).toBe("棋庫");
+        expect(zhTw["Library.Title"]).toBe("棋庫");
+        expect(zhTw["SideBar.Library"]).not.toBe(zhTw["Board.Tabs.Database"]);
+        expect(zhCn["SideBar.Library"]).toBe("资料库");
+        expect(zhCn["Library.Title"]).toBe("资料库");
+        expect(trTr["SideBar.Library"]).toBe("Kütüphane");
+        expect(trTr["Library.Title"]).toBe("Kütüphane");
+
+        const problems: string[] = [];
+        // f-20261230-96: Coach.Training.MaterialStatus.Library is a training-material status
+        // (Active / Library / Completed), not Studio's Library page, so it is not held to the page name.
+        const libraryKeys = Object.entries(en)
+            .filter(
+                ([key, value]) =>
+                    key !== "Coach.Training.MaterialStatus.Library" && /\blibrary\b/i.test(value),
+            )
+            .map(([key]) => key);
+        // Guards against a filter that selects nothing, which would make the loop below pass vacuously.
+        expect(libraryKeys.length).toBeGreaterThanOrEqual(55);
+
+        for (const key of libraryKeys) {
+            if (key in zhTw) {
+                if (!zhTw[key].includes("棋庫")) problems.push(`zh-TW ${key}: missing 棋庫`);
+                if (!/database/i.test(en[key]) && zhTw[key].includes("資料庫")) {
+                    problems.push(`zh-TW ${key}: calls Library 資料庫`);
+                }
+                if (key === "Library.Sync.Off.Overview") {
+                    if (!zhTw[key].includes("棋譜庫"))
+                        problems.push(`zh-TW ${key}: missing 棋譜庫`);
+                } else if (zhTw[key].includes("棋譜庫")) {
+                    problems.push(`zh-TW ${key}: unexpected 棋譜庫`);
+                }
+            }
+            if (key in zhCn) {
+                if (!zhCn[key].includes("资料库")) problems.push(`zh-CN ${key}: missing 资料库`);
+                if (key === "Library.Sync.Off.Overview") {
+                    if (!zhCn[key].includes("棋谱库"))
+                        problems.push(`zh-CN ${key}: missing 棋谱库`);
+                } else if (/棋库|棋谱库/.test(zhCn[key])) {
+                    problems.push(`zh-CN ${key}: unexpected 棋库/棋谱库`);
+                }
+            }
+            if (key in trTr) {
+                if (!/kütüphane/i.test(trTr[key])) problems.push(`tr-TR ${key}: missing Kütüphane`);
+                if (/kitaplı[kğ]/i.test(trTr[key]))
+                    problems.push(`tr-TR ${key}: contains Kitaplık`);
+            }
+        }
+        expect(problems).toEqual([]);
+        expect(zhTw["Coach.Training.MaterialStatus.Library"]).toBe("收藏");
+        expect(trTr["Coach.Training.MaterialStatus.Library"]).not.toMatch(/kitaplı[kğ]/i);
+    });
 });

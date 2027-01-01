@@ -17,7 +17,7 @@ source: 0b690de056f7a7ee
 - 點擊 {{label:Databases.OpenDatabase}} 開啟資料庫表格檢視。
 - 使用 {{label:Databases.Settings.AddGames}} 附加 PGN 檔案，或使用 {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} 匯出為 PGN。
 - 在 {{label:Board.Action.More}} (⋯) 下，使用 {{label:Files.Move}} 將資料庫移到其他資料夾，或使用 {{label:Common.Delete}} 刪除它。每個資料庫列末端的圖示提供同樣的兩個操作。
-- 點選 {{label:Board.Action.More}} (⋯) 可顯示 {{label:Databases.Settings.MergePlayers}}（合併重複的棋手項目）、{{label:Databases.Settings.RemoveDup}} 與 {{label:Databases.Settings.RemoveEmpty}}（清理對局），以及 {{label:Collections.Migrate}}（僅限 Linux 和 macOS，將對局存放在資料庫中的 PGN 檔案裡，並讓資料庫成為該檔案的搜尋索引）。
+- 點選 {{label:Board.Action.More}} (⋯) 可顯示 {{label:Databases.Settings.MergePlayers}}（合併重複的棋手項目）、{{label:Databases.Settings.RemoveDup}} 與 {{label:Databases.Settings.RemoveEmpty}}（清理對局），以及 {{label:Collections.Migrate}}（僅限 Linux 和 macOS，將對局存放在棋庫中的 PGN 檔案裡，並讓資料庫成為該檔案的搜尋索引）。
 
 在資料庫表格檢視中，可在 {{label:Common.Games}}、{{label:Databases.Card.Players}} 與 {{label:Databases.Settings.Events}} 之間切換：
 - 搜尋與排序對局、預覽對局（預覽可用眼睛按鈕隱藏著法，[[setting:hide-preview-moves]]），或在分析棋盤上開啟。 點擊{{label:Common.MoreOptions}}可使用更多篩選條件，其中包括{{label:Databases.Game.Event}}（定期舉辦的賽事每一屆都標有年份）；這些條件收起時，按鈕上的圓點表示其中有條件已設定。{{label:Databases.Game.SearchByPosition}}會開啟一個棋盤，其{{label:Board.Tabs.Database}}面板顯示本資料庫中與你在棋盤上擺出或下到的局面相符的對局。

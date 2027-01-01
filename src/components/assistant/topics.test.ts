@@ -749,5 +749,54 @@ describe("help topics", () => {
 
             expect(problems).toEqual([]);
         });
+
+        test("keeps Library naming consistent in zh-TW, zh-CN and tr-TR Guide topics", () => {
+            const problems: string[] = [];
+            // f-20261230-96: each number is how many times that zh-TW topic names Studio's Library as 棋庫.
+            // The minimum catches a reverted 棋庫; a 資料庫 newly used for the Library would not lower it.
+            const zhTwCounts: Record<string, number> = {
+                "analysis-board.md": 2,
+                "coach.md": 1,
+                "databases.md": 1,
+                "library-and-files.md": 2,
+                "repertoires.md": 4,
+                "tabs-and-new-tab.md": 1,
+            };
+            for (const [filename, expected] of Object.entries(zhTwCounts)) {
+                const raw = localizedTopicSources[`./topics/zh-TW/${filename}`];
+                const count = raw.match(/棋庫/g)?.length ?? 0;
+                if (count < expected) {
+                    problems.push(`zh-TW/${filename}: expected >= ${expected} 棋庫, got ${count}`);
+                }
+            }
+            expect(
+                parseHelpTopic(
+                    localizedTopicSources["./topics/zh-TW/library-and-files.md"],
+                    "zh-TW/library-and-files.md",
+                ).title,
+            ).toContain("棋庫");
+            expect(localizedTopicSources["./topics/zh-TW/chessriddle-account.md"]).toContain(
+                "棋譜庫",
+            );
+            expect(localizedTopicSources["./topics/zh-TW/library-and-files.md"]).toContain(
+                "棋譜庫",
+            );
+
+            expect(localizedTopicSources["./topics/zh-CN/chessriddle-account.md"]).toContain(
+                "棋谱库",
+            );
+            expect(localizedTopicSources["./topics/zh-CN/library-and-files.md"]).toContain(
+                "棋谱库",
+            );
+            for (const [path, raw] of Object.entries(localizedTopicSources)) {
+                if (path.startsWith("./topics/zh-CN/") && raw.includes("棋库")) {
+                    problems.push(`${path}: contains 棋库`);
+                }
+                if (path.startsWith("./topics/tr-TR/") && /kitaplı[kğ]/i.test(raw)) {
+                    problems.push(`${path}: contains Kitaplık`);
+                }
+            }
+            expect(problems).toEqual([]);
+        });
     });
 });

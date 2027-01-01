@@ -25,6 +25,6 @@ source: 75bd210d9cefe3c2
 - 要补全棋手姓名和等级分，请在 {{label:Board.Tabs.Photo}} 面板的 {{label:Scoresheet.Players}} 下点击姓名旁的 {{label:Scoresheet.Players.FindInFide}}。如果记录纸识别有误，先在搜索框中更正姓名，然后在正确的棋手处点击 {{label:Databases.FIDE.UseForGame}}：Studio 会按 FIDE 的拼写写入姓名，记住该棋手的 FIDE ID，并用对局当月的 FIDE 等级分填写空的 Elo。对局中已有的 Elo 保持不变。
 - 存疑或经过修正的着法会在棋谱中标为不确定。在 {{label:Board.Tabs.Photo}} 面板中逐一查看，并在核对后点击 {{label:Scoresheet.MarkAsChecked}}。如果您在中途修改了着法或从中断处继续，可点击 {{label:Scoresheet.ContinueWithSheet}} 自动续演记录纸上的后续合法着法。标记会一直保留，直到每一步棋被修正或标记为已核对为止；{{label:Board.Tabs.Photo}} 面板也可以像其他面板一样从标签页中拖出并摆放。
 - 使用常规保存流程（应用程序菜单中的 {{label:Common.Save}}、保存按钮或 {{label:Board.Database.Save}}）将对局保存到文件或数据库。在数据库中通过 {{label:Import.PhotoGame}} 开始的对局会直接保存到该数据库。
-- 对局一经导入，Studio 就会将照片保存在这台电脑上。当您将对局保存到 PGN 文件或数据库时，对局会保留对照片的引用，因此每次打开该对局时，{{label:Board.Tabs.Photo}} 面板都会再次显示这些照片。照片绝不会上传，棋库同步也不会发送它们。
+- 对局一经导入，Studio 就会将照片保存在这台电脑上。当您将对局保存到 PGN 文件或数据库时，对局会保留对照片的引用，因此每次打开该对局时，{{label:Board.Tabs.Photo}} 面板都会再次显示这些照片。照片绝不会上传，资料库同步也不会发送它们。
 - 如果某张照片不在这台电脑上（例如从另一台电脑复制过来的 PGN 文件），面板会给出提示，您可以通过 {{label:Scoresheet.LoadPhotoAgain}} 重新附加照片，而不会发送到任何地方。
 - 不再被任何 Studio 已知对局引用的照片会在一天后移除，因此复制到 Studio 外部的对局只会保留对其照片的引用。

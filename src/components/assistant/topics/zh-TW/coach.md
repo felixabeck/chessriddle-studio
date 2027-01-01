@@ -9,7 +9,7 @@ source: 3f71943342a1c917
 
 視窗較小時，{{label:Coach.Section.MyGames}} 分為三個分頁：{{label:Coach.Insights.Title}}、{{label:Coach.Games.Title}} 和 {{label:Coach.Games.SetupTab}}。視窗較寬時，所有內容並排顯示。
 
-在 {{label:Coach.YourGames.Title}} 下，Studio 會把你在 [[page:accounts]] 中已連結的 Lichess、Chess.com 或別名帳號，與你透過 {{label:Coach.YourGames.AddName}} 新增的棋手名稱結合起來。帳號合集與帳號資料庫會自動納入；資料庫或合集中的其他項目也可以作為對局來源手動開關。當對局雙方恰好只有一方符合你的名稱時，該對局即視為你的對局；若有未匹配到的對局，畫面會提示你補上名稱。
+在 {{label:Coach.YourGames.Title}} 下，Studio 會把你在 [[page:accounts]] 中已連結的 Lichess、Chess.com 或別名帳號，與你透過 {{label:Coach.YourGames.AddName}} 新增的棋手名稱結合起來。帳號合集與帳號資料庫會自動納入；棋庫中的其他合集或資料庫也可以作為對局來源手動開關。當對局雙方恰好只有一方符合你的名稱時，該對局即視為你的對局；若有未匹配到的對局，畫面會提示你補上名稱。
 
 在 {{label:Coach.Status.Title}} 下，背景覆盤預設開啟，會在 Studio 開啟期間逐局分析對局：
 - 若尚未安裝引擎，請前往 [[page:engines]] ({{label:SideBar.Engines}}) 選擇本地西洋棋引擎。

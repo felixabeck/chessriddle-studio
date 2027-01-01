@@ -20,7 +20,7 @@ source: e3477a5265f4c03a
 - {{label:Home.Card.OpenBook.Button}}：在分析棋盤旁開啟西洋棋書籍（PDF）。
 - {{label:Home.Card.ImportGame.Button}}：匯入 PGN 檔案、貼上的 PGN、線上對局連結或 FEN 局面。
 
-在操作按鈕下方，[[page:new-tab]] 會列出您的資料庫與最近對局。使用 {{label:Home.Library.Search}} 搜尋框與 {{label:Home.Library.All}}、{{label:Home.Library.Repertoires}}、{{label:Home.Library.Games}} 及 {{label:Home.Library.Due}}（開啟過書籍後還會出現 {{label:Home.Library.Books}}）篩選條件來尋找項目，或點擊 {{label:Home.Library.OpenLibrary}} 前往 [[page:library]]。
+在操作按鈕下方，[[page:new-tab]] 會列出您的棋庫與最近對局。使用 {{label:Home.Library.Search}} 搜尋框與 {{label:Home.Library.All}}、{{label:Home.Library.Repertoires}}、{{label:Home.Library.Games}} 及 {{label:Home.Library.Due}}（開啟過書籍後還會出現 {{label:Home.Library.Books}}）篩選條件來尋找項目，或點擊 {{label:Home.Library.OpenLibrary}} 前往 [[page:library]]。
 
 從分頁列管理棋盤分頁：
 - 拖曳分頁即可重新排序。

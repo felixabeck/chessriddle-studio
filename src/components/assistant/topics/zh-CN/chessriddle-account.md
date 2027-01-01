@@ -14,4 +14,4 @@ source: dd6d5decb1912e5d
 - 点击 {{label:Home.ChessRiddle.Refresh}} 检查您当前的账户状态和方案。
 - 如果会话过期，请点击 {{label:Home.ChessRiddle.Reconnect}} 重新登录。
 - 点击 {{label:Home.ChessRiddle.Disconnect}} 从此电脑移除账户并退出登录。
-- 连接后，在[[page:library]]点击{{label:Library.Sync.Action}}，即可将所选 PGN 文件和对局数据库同步到你的私人 ChessRiddle 资料库。你的其他电脑可以从那里获取并保持同步；在网站上它们是只读的。
+- 连接后，在[[page:library]]点击{{label:Library.Sync.Action}}，即可将所选 PGN 文件和对局数据库同步到你的 ChessRiddle 私人棋谱库。你的其他电脑可以从那里获取并保持同步；在网站上它们是只读的。

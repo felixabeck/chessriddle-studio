@@ -9,7 +9,7 @@ Kendi oyunlarınızı incelemek ve aralarındaki örüntüleri izlemek için [[p
 
 Daha küçük bir pencerede {{label:Coach.Section.MyGames}} üç sekmeden oluşur: {{label:Coach.Insights.Title}}, {{label:Coach.Games.Title}} ve {{label:Coach.Games.SetupTab}}. Geniş bir pencere her şeyi yan yana gösterir.
 
-{{label:Coach.YourGames.Title}} altında Studio, [[page:accounts]] sayfasındaki bağlı Lichess, Chess.com veya takma ad hesaplarınızı {{label:Coach.YourGames.AddName}} ile eklediğiniz oyuncu adlarıyla birleştirir. Hesap koleksiyonları ve hesap veritabanları otomatik olarak dahil edilir; kitaplığınızdaki diğer tüm koleksiyon veya veritabanları kaynak olarak açılıp kapatılabilir. İki oyuncudan yalnızca biri adlarınızdan biriyle eşleştiğinde oyun size ait sayılır; eşleşmeyen oyunlar varsa yeni bir ad eklemeniz önerilir.
+{{label:Coach.YourGames.Title}} altında Studio, [[page:accounts]] sayfasındaki bağlı Lichess, Chess.com veya takma ad hesaplarınızı {{label:Coach.YourGames.AddName}} ile eklediğiniz oyuncu adlarıyla birleştirir. Hesap koleksiyonları ve hesap veritabanları otomatik olarak dahil edilir; kütüphanenizdeki diğer tüm koleksiyon veya veritabanları kaynak olarak açılıp kapatılabilir. İki oyuncudan yalnızca biri adlarınızdan biriyle eşleştiğinde oyun size ait sayılır; eşleşmeyen oyunlar varsa yeni bir ad eklemeniz önerilir.
 
 {{label:Coach.Status.Title}} altında arka plan incelemesi varsayılan olarak açıktır ve Studio açıkken oyunları tek tek analiz eder:
 - Henüz kurulu bir motor yoksa [[page:engines]] ({{label:SideBar.Engines}}) üzerinden bir yerel satranç motoru seçin.
