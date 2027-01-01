@@ -45741,7 +45741,7 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 
 ### The package `mantine-contextmenu` wraps the whole app and is styled, but nothing uses it
 
-* **ID:** f-20261230-121 · **Status:** open · **Area:** deps · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-121 · **Status:** handled · **Area:** deps · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/App.tsx:8, :31, :308, :322; src/App.test.tsx:114-116; package.json:100; pnpm-lock.yaml:142, :2919, :6421; scripts/check-ui-boundaries.mjs:36
@@ -45750,6 +45750,12 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 * **Fix direction:** Remove the import, the wrapper and the style import in src/App.tsx, the mock in src/App.test.tsx, the dependency with its lockfile entries, and the name in the pattern of scripts/check-ui-boundaries.mjs. The order of the remaining style layers does not change. bundle-budgets.json does not name the package and needs no change. The mentions in tasks/decisions.md:12255 and :12263 stay as history.
 * **Proof:** `rg mantine-contextmenu` finds only tasks/; type check, src/App.test.tsx, scripts/check-ui-boundaries.mjs and the build pass; right click on a move, a game row and a line still opens its menu. Read from source and from the installed package, not run without it.
 * **Prior art:** f-20261230-20 (handled today in 4e82b1835) removed three packages without an import; this one was missed because it has an import. tasks/decisions.md:12255 and :12263 concern only its style layer.
+* **Resolution (2027-01-01, drain, 2260f2b7e):** The package is gone: import, wrapper and style import in `src/App.tsx`, the mock in `src/App.test.tsx`, the dependency with its lockfile entries, its entry in `THIRD-PARTY-NOTICES.txt`, and its name in the guard pattern.
+  * **Different from the fix direction:** `bundle-budgets.json` did need a change. The package was the only reason why Mantine's `use-resize-observer` was in the start code; the hook now loads with the board route, which passed its ceiling by 101 B. `d-20270101-06` lowers the Entry ceiling to 691,000 B and raises the largest lazy to 948,000 B. The start loads 2,990 B less, start and board together 2,504 B less. With the package back, the Entry check fails.
+  * `scripts/check-ui-boundaries-tests.mjs` now also covers the `mantine-datatable` part of the guard pattern, which no test did.
+  * **Proof:** type check, build, bundle check, guard tests and `src/App.test.tsx` pass. In the browser container `workspace-tabs`, `engine-gap`, `files-preview`, `second-window` and `repertoire-single-tree` pass, among them right click on a move, a game row and a tab. Not tried in the real app.
+  * **Rejected:** keeping the hook in the start code to hold the old ceiling.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"c66af427d61789d89d5713c6044372f74dc3a36621b9d1485d5ae945084e9ac9","header_sha256":"bb7e5e9ac29b37ce7900665a0a07f3abc31b3fd9832ec8a43c39688e68099cb2","header_status":"handled","input_sha256":"d00ac05040a71404a5e7d1f38fc58a8fd3edf60368f5e778e6974ef69a626589","kind":"mutation-receipt","operation":"81fcfe9c9cd3ff442511ea81031bb3944c07ff81413ab9a5c7508a25278b7347","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-121"],"target":"f-20261230-121","v":1} -->
 
 ### Dialogs and popovers in the second window do not take the keyboard focus and do not hold the Tab key
 
