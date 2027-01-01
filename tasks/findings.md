@@ -46196,7 +46196,7 @@ Replaced `color: var(--cf-destructive)` on `.cross[data-colour="both"]` in `src/
 
 ### No gate type-checks the browser specs in e2e/
 
-* **ID:** f-20270101-05 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270101-05 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 90e8e2f7-1397-4ad7-b020-7fea532c8882
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2027-01-01, while repairing f-20261230-42.
@@ -46206,6 +46206,10 @@ Replaced `color: var(--cf-destructive)` on `.cross[data-colour="both"]` in `src/
 * **Fix direction:** A tsconfig for e2e/ that extends the root one, its existing errors repaired, and the check run beside the existing `tsgo --noEmit` in the same lanes. No new tool.
 * **Proof:** An undefined name put into a spec turns `pnpm checks:pre-review` red, and its removal green.
 * **Prior art:** f-20261111-76 (handled) turned on strictness flags for src/ only.
+* **Done (2027-01-01, 618827746):** `pnpm types:check` runs `tsgo --noEmit` for src/ and again with `tsconfig.e2e.json` for e2e/*.ts and playwright.config.ts; `lint`, `lint:ci` and `checks:pre-review` call it. `@types/node` is a new dev dependency; the root config sets `types: []` so Node's globals stay out of src/ (without it 83 Node type files loaded and setTimeout's type changed there). The 85 remaining spec errors are repaired.
+* **Proof:** `void appearance.name;` in a spec turned `pnpm checks:pre-review` red (TS2304, exit 2), its removal green. A test in scripts/run-push-gates-tests.mjs requires every tracked src/ and e2e/ source in the checked programs; it goes red when either program or the `lint:ci` call is dropped. The changed specs ran in the e2e container: 761 passed, 6 failed, and those 6 passed alone afterwards (5 had lost their `dist/` to a rebuild during the run, 1 board-arrange drag test passed 10 of 10).
+* **Rejected:** the incremental cache for the spec check: after a change to the Window members in e2e/fixtures.ts it kept reporting the old shape (33 errors against 22 without the cache); a cold run takes 0.9 s.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"535bd9155a37e9ee1500e8c96d067a018c48f350da944125d91b27346f171939","header_sha256":"42c1c37f54d74465a4991d5b66ab58a393325deb1c370a8536816901663733fd","header_status":"handled","input_sha256":"7a152bce642bdae38463c8e7dc2edf1ccd007aa1f576407c511d3212c7b9b60b","kind":"mutation-receipt","operation":"659a1f8bc1c3075c077a431023c0e20d01e75d594ca3e560e06ad3078bba855a","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-05"],"target":"f-20270101-05","v":1} -->
 
 ---
 
