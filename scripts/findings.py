@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: 228fe9fd413ab6ca8b4c496de85cfdbd6ecccb9631fd2d6c8c0a988af48cf796
+# agent-kit-sha256: c81dc3d3cc3d3cca381ef9c146a79300f10aa68c5be8ece5fbc1b31b2e375898
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -1500,6 +1500,9 @@ class LedgerCommitResult:
     # created commit as absent or retry it into a second commit.
     durable_head: str = ""
     phase: str = "before-update-ref"
+    # The written bytes a failed attempt saved outside the checkout, for its
+    # warning or its retry. A durable result has none.
+    scratch: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -6345,33 +6348,18 @@ def _answer_effect_state(
     return "inconsistent"
 
 
-def _decision_bullet(
-    answer: str, fence_states: list[FenceState] | None = None
-) -> list[str] | None:
-    """The whole `**Decision made:**` bullet, continuation lines included.
-
-    Deliberately not a regex capture. `.*` stops at the first newline, and the
-    answering skill writes Felix's reasoning as a wrapped bullet — so a one-line
-    capture keeps the letter he chose and silently drops the sentence saying
-    *why*, which is the half a later session needs when the decision is
-    questioned again. The spool file is unlinked immediately afterwards, so that
-    loss is permanent and invisible: validation passes and the run reports
-    success.
-    """
-    lines = answer.splitlines()
-    if fence_states is None:
-        fence_states = _fence_mask(lines)
-    bullets = _decision_bullets(lines, fence_states)
-    return bullets[0] if bullets else None
-
-
 def _decision_bullets(
     lines: list[str],
     fence_states: list[FenceState],
     start: int = 0,
     end: int | None = None,
 ) -> list[list[str]]:
-    """Reconstruct every unfenced decision bullet, including wrapped lines."""
+    """Reconstruct every unfenced decision bullet, including wrapped lines.
+
+    Deliberately not a regex capture. `.*` stops at the first newline, and an
+    answer may carry its reasoning as a wrapped bullet, so a one-line capture
+    keeps the chosen letter and drops the sentence saying *why*.
+    """
     if end is None:
         end = len(lines)
     bullets: list[list[str]] = []
@@ -6401,33 +6389,46 @@ def _decision_bullets(
 
 
 def _parse_answer_contents(
-    answer: str, answer_lines: list[str], answer_fence_states: list[FenceState]
-) -> tuple[str, list[str]] | None:
-    """Parse one answer's contents into its id and complete decision payload."""
-    ids = [
-        match.group("id")
-        for line, fence_state in zip(answer_lines, answer_fence_states, strict=True)
-        if fence_state is FenceState.OUTSIDE
-        and (match := ANSWER_ID_RE.match(line)) is not None
-    ]
-    decision_matches = [
-        match
-        for line, fence_state in zip(answer_lines, answer_fence_states, strict=True)
-        if fence_state is FenceState.OUTSIDE
-        and (match := DECISION_BULLET_RE.match(line)) is not None
-    ]
-    bullet = _decision_bullet(answer, answer_fence_states)
-    if len(ids) != 1 or bullet is None or len(decision_matches) != 1:
-        return None
-    return ids[0], bullet
+    answer_lines: list[str], answer_fence_states: list[FenceState]
+) -> tuple[str, list[str]]:
+    """Parse one answer's contents into its id and complete decision payload.
+
+    The answer file is removed once its decision is in the ledger, so a line
+    outside the id and the decision bullet would be lost for good. Refuse it.
+    """
+    ids: list[tuple[int, str]] = []
+    decision_starts: list[int] = []
+    for index, (line, fence_state) in enumerate(
+        zip(answer_lines, answer_fence_states, strict=True)
+    ):
+        if fence_state is not FenceState.OUTSIDE:
+            continue
+        if (match := ANSWER_ID_RE.match(line)) is not None:
+            ids.append((index, match.group("id")))
+        if DECISION_BULLET_RE.match(line) is not None:
+            decision_starts.append(index)
+    if len(ids) != 1 or len(decision_starts) != 1:
+        raise LedgerError(
+            f"needs exactly one finding id and one '{DECIDED_MARKER}' bullet"
+        )
+    id_index, identifier = ids[0]
+    start = decision_starts[0]
+    bullet = _decision_bullets(answer_lines, answer_fence_states)[0]
+    kept = {id_index, *range(start, start + len(bullet))}
+    for index, line in enumerate(answer_lines):
+        if line.strip() and index not in kept:
+            raise LedgerError(
+                f"line {index + 1} is outside the id and the '{DECIDED_MARKER}' bullet "
+                f"and would be lost: {line.strip()!r}; move it into that bullet as an "
+                "indented line with no blank line before it"
+            )
+    return identifier, bullet
 
 
-def _parse_answer_file(path: Path) -> tuple[str, list[str]] | None:
+def _parse_answer_file(path: Path) -> tuple[str, list[str]]:
     """Parse one claimed answer into its id and complete decision payload."""
-    answer = path.read_text(encoding="utf-8")
-    answer_lines = answer.splitlines()
-    answer_fence_states = _fence_mask(answer_lines)
-    return _parse_answer_contents(answer, answer_lines, answer_fence_states)
+    answer_lines = path.read_text(encoding="utf-8").splitlines()
+    return _parse_answer_contents(answer_lines, _fence_mask(answer_lines))
 
 
 # ==== src/findings/mutation.py: Locked ledger mutations with idempotent receipts.
@@ -7874,8 +7875,13 @@ def _attempt_ledger_commit(
     lock_held: bool = False,
     warn: bool = True,
     require_worktree_match: bool = False,
+    scratch: Path | None = None,
 ) -> LedgerCommitResult:
-    """Commit exactly the command's bytes through a hooked temporary index."""
+    """Commit exactly the command's bytes through a hooked temporary index.
+
+    ``scratch`` is the copy an earlier attempt at the same intent saved. This
+    attempt takes it over instead of saving another one.
+    """
     if not intent.replaced or os.environ.get(LEDGER_COMMIT_ENV) == "0":
         return LedgerCommitResult(False)
     for path in (intent.ledger, intent.companion):
@@ -7885,7 +7891,8 @@ def _attempt_ledger_commit(
         if root is not None and held_ledger_lock_fd(_clone_id_fence_lock(root)) is None:
             raise LedgerError("ledger commit outside the clone-wide id fence")
     _id_allocation_test_point("commit")
-    scratch = _save_ledger_commit_scratch(ctx.workspace.root, intent)
+    if scratch is None:
+        scratch = _save_ledger_commit_scratch(ctx.workspace.root, intent)
     companion_scratch = (
         _save_ledger_commit_scratch(
             ctx.workspace.root,
@@ -7941,7 +7948,8 @@ def _attempt_ledger_commit(
             ctx, intent, cause, scratch, companion_scratch, durable_head=durable_head
         )
     return LedgerCommitResult(
-        False, cause, durable_head, "after-update-ref" if durable_head else "before-update-ref"
+        False, cause, durable_head, "after-update-ref" if durable_head else "before-update-ref",
+        scratch,
     )
 
 
@@ -7958,16 +7966,14 @@ def _commit_applied_answers(
         return first, False
     if first.durable_head:
         _warn_ledger_commit(
-            ctx, intent, first.cause, _save_ledger_commit_scratch(ctx.workspace.root, intent),
-            durable_head=first.durable_head,
+            ctx, intent, first.cause, first.scratch, durable_head=first.durable_head,
         )
         return first, True
-    retry = _attempt_ledger_commit(ctx, intent, warn=False)
+    retry = _attempt_ledger_commit(ctx, intent, warn=False, scratch=first.scratch)
     if retry.durable:
         return retry, False
     _warn_ledger_commit(
-        ctx,
-        intent, retry.cause or first.cause, _save_ledger_commit_scratch(ctx.workspace.root, intent),
+        ctx, intent, retry.cause or first.cause, retry.scratch,
         durable_head=retry.durable_head,
     )
     print(ANSWERS_COMMIT_FAILED, file=sys.stderr)
@@ -9024,8 +9030,10 @@ def _validate_answers_files(
         except (OSError, UnicodeError):
             unreadable.append(name)
             continue
-        if parsed is None:
-            raise LedgerError(f"could not read {path}: invalid answer file")
+        except LedgerError as exc:
+            raise LedgerError(
+                f"could not read {path}: invalid answer file: {exc}"
+            ) from exc
         identifier, bullet = parsed
         if identifier != value["id"]:
             raise LedgerError(
@@ -12408,11 +12416,11 @@ def _answered_summary(
             print(f"WARNING {path}: {exc}", file=sys.stderr)
             continue
         lines = text.splitlines()
-        answer = _parse_answer_contents(text, lines, _fence_mask(lines))
-        if answer is None:
-            print(f"WARNING {path}: invalid answer contents", file=sys.stderr)
+        try:
+            fid, _decision = _parse_answer_contents(lines, _fence_mask(lines))
+        except LedgerError as exc:
+            print(f"WARNING {path}: invalid answer contents: {exc}", file=sys.stderr)
             continue
-        fid, _decision = answer
         if fid not in answerable or fid in answered:
             continue
         stamp = re.match(r"^(\d{8}-\d{6})-", path.name)
@@ -13534,11 +13542,8 @@ def _read_answers(claimed: list[Path]) -> tuple[list[_Answer], dict[str, str]]:
         except (OSError, UnicodeError):
             unreadable[path.name] = "unreadable"
             continue
-        if parsed is None:
-            raise LedgerError(
-                f"{path.name} needs exactly one finding id and one "
-                f"'{DECIDED_MARKER}' bullet"
-            )
+        except LedgerError as exc:
+            raise LedgerError(f"{path.name} {exc}") from exc
         answers.append(_Answer(path, *parsed))
     paths_by_id: dict[str, list[str]] = {}
     for answer in answers:
