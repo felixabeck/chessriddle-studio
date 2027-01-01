@@ -46323,7 +46323,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### The WebKit switch test sometimes finds the Progressive switch off after clicking it
 
-* **ID:** f-20270101-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270101-10 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 77281e83-df75-4828-a3c7-2cc479451816
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2027-01-01, drain session 77281e83-df75-4828-a3c7-2cc479451816, e2e run for f-20261230-76.
@@ -46333,3 +46333,8 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Fix direction:** Find out first which of the two it is (trace: does the switch turn on and go off again?). A late load that overwrites the click is fixed in the puzzle settings. A lost click is fixed by waiting for the state that makes the panel ready. Do not add a retry or a longer timeout.
 * **Proof:** `pnpm test:e2e:container --project=choice-controls-webkit --repeat-each=10` is green, and the found cause is named.
 * **Prior art:** No entry found for this failure; the test came with 967f90b42.
+* **Handled 2027-01-02 (drain session d07cfdb5-b429-42e4-9c5c-fdf9fc444658):** The click was lost; no late load sets the switch back. On the unchanged commit 8344505ea 2 of 30 WebKit runs failed (light and dark), and in both traces the switch never turned on. The Settings panel was still opening: Playwright scrolled inside the clipped panel to reach the switch, and the growing height took that scroll back (`scrollTop` 252 to 206 and 45 to 5) between aim and click, so the switch moved 40 to 46 px off the pointer. The puzzle settings are correct and unchanged.
+* **Fix:** New fixture helper `expectCollapseOpened` in `e2e/fixtures.ts` waits until Mantine has dropped the panel's inline height, which it does when the panel is fully open. `choice-controls` uses it before the click. The same wait existed in three other forms in `engine-gap` (f-20261128-20), `chessriddle-training` and `board-keyboard`; they now use the helper, and `board-focus` uses it before it clicks and drags the Hash slider.
+* **Proof:** `pnpm test:e2e:container --project=choice-controls-webkit --repeat-each=20`: 60 of 60 green. The projects of the other changed specs are green as well.
+* **Rejected:** `waitForTransitionsSettled`, because the height starts to grow only two animation frames after the opening click, so that helper can return before the growth begins. A retry or a longer timeout, because the lost click never arrives.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"79432653238af72febf0850066231badcb5b6754891aa8c2576e87e3734ee862","header_sha256":"2258d2456d38df14105f6796bca5124464a181997a80e5fac6fd0e18dd98021c","header_status":"handled","input_sha256":"2d3797f7374af9fe32c8b9b55cfbdd7263d51374c3aadde406980bbe1a41cd59","kind":"mutation-receipt","operation":"83aa22450072c09bd7728850b784e2d1a46f2b184fec8987d25e1094e07dd9ce","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-10"],"target":"f-20270101-10","v":1} -->
