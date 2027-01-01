@@ -44994,7 +44994,7 @@ Fixed in adc23c7424: documented version history (PGN hourly capture/30 versions,
 
 ### On a German or other non-US keyboard, a recorded punctuation or umlaut key is shown under the name of another key
 
-* **ID:** f-20261230-76 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** grok-leaf-model-available
+* **ID:** f-20261230-76 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/utils/hotkeys.ts:46-62; src/utils/formatKeymap.ts:3-36; src/components/settings/KeybindInput.tsx:80-100, :116-160; src/state/keybinds.ts:39-44, :412-425 (swap), :435-459 (schema and repair)
@@ -45008,7 +45008,7 @@ Fixed in adc23c7424: documented version history (PGN hourly capture/30 versions,
 * **Re-check:** a read-only Grok leaf starts again, or a run with another executor is chosen. Then set `Blocked` back to `none`, run the lenses correctness, root-cause, persisted-state, tests, code-quality and minimalism on that diff, and commit, close and push.
 * **Verified so far:** 258 related test files, pre-review checks with the bundle limits (Entry 692,641 B of 693,000 B), and the full browser suite. There, five menu pictures changed as intended and were re-recorded. The one other failure, `choice-controls-webkit`, also fails on the unchanged base and is filed.
 * **Differences from the fix direction:** Alt alone keeps the label except on macOS, because it does not change the character there. A digit key gets no label. Keys that wait for a second key (^ and ´ on a German keyboard) have no character while recording and still show the US sign. The clash and swap code moved to `src/state/shortcutConflicts.ts`, so that the start bundle stays under its limit.
-<!-- ledger-meta {"command":"set-header","effect_lines":5,"effect_sha256":"c5c58fec63703a867559a1cacfc70e692de3999ff5a7afa562b3d56a99425465","header_sha256":"2262745e688ea71a253818772440ba0482d6a4d83827a41cabd3b8625ba5efd0","header_status":"open","input_sha256":"b2e35c7944eb3f74bd8f0663ae368115b451fd0255ad2c99456c8f30bc037477","kind":"mutation-receipt","operation":"102fb9959f9d4f600a636561e79d5d8abdc404630bdf028b47449de8aebbcf6e","options":{"headers":{"Blocked":"grok-leaf-model-available"},"section":null},"request_id_sha256":null,"results":["f-20261230-76"],"target":"f-20261230-76","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":5,"effect_sha256":"c5c58fec63703a867559a1cacfc70e692de3999ff5a7afa562b3d56a99425465","header_sha256":"a87179c12ef23b5f5d886fe0fde9a46a31f7372fee49fb050bbe0098359951d2","header_status":"open","input_sha256":"b2e35c7944eb3f74bd8f0663ae368115b451fd0255ad2c99456c8f30bc037477","kind":"mutation-receipt","operation":"102fb9959f9d4f600a636561e79d5d8abdc404630bdf028b47449de8aebbcf6e","options":{"headers":{"Blocked":"grok-leaf-model-available"},"section":null},"request_id_sha256":null,"results":["f-20261230-76"],"target":"f-20261230-76","v":1} -->
 
 ### On macOS, seven menu commands get no working key when a keypad, punctuation or umlaut key is recorded for them
 
