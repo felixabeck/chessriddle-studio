@@ -17,7 +17,7 @@ at call sites.
 Dim is a variant of Dark, not a third Mantine colour scheme. It overrides the
 surface tokens (page, card, inset, interactive, borders, muted text, elevated
 shadow, eval-bar-dark) and the red and gold text shades copied from ChessRiddle's `.dark.dim` block and inherits
-Dark's accents (gold, charts, feedback, tiers, square highlights). Dim applies
+Dark's accents (gold, charts, feedback). Dim applies
 only while the explicit scheme is Dark with the Dim variant stored; choosing Dim
 sets both. Auto follows the system light or dark scheme and never yields Dim.
 
@@ -32,15 +32,14 @@ sets both. Auto follows the system light or dark scheme and never yields Dim.
 | `bar-hover` | Hover fill for controls on the navigation row's `surface-inset` bar; a clearly visible warm step, since `interactive-hover` sits almost on the bar colour |
 | `primary`, `primary-foreground`, `ring` | Fixed gold actions, contrasting text and focus |
 | `primary-text` | Gold as text on gold and info badges |
-| `secondary`, `secondary-foreground`, `muted`, `muted-foreground`, `accent`, `accent-foreground` | Supporting surfaces and text |
-| `destructive`, `destructive-hover`, `destructive-foreground`, `warning`, `warning-foreground` | Error and warning feedback; the red fill, its hover and the label on it |
+| `muted`, `muted-foreground` | Supporting surfaces and text |
+| `destructive`, `destructive-hover`, `destructive-foreground`, `warning` | Error and warning feedback; the red fill, its hover and the label on it |
 | `destructive-text` | Red as text: messages, button labels and badges |
-| `border`, `border-strong`, `input` | Separators, strong separators and fields |
+| `border`, `border-strong` | Separators and strong separators |
 | `chart-1` through `chart-8` | Statistics and categorical chart colours |
 | `move-correct`, `move-incorrect` | Strong correction and incorrect-move feedback |
-| `eval-bar-dark`, `eval-bar-light`, `eval-bar-center` | Evaluation presentation |
-| `tier-*`, `square-highlight-*`, `resize-handle` | Copied specialised reference tokens |
-| `shadow-card`, `shadow-card-dark`, `shadow-elevated`, `shadow-gold` | Quiet cards, floating surfaces and primary hover |
+| `eval-bar-dark`, `eval-bar-light` | Evaluation presentation |
+| `shadow-card`, `shadow-elevated`, `shadow-gold` | Quiet cards, floating surfaces and primary hover |
 
 The golden rule is to alternate surface tiers. A page uses `background` (tier 0),
 its cards use `card` (tier 1), and nested groups use `surface-inset` (tier 2).

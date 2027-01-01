@@ -68,7 +68,7 @@ function MaterialGroupSection({
     .join(" · ");
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <section className={classes.materialGroup} data-testid="training-material-group">
+    <section data-testid="training-material-group">
       <UnstyledButton
         className={classes.materialGroupHeader}
         aria-expanded={open}

@@ -407,8 +407,6 @@
   flex-wrap: wrap;
 }
 
-/* The picture beside the small board, for comparison; it opens larger on click. */
-
 /* The lesson's picture beside the board of "Set up position", to copy the position from. */
 .notebookSetupPicture {
   display: block;
