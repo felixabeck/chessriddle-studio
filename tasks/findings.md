@@ -45276,7 +45276,7 @@ Fixed in c144cb68c0. Corrected all wrong-meaning and wrong-chess-term keys in ru
 
 ### Wrong meanings and typing errors in the Italian, French, Portuguese, Norwegian, Turkish, German, Simplified Chinese and British catalogues
 
-* **ID:** f-20261230-95 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-95 · **Status:** handled · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/translation/it-IT.json, src/translation/fr-FR.json, src/translation/pt-PT.json, src/translation/nb-NO.json, src/translation/tr-TR.json, src/translation/de-DE.json, src/translation/zh-CN.json, src/translation/en-GB.json, the keys below. Cancel stands for example in src/components/chessriddle/ChessRiddleTraining.tsx:567 and src/components/common/ConfirmModal.tsx:108; the number of lines in src/components/panels/analysis/EngineSettingsForm.tsx:67
@@ -45285,6 +45285,9 @@ Fixed in c144cb68c0. Corrected all wrong-meaning and wrong-chess-term keys in ru
 * **Fix direction:** Correct the table.
 * **Proof:** A test like src/translation/de-DE.test.ts for Common.Cancel in Italian and the other wrong-meaning keys. Every present value was read in the catalogue and the key's use was opened in its component. No native speaker has checked the proposals; where the same catalogue already has the right word elsewhere, that word is proposed.
 * **Prior art:** f-20261111-78 (handled) did the same for German only.
+
+Fixed in dffabdfd3d. Corrected 57 keys across it-IT (7), zh-CN (1), tr-TR (11, incl. Home.Databases.Empty.Description alongside Empty.Title), de-DE (3), fr-FR (11; the 54th listed correction Settings.Inputs.TextInput.Desc was already fixed on master in f96778554b), pt-PT (4), nb-NO (18, incl. adjacent Settings.Appearance.PieceSize and Settings.PreviewBoard typos), and en-GB (2, using British verb spelling "practise" on NoPositionForTrain1 and NoPositionsYet). Added regression tests in src/translation/catalogueWrongMeanings.test.ts (proved 9/9 red before JSON edits and 9/9 green after; vitest 18/18, pnpm i18n:check, pnpm checks:pre-review, Claude Code review-plan and all 4 pre-commit lenses approved).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"969e7104d7ec624d7ab3d5f57b66cc674b9d070b52b21edf1a0a72f91a362559","header_sha256":"5322030ef8374ae8cb6e60da24407d03f7bd7e3437518eab7d106eb951fc4e47","header_status":"handled","input_sha256":"bfe2e8d302dec17d8e355e7840975a129fd118a66591fabd1e0552e62af25d68","kind":"mutation-receipt","operation":"cdc05bfccce41d43e93f1a0463063dc56454cbc7d23062fff6ce573739d252d8","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-95"],"target":"f-20261230-95","v":1} -->
 
 ### The Library has two or three names in Chinese and Turkish, and in Traditional Chinese the same name as a database
 
