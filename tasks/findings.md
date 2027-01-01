@@ -45281,7 +45281,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A computer set to Norwegian Nynorsk starts Studio in English, and the language list stands in no order
 
-* **ID:** f-20261230-99 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-99 · **Status:** handled · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/i18n.ts:70-73 (languageDefaults) and :97-101; src/components/settings/SettingsPage.tsx:506-527
@@ -45290,6 +45290,11 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** (1) languageDefaults: nn and no give nb-NO. (2) Sort by the shown name with one fixed collation, so that the order does not change with the language: Latin names first, then Cyrillic, then the other scripts.
 * **Proof:** Rows for nn-NO and no in src/i18n.test.ts, and a test that the list is sorted. The resolution of nn-NO and no to en-US was run in WebKit by the first reviewer.
 * **Prior art:** f-20261130-11 (handled) set such defaults for English and Chinese; f-20261230-19 (handled) gave the languages their own names and did not mention the order.
+* **Handled:** 2027-01-01, commit `dd60ba8216`, GrokBot.
+  * **Cause:** `resolveSupportedLocale` in `src/i18n.ts` only mapped `en` and `zh` in `languageDefaults`, so `nn`, `nn-NO`, `no`, and `no-NO` fell back to `en-US`; the language list in `src/components/settings/SettingsPage.tsx` was in an arbitrary inline order.
+  * **Done:** Mapped `nn` and `no` to `nb-NO` in `languageDefaults` (with updated JSDoc) and extracted `LANGUAGE_OPTIONS` sorted once with `Intl.Collator("en", { sensitivity: "base" })` (Latin, then Cyrillic, then other scripts).
+  * **Proof:** `pnpm vitest run src/i18n.test.ts src/components/settings/SettingsPage.test.tsx` (112/112 passed, covering `nn`/`nn-NO`/`nn_NO`/`no`/`no-NO`, first-launch `nn-NO`, and exact sorted option order), `pnpm checks:pre-review`, and all 4 `agy` lenses approved.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"e7622825e72228d00d98865700ebe7fcf4f00667eb392934dd43acb9c49dd6f0","header_sha256":"923ae492831edb5e2c79ba3a6290c92e379b70519f94d9bfb849c63c4441e841","header_status":"handled","input_sha256":"e7622825e72228d00d98865700ebe7fcf4f00667eb392934dd43acb9c49dd6f0","kind":"mutation-receipt","operation":"f53f171a7064710320804bea8a72e517fbc86887c73e22e93efa7ccf5ba4667f","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-99"],"target":"f-20261230-99","v":1} -->
 
 ### The Settings search finds no shortcut, no theme by its translated name, no AI connection, and nothing when the words are not adjacent
 
