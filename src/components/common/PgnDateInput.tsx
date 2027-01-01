@@ -6,6 +6,7 @@ import { pressedKey } from "@/utils/hotkeys";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { canonicalPgnDate } from "@/utils/pgnDate";
 import { parseTypedPgnDate, pgnDateToCalendarDate } from "@/utils/typedPgnDate";
+import { useLocalizedCalendarProps } from "./localizedCalendarProps";
 import { useFieldDraft } from "./useFieldDraft";
 
 const UNKNOWN_DATE = "????.??.??";
@@ -53,6 +54,7 @@ export function PgnDateInput({
   "aria-label": string;
 }) {
   const [opened, setOpened] = useState(false);
+  const calendarProps = useLocalizedCalendarProps();
   const stored = value && !isUnknownDate(value) ? canonicalPgnDate(value) : "";
   const field = useFieldDraft(stored, documentId);
 
@@ -148,10 +150,12 @@ export function PgnDateInput({
           key={calendarMonth}
           __preventFocus
           defaultDate={calendarMonth}
+          {...calendarProps}
           getYearControlProps={(year) => ({
             selected: calendarDate?.slice(0, 4) === year.slice(0, 4),
           })}
           getMonthControlProps={(month) => ({
+            ...calendarProps.getMonthControlProps(month),
             selected: calendarDate?.slice(0, 7) === month.slice(0, 7),
           })}
           getDayProps={(day) => ({

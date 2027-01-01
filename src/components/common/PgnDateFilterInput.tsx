@@ -1,6 +1,7 @@
 import type { PopoverProps } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { parseTypedFullDate, pgnDateToCalendarDate } from "@/utils/typedPgnDate";
+import { useLocalizedCalendarProps } from "./localizedCalendarProps";
 
 /** One bound of a date filter: a clearable field for a complete date, kept as `YYYY.MM.DD`. */
 export function PgnDateFilterInput({
@@ -16,8 +17,10 @@ export function PgnDateFilterInput({
   placeholder: string;
   popoverProps?: PopoverProps;
 }) {
+  const calendarProps = useLocalizedCalendarProps();
   return (
     <DateInput
+      {...calendarProps}
       label={label}
       placeholder={placeholder}
       popoverProps={popoverProps}

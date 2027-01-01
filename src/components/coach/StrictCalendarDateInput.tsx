@@ -1,5 +1,6 @@
 import { DateInput } from "@mantine/dates";
 import { useState } from "react";
+import { useLocalizedCalendarProps } from "@/components/common/localizedCalendarProps";
 import { isValidCalendarDate } from "@/utils/coach/week";
 
 function strictCalendarDateParser(input: string): string | null {
@@ -31,8 +32,10 @@ export function StrictCalendarDateInput({
   testId: string;
 }) {
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const calendarProps = useLocalizedCalendarProps();
   return (
     <DateInput
+      {...calendarProps}
       label={label}
       valueFormat="YYYY-MM-DD"
       dateParser={strictCalendarDateParser}

@@ -1,8 +1,9 @@
 import { Button, Group, SegmentedControl, Stack, Text } from "@mantine/core";
-import { MonthPickerInput, YearPickerInput } from "@mantine/dates";
+import { type DateFormatter, MonthPickerInput, YearPickerInput } from "@mantine/dates";
 import dayjs from "dayjs";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocalizedCalendarProps } from "@/components/common/localizedCalendarProps";
 import { MIN_DATE } from "@/utils/lichess/api";
 import { formatExplorerDate } from "@/utils/lichess/explorer";
 
@@ -93,35 +94,61 @@ export function ExplorerDateRange({
   onChange: (change: ExplorerDateRangeValue) => void;
 }) {
   const { t } = useTranslation();
-  const Picker = precision === "month" ? MonthPickerInput : YearPickerInput;
+  const { ariaLabels, getMonthControlProps, monthLabelFormat } = useLocalizedCalendarProps();
   const toStored = (day: string | null) => (day ? new Date(day) : undefined);
+  const monthValueFormatter: DateFormatter = ({ date }) =>
+    typeof date === "string" && date.length > 0 ? monthLabelFormat(date) : "";
   const shared = {
     labelProps: FILTER_LABEL_PROPS,
     minDate: MIN_DATE,
     maxDate: new Date(),
     clearable: true,
+    ariaLabels,
     // These pickers live in the source's filter popover and must not count as a click outside it.
     popoverProps: { withinPortal: false },
   };
+  const renderPicker = (
+    label: string,
+    placeholder: string,
+    pickerValue: string | null,
+    onPick: (day: string | null) => void,
+  ) =>
+    precision === "month" ? (
+      <MonthPickerInput
+        {...shared}
+        getMonthControlProps={getMonthControlProps}
+        valueFormatter={monthValueFormatter}
+        label={label}
+        placeholder={placeholder}
+        value={pickerValue}
+        onChange={onPick}
+      />
+    ) : (
+      <YearPickerInput
+        {...shared}
+        label={label}
+        placeholder={placeholder}
+        value={pickerValue}
+        onChange={onPick}
+      />
+    );
   return (
     <>
       <Stack gap={4}>
-        <Picker
-          {...shared}
-          label={t("Common.From")}
-          placeholder={t("Common.StartDate")}
-          value={value.since ? formatExplorerDate(value.since) : null}
-          onChange={(day) => onChange({ since: toStored(day) })}
-        />
+        {renderPicker(
+          t("Common.From"),
+          t("Common.StartDate"),
+          value.since ? formatExplorerDate(value.since) : null,
+          (day) => onChange({ since: toStored(day) }),
+        )}
         <YearPresetButtons onPick={(day) => onChange({ since: toStored(day) })} />
       </Stack>
-      <Picker
-        {...shared}
-        label={t("Common.To")}
-        placeholder={t("Common.EndDate")}
-        value={value.until ? formatExplorerDate(value.until) : null}
-        onChange={(day) => onChange({ until: toStored(day) })}
-      />
+      {renderPicker(
+        t("Common.To"),
+        t("Common.EndDate"),
+        value.until ? formatExplorerDate(value.until) : null,
+        (day) => onChange({ until: toStored(day) }),
+      )}
     </>
   );
 }

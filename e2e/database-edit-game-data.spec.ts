@@ -135,7 +135,7 @@ test("presses in the calendar of the date field keep the typing focus and pick a
     await expect(date).toBeFocused();
     await expect(date).toHaveValue("1972.05");
 
-    await calendar.getByRole("button", { name: /^17 / }).click();
+    await calendar.getByRole("button", { name: "May 17, 1972", exact: true }).click();
     await expect(calendar).toHaveCount(0);
     await expect(date).toBeFocused();
     await expect(date).toHaveValue("1972.05.17");

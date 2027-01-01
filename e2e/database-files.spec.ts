@@ -1165,7 +1165,7 @@ test("database-files: the local explorer options keep their controls legible and
     // A date picked in the popover's own calendar leaves the filters open.
     await filterButton.click();
     await options.getByPlaceholder("Start date", { exact: true }).click();
-    await calendar.getByRole("button", { name: /^15 / }).first().click();
+    await calendar.getByRole("button", { name: / 15, / }).first().click();
     await expect(options).toBeVisible();
     await expect(options.getByPlaceholder("Start date", { exact: true })).not.toHaveValue("");
     const activeFilter = page.getByRole("button", { name: /^Filters: since / });
@@ -5088,7 +5088,7 @@ test("database-files: the board explorer compares two databases side by side", a
     await filters.getByPlaceholder("Start date", { exact: true }).click();
     await page
         .locator("[data-dates-dropdown]")
-        .getByRole("button", { name: /^15 / })
+        .getByRole("button", { name: / 15, / })
         .first()
         .click();
     await expect(filters).toBeVisible();

@@ -10,7 +10,7 @@
 
 ## Current ceilings
 
-Entry 693,000 B (`d-20270101-01`: every dialog gives the keyboard back) and largest lazy 946,000 B (`d-20261231-01`: a crash boundary around each board tab). The largest lazy import is the board route, `src/routes/index.lazy.tsx`. The measurement of 2026-12-31 was 692,373 B Entry and 945,846 B largest lazy.
+Entry 693,000 B (`d-20270101-01`: every dialog gives the keyboard back) and largest lazy 947,000 B (`d-20270101-02`: localized calendar formatting and arrow labels). The largest lazy import is the board route, `src/routes/index.lazy.tsx`. The measurement of 2027-01-01 was 692,859 B Entry and 946,492 B largest lazy.
 
 The route tree owns dynamic imports, so navigation waits only for the selected feature route; sidebar intent-preload may warm the destination a user is about to select, without eagerly downloading every route.
 

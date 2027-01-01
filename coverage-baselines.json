@@ -74,6 +74,7 @@
           "src/components/common/TranspositionMenu.tsx",
           "src/components/common/TreeStateContext.tsx",
           "src/components/common/TreeStatsBar.tsx",
+          "src/components/common/localizedCalendarProps.ts",
           "src/components/common/notationRows.ts",
           "src/components/common/useFieldDraft.ts",
           "src/components/common/useNotationScroll.ts",
