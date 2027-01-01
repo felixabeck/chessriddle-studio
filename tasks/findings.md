@@ -46122,3 +46122,22 @@ Updated `docs/localization.md` in 1dded2201b: scoped product-name exemptions to 
 * **Fix direction:** Give the time axis a tickMargin and a height that grow with the text size, or start the first date at the axis line instead of centring it there. One setting for both charts.
 * **Proof:** Browser test at 100% and 200% text size: no box of a rating label intersects the box of a date label on either chart. Snapshots with these charts move.
 * **Prior art:** f-20261230-65 made the rating axis as wide as its labels; f-20261230-64 changed only the colours.
+
+---
+
+## 2027-01-01 — filed through the inbox spool
+
+### The browser test for removing imported model games clicks Delete while the dialog is still sliding in, so e2e (4/5) is red
+
+* **ID:** f-20270101-09 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 1360df02-9846-4024-8829-369422b85816
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2027-01-01, drain session on f-20261230-70, from the trace of the red job.
+* **CI run:** 53099936952
+* **Repair owner:** 1360df02-9846-4024-8829-369422b85816 on tuxedo-atlas, 2027-01-01T06:57:47Z
+* **Where:** `e2e/repertoire-single-tree.spec.ts:829`, the click on Delete in "Remove 2 chapters".
+* **Defect:** The confirmation slides down 30 px while it opens. The test clicks as soon as Playwright has seen the button in the same place for two frames, which on a slow runner is before the movement starts. The trace has the click at y = 178. In the failure screenshot the button stands at about y = 208, and the dialog is open, idle and without an error.
+* **Failure scenario:** The hosted job `e2e (4/5)` of run 53099936952 (first red SHA 280a558e8, a records-only head over d06879683, which does not touch this dialog). Every push is refused until it is green. The application is not affected.
+* **Fix direction:** Wait until the dialog has arrived before clicking in it, with one helper in `e2e/fixtures.ts`.
+* **Proof:** The test repeated in the container.
+* **Prior art:** f-20261227-01 was the same race in the puzzle settings.
