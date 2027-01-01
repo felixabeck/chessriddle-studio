@@ -45233,7 +45233,7 @@ Fixed in 713fc856cc: updated Databases.Card.Storage in es-ES ("Tamaño"), pl-PL 
 
 ### Dropping several ChessBase or SCID databases opens one and says nothing about the others
 
-* **ID:** f-20261230-90 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-90 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/library/ChessBaseGuide.tsx:25-29 (payload.skipped is not read); src-tauri/src/native_databases.rs (NativeDatabaseSelected::Import and handle_drop count the rest); src/components/library/osPgnDropRouting.ts:82-86 (the PGN drop reports its skipped files)
@@ -45242,6 +45242,11 @@ Fixed in 713fc856cc: updated Databases.Card.Storage in es-ES ("Tamaño"), pl-PL 
 * **Fix direction:** When skipped is above 0, show a warning message as the PGN drop does, with a text of its own: only one database can be imported at a time, N more were not taken, drop them after this one. Library.DragDrop.FilesSkipped does not fit, because it says 'at most 20 at once'. One key with its plural forms in all 20 catalogues. Importing several in turn would be a new feature and is not part of this. The Guide sentence on dropping databases (src/components/assistant/topics/databases.md:11) is being corrected separately and should stay true: one database per drop.
 * **Proof:** ChessBaseGuide test: skipped 2 opens the dialog and shows the message with 2; skipped 0 shows none.
 * **Prior art:** docs/context/PRODUCT-DECISIONS.md, 2026-11-30: several PGN files per drop, at most 20; it says nothing on databases. d-20261214-14 and d-20261215-04 describe the drop of one database. No entry on several.
+* **Handled:** 2027-01-01, commit `e2eb2fac7e`, Claude Code.
+  * **Cause:** `ChessBaseGuide.tsx` never read `payload.skipped` of the `import` event.
+  * **Done:** a warning message with its own key, `DatabaseImport.DropSkipped`, with its plural forms in all 20 catalogues, shown when `skipped` is above 0. One database per drop stays (d-20261214-14, d-20261215-04), and the Guide sentence stays true unchanged.
+  * **Proof:** `ChessBaseGuide.test.tsx` (skipped 0 shows none, 1 and 2 show the message with the number); `e2e/chessbase-guide.spec.ts` drops with 2 left out in the normal, narrow and scaled projects (15 passed in the container, screenshots looked at, no snapshot moved); related Vitest 677 files passed; five review lenses approved.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"77b58e8aecc6bcbbae543eb3bada3169e3e563d4a8a7bf63f404f51366f1ea7a","header_sha256":"ec9d1cdcdb4817db8bdba969cdd1b5c947e4566f08b41b506caa4167a17756a9","header_status":"handled","input_sha256":"e7ea5073f6a7272fc459a127c61adf7158c2c777b60077db3bd1d5cf9795cf1f","kind":"mutation-receipt","operation":"7a3ef13d9f8c4ffef2e61d0619fdb5e6a33d89dd0d89ccb0a88b2d06bcbdfb8f","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-90"],"target":"f-20261230-90","v":1} -->
 
 ### 180 texts of the Traditional Chinese interface are written in Simplified Chinese
 
