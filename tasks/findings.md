@@ -46070,7 +46070,7 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 
 ### The red cross for "no pawn of either colour" in the pattern editor is hard to see on dark squares
 
-* **ID:** f-20270101-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270101-04 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 90e8e2f7-1397-4ad7-b020-7fea532c8882
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2027-01-01, root-cause review of f-20261230-42.
@@ -46080,6 +46080,9 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 * **Fix direction:** One fixed colour for this board instead of a theme token, for example a dark red with the light outline that the white cross already uses (`text-shadow`). `--cf-destructive-text` makes it worse in Dark and Dim (1.51 and 1.22).
 * **Proof:** A case in src/styles/theme.test.ts or beside the component that measures the cross on both square colours at 3:1 or more, and a look at the picture of database-patterns.spec.ts.
 * **Prior art:** f-20261230-42 is the same habit, the fill red used as a foreground, on the app's own surfaces; it does not cover this board.
+
+Replaced `color: var(--cf-destructive)` on `.cross[data-colour="both"]` in `src/components/databases/GamePatternEditor.module.css` with fixed dark red `#6e0808` and `text-shadow: 0 0 2px #f0d9b5` (`3.92:1` on dark square `#b58863`, `8.99:1` on light square `#f0d9b5`, theme-independent). Added a contrast regression test in `src/styles/theme.test.ts` reading all three fixed colours from the CSS module, extended `e2e/database-patterns.spec.ts` to also mark dark square `c5` with "No pawn", and updated `custom-pattern-editor-database-patterns.png`. Fix commit: 9c76591f8.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"55b83fd052d74e40d8ad60f6ee460843c60b6120addde3d10696b61c9f4e1f46","header_sha256":"efa1ebbcf40e9cc478e6dce3f68f3bf02240aaafd7b065206fd918ee41dc5d8d","header_status":"handled","input_sha256":"be2ff14af40886406c8c59758bd8d29d02392bd8d39e3237e0c9f64570309145","kind":"mutation-receipt","operation":"5f36f0f1e9e52deff479000b89c2e0cf62185a7c8bc3818337d1335a8316b972","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-04"],"target":"f-20270101-04","v":1} -->
 
 ### No gate type-checks the browser specs in e2e/
 
