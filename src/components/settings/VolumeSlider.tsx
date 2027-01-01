@@ -10,10 +10,10 @@ const MARK_PERCENTAGES = [20, 50, 80];
 export default function VolumeSlider() {
   const { t, i18n } = useTranslation();
   const [volume, setVolume] = useAtom(soundVolumeAtom);
-  const [tempVolume, setTempVolume] = useState(volume * 100);
+  const [tempVolume, setTempVolume] = useState(() => Math.round(volume * 100));
 
   useEffect(() => {
-    setTempVolume(volume * 100);
+    setTempVolume(Math.round(volume * 100));
   }, [volume]);
 
   // Percent shaping is locale-dependent (fr-FR writes "20 %"), so it comes from

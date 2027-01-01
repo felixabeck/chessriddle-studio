@@ -57,6 +57,7 @@ function input() {
 test("offers the yellow, orange and blue presets without an eye dropper", () => {
   expect(state.inputProps.swatches).toEqual(["#ffff00", "#ff9500", "#0095ff"]);
   expect(state.inputProps.withEyeDropper).toBe(false);
+  expect(state.inputProps.fixOnBlur).toBe(false);
   expect(state.inputProps.format).toBe("hex");
 });
 
@@ -77,9 +78,32 @@ test("a custom colour outside the presets is saved", () => {
 });
 
 test("leaving the field with an incomplete colour restores the saved one", () => {
-  act(() => state.inputProps.onChange("#ff9"));
+  act(() => state.inputProps.onChange("#ff95"));
   act(() => state.inputProps.onBlur());
   expect(input().value).toBe("#ffff00");
+  expect(state.setColor).not.toHaveBeenCalled();
+});
+
+test("commits a pasted colour without # or a 3-digit shorthand on blur and Enter", () => {
+  act(() => state.inputProps.onChange("ff8800"));
+  expect(state.setColor).not.toHaveBeenCalled();
+  act(() => state.inputProps.onBlur());
+  expect(state.setColor).toHaveBeenLastCalledWith("#ff8800");
+  expect(input().value).toBe("#ff8800");
+
+  state.setColor.mockClear();
+  act(() => state.inputProps.onChange("#fff"));
+  expect(state.setColor).not.toHaveBeenCalled();
+  act(() => state.inputProps.onKeyDown({ key: "Enter" }));
+  expect(state.setColor).toHaveBeenLastCalledWith("#ffffff");
+  expect(input().value).toBe("#ffffff");
+});
+
+test("pressing Enter on an invalid draft keeps it for editing instead of reverting", () => {
+  act(() => state.inputProps.onChange("#ff95"));
+  act(() => state.inputProps.onKeyDown({ key: "Enter" }));
+  expect(input().value).toBe("#ff95");
+  expect(state.setColor).not.toHaveBeenCalled();
 });
 
 test("the preview paints the highlight over the selected board", () => {

@@ -5,6 +5,7 @@ import { DEFAULT_THEME, MantineProvider, mergeMantineTheme } from "@mantine/core
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { createAppTheme } from "@/styles/theme";
+import { SettingLabelContext } from "./SettingsLayout";
 import ThemeButton from "./ThemeButton";
 
 const scheme = vi.hoisted(() => ({
@@ -133,4 +134,21 @@ test("keeps the toggle whole in its own horizontal scroller", async () => {
   expect(scroller.style.maxWidth).toBe("100%");
   expect(control.style.width).toBe("max-content");
   expect(control.style.marginInline).toBe("auto");
+});
+
+test("names the theme radiogroup from SettingLabelContext", async () => {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root!.render(
+      <MantineProvider theme={theme}>
+        <SettingLabelContext.Provider value="Theme">
+          <ThemeButton />
+        </SettingLabelContext.Provider>
+      </MantineProvider>,
+    ),
+  );
+  const group = host.querySelector<HTMLElement>('[role="radiogroup"]');
+  expect(group?.getAttribute("aria-label")).toBe("Theme");
 });

@@ -99,3 +99,11 @@ test("previews while dragging without persisting, then commits and plays on rele
   expect(volume.set).toHaveBeenCalledWith(0.75);
   expect(playSound).toHaveBeenCalledTimes(1);
 });
+
+test("displays every integer slider step from 0 to 100 as a whole number", async () => {
+  for (let step = 0; step <= 100; step += 1) {
+    volume.current = step / 100;
+    await act(async () => root.render(<VolumeSlider />));
+    expect(host.querySelector("[data-testid=value]")?.textContent).toBe(String(step));
+  }
+});
