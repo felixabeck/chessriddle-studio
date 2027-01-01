@@ -31,6 +31,7 @@ import {
     narrowTrainingPanelBesideBoard,
     playOrientedBoardMove as playBoardMove,
     preserveStorageForReload,
+    puzzleDatabaseCommands,
     scrollbarFreeScreenshot,
     seedAnalysisEngines,
     splitTextWords,
@@ -1596,22 +1597,7 @@ for (const layout of ["desktop", "narrow"] as const) {
         await mockScenario({
             commands: {
                 ...commands,
-                list_puzzle_databases: {
-                    result: {
-                        databases: [
-                            {
-                                title: "Offline.db3",
-                                description: "Offline",
-                                puzzleCount: 1,
-                                storageSize: "1024",
-                                path: { id: "offline-puzzles" },
-                            },
-                        ],
-                        unusable: [],
-                    },
-                },
-                get_puzzle_themes: { result: [] },
-                get_themes_for_puzzle: { result: [] },
+                ...puzzleDatabaseCommands("offline-puzzles", "Offline"),
                 get_puzzle: {
                     result: {
                         id: 7,
@@ -1696,22 +1682,7 @@ test("offline puzzles wait for the chosen reply speed, set in the puzzle setting
     await mockScenario({
         commands: {
             ...commands,
-            list_puzzle_databases: {
-                result: {
-                    databases: [
-                        {
-                            title: "Offline.db3",
-                            description: "Offline",
-                            puzzleCount: 1,
-                            storageSize: "1024",
-                            path: { id: "offline-puzzles" },
-                        },
-                    ],
-                    unusable: [],
-                },
-            },
-            get_puzzle_themes: { result: [] },
-            get_themes_for_puzzle: { result: [] },
+            ...puzzleDatabaseCommands("offline-puzzles", "Offline"),
             get_puzzle: {
                 result: {
                     id: 7,

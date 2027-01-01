@@ -26,6 +26,12 @@
   color: var(--cf-primary-foreground);
 }
 
+/* The fills above beat Mantine's disabled ones, so a disabled track is dimmed with its thumb and
+   word, like a disabled button. */
+.input:disabled + .track {
+  opacity: 0.5;
+}
+
 .thumb {
   background: var(--cf-card);
   border-color: transparent;

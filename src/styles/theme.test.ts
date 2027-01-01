@@ -235,6 +235,15 @@ describe("notation mark colours", () => {
         throw new Error(`unparsed ${value}`);
     };
 
+    /** One token mixed with another. */
+    const TOKEN_MIX = /^color-mix\(in srgb, (hsl\([^)]+\)) (\d+)%, (hsl\([^)]+\))\)$/;
+    /** The secondary text colour: one token, or two mixed. */
+    const dimmedColor = (scheme: ChessRiddleScheme): Rgb => {
+        const value = resolvedScheme(theme, scheme)["--mantine-color-dimmed"];
+        const mixed = value.match(TOKEN_MIX);
+        return mixed ? mix(hsl(mixed[1]), hsl(mixed[3]), +mixed[2] / 100) : hsl(value);
+    };
+
     test.each(["light", "dark", "dim"] as const)(
         "every mark hue reaches 4.5:1 on the card, inset blocks and the 10% gold fill in %s",
         (scheme) => {
@@ -492,11 +501,7 @@ describe("notation mark colours", () => {
         "dimmed secondary text reaches 4.5:1 on the card, page, inset and row hover in %s",
         (scheme) => {
             const tokens = chessRiddleTokens[scheme];
-            const value = resolvedScheme(theme, scheme)["--mantine-color-dimmed"];
-            const mixed = value.match(
-                /^color-mix\(in srgb, (hsl\([^)]+\)) (\d+)%, (hsl\([^)]+\))\)$/,
-            );
-            const text = mixed ? mix(hsl(mixed[1]), hsl(mixed[3]), +mixed[2] / 100) : hsl(value);
+            const text = dimmedColor(scheme);
             const below = (["card", "background", "surface-inset", "interactive-hover"] as const)
                 .map((name) => [name, contrast(text, hsl(tokens[name]))] as const)
                 .filter(([, ratio]) => ratio < 4.5)
@@ -508,11 +513,11 @@ describe("notation mark colours", () => {
     test("dimmed secondary text reaches 4.5:1 on the dim card, page, inset and current-move fill", () => {
         const tokens = chessRiddleTokens.dim;
         const value = resolvedScheme(theme, "dim")["--mantine-color-dimmed"];
-        const mixed = value.match(/^color-mix\(in srgb, (hsl\([^)]+\)) (\d+)%, (hsl\([^)]+\))\)$/);
+        const mixed = value.match(TOKEN_MIX);
         if (!mixed) throw new Error(`unparsed ${value}`);
         expect(mixed[1]).toBe(tokens["muted-foreground"]);
         expect(mixed[3]).toBe(tokens.foreground);
-        const text = mix(hsl(mixed[1]), hsl(mixed[3]), +mixed[2] / 100);
+        const text = dimmedColor("dim");
         const card = hsl(tokens.card);
         const inset = hsl(tokens["surface-inset"]);
         const primary = hsl(tokens.primary);
@@ -550,6 +555,49 @@ describe("notation mark colours", () => {
             expect(below).toEqual([]);
         },
     );
+
+    test.each(["light", "dark", "dim"] as const)(
+        "the border of an empty checkbox or radio button reaches 3:1 on every surface in %s",
+        (scheme) => {
+            const tokens = chessRiddleTokens[scheme];
+            const resolved = resolvedScheme(theme, scheme);
+            const border = resolved["--cf-box-border"].match(
+                /^color-mix\(in srgb, var\(--mantine-color-dimmed\) (\d+)%, transparent\)$/,
+            );
+            if (!border) throw new Error(`unparsed ${resolved["--cf-box-border"]}`);
+            const color = dimmedColor(scheme);
+            const below = (
+                ["card", "background", "surface-inset", "interactive", "interactive-hover"] as const
+            )
+                .map((name) => {
+                    const surface = hsl(tokens[name]);
+                    return [
+                        name,
+                        contrast(mix(color, surface, +border[1] / 100), surface),
+                    ] as const;
+                })
+                .filter(([, ratio]) => ratio < 3)
+                .map(([name, ratio]) => `${name}: ${ratio.toFixed(2)}`);
+            expect(below).toEqual([]);
+        },
+    );
+
+    test.each([
+        [
+            "src/styles/Checkbox.module.css",
+            ".input",
+            /^\s*border: 2px solid var\(--cf-box-border\);/m,
+        ],
+        [
+            "src/styles/Radio.module.css",
+            ".radio:not(:checked, :disabled)",
+            /^\s*border-color: var\(--cf-box-border\);/m,
+        ],
+    ] as const)("the empty box in %s has that border and no fill", (file, selector, border) => {
+        const body = cssRuleBody(readCss(file), selector);
+        expect(body).toMatch(border);
+        expect(body).toMatch(/^\s*background: transparent;/m);
+    });
 
     /** Follows variables to an opaque colour: a token, or one mixed with black or white. */
     const opaque = (value: string, variables: Record<string, string>): Rgb => {

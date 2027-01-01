@@ -5,6 +5,7 @@ import {
     drawMark,
     playBoardMove,
     preserveStorageForReload,
+    puzzleDatabaseCommands,
     expect,
     expectNotificationSettled,
     gameOpeningFixture,
@@ -4093,22 +4094,7 @@ async function openTestPuzzle(
     }, options);
     await mockScenario({
         commands: {
-            list_puzzle_databases: {
-                result: {
-                    databases: [
-                        {
-                            title: `${options.databaseName}.db3`,
-                            description: options.databaseName,
-                            puzzleCount: 1,
-                            storageSize: "1024",
-                            path: { id: options.databaseId },
-                        },
-                    ],
-                    unusable: [],
-                },
-            },
-            get_puzzle_themes: { result: [] },
-            get_themes_for_puzzle: { result: [] },
+            ...puzzleDatabaseCommands(options.databaseId, options.databaseName),
             get_puzzle: {
                 result: {
                     id: 7,
@@ -4293,22 +4279,7 @@ test("accounts-puzzles-engines: selected puzzle B survives reload, refused admis
     });
     await mockScenario({
         commands: {
-            list_puzzle_databases: {
-                result: {
-                    databases: [
-                        {
-                            title: "Session.db3",
-                            description: "Session",
-                            puzzleCount: 2,
-                            storageSize: "1024",
-                            path: { id: "session-puzzles" },
-                        },
-                    ],
-                    unusable: [],
-                },
-            },
-            get_puzzle_themes: { result: [] },
-            get_themes_for_puzzle: { result: [] },
+            ...puzzleDatabaseCommands("session-puzzles", "Session", 2),
             get_puzzle: { results: [a, b], result: b },
         },
     });

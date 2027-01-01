@@ -2,7 +2,7 @@
   width: 20px;
   height: 20px;
   border-radius: var(--cf-radius-xs);
-  border: 2px solid color-mix(in srgb, var(--cf-muted-foreground) 40%, transparent);
+  border: 2px solid var(--cf-box-border);
   background: transparent;
 }
 
@@ -15,6 +15,12 @@
 .input[data-indeterminate] {
   background: var(--cf-primary);
   border-color: var(--cf-primary);
+}
+
+/* The fills above beat Mantine's disabled ones, so a disabled box is dimmed with its tick, like a
+   disabled button. */
+.inner:has(.input:disabled) {
+  opacity: 0.5;
 }
 
 .icon {

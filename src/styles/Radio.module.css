@@ -1,0 +1,10 @@
+/* The round button of a radio choice. Radio cards have their own look (RadioCard.module.css). */
+.radio {
+  border-width: 2px;
+}
+
+/* Ticked and disabled radios keep Mantine's colours. */
+.radio:not(:checked, :disabled) {
+  background: transparent;
+  border-color: var(--cf-box-border);
+}

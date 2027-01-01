@@ -23,6 +23,7 @@ import {
     type PasswordInput,
     type Popover,
     type Progress,
+    type Radio,
     type RadioCard,
     type RangeSlider,
     type SegmentedControl,
@@ -55,6 +56,7 @@ import progressClasses from "./Progress.module.css";
 import accordionClasses from "./Accordion.module.css";
 import modalClasses from "./Modal.module.css";
 import notificationClasses from "./Notification.module.css";
+import radioClasses from "./Radio.module.css";
 import radioCardClasses from "./RadioCard.module.css";
 
 /** Copied from ChessRiddle's executable globals.css. Keep values here, not at call sites. */
@@ -443,6 +445,10 @@ function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
     // A Coach comment and the icon on a Coach variation: a muted blue-grey that no
     // move-quality mark uses, at 4.5:1 on the card, the page and the inset variation blocks.
     variables["--cf-coach-comment"] = COACH_COMMENT_COLOR[scheme];
+    // The border of an empty checkbox or radio button, the only sign that it can be ticked: 3:1 on
+    // the card, the page, inset blocks and a default button at rest and hovered.
+    variables["--cf-box-border"] =
+        "color-mix(in srgb, var(--mantine-color-dimmed) 80%, transparent)";
     for (const fill of ANNOTATION_FILLS) {
         variables[`--cf-annotation-${fill}-on-fill`] = annotationFillForeground(
             theme,
@@ -676,6 +682,9 @@ export function createAppTheme({
             Tabs: { classNames: tabsClasses } satisfies Parameters<typeof Tabs.extend>[0],
             SegmentedControl: { classNames: segmentedControlClasses } satisfies Parameters<
                 typeof SegmentedControl.extend
+            >[0],
+            Radio: { classNames: { radio: radioClasses.radio } } satisfies Parameters<
+                typeof Radio.extend
             >[0],
             RadioCard: { classNames: { card: radioCardClasses.card } } satisfies Parameters<
                 typeof RadioCard.extend

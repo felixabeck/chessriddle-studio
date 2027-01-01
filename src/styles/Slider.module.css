@@ -16,6 +16,12 @@
   outline-offset: 2px;
 }
 
+/* The fills above beat Mantine's disabled ones, so a disabled slider is dimmed with its marks, like a
+   disabled button. Mantine hides its thumb. */
+.trackContainer[data-disabled] {
+  opacity: 0.5;
+}
+
 .label {
   background: var(--cf-popover);
   color: var(--cf-foreground);

@@ -426,6 +426,21 @@ export default defineConfig({
             },
         },
         {
+            name: "choice-controls",
+            testMatch: /choice-controls\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
+        {
+            // The desktop app renders in WebKitGTK; no screenshots here.
+            name: "choice-controls-webkit",
+            testMatch: /choice-controls\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1440, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "database-credit",
             testMatch: /database-credit\.spec\.ts/,
             grepInvert: /Library detail pane has no horizontal overflow/,

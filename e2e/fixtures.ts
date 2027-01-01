@@ -1683,6 +1683,32 @@ export function databaseCommands(
     };
 }
 
+/** One installed puzzle database without themes. */
+export function puzzleDatabaseCommands(
+    id: string,
+    name: string,
+    puzzleCount = 1,
+): NonNullable<MockScenario["commands"]> {
+    return {
+        list_puzzle_databases: {
+            result: {
+                databases: [
+                    {
+                        title: `${name}.db3`,
+                        description: name,
+                        puzzleCount,
+                        storageSize: "1024",
+                        path: { id },
+                    },
+                ],
+                unusable: [],
+            },
+        },
+        get_puzzle_themes: { result: [] },
+        get_themes_for_puzzle: { result: [] },
+    };
+}
+
 export function filesWorkspaceCommands(
     listResults: unknown[],
     overrides: NonNullable<MockScenario["commands"]> = {},
