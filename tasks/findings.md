@@ -45959,3 +45959,33 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Open question:** What marks the untouched tab as changed, and why only sometimes? Not traced. The steps before it are Retry after a crash, a switch to tab 1 and a second crash on the way back.
 * **Proof:** The test green in 20 repeats, and a unit test for the cause.
 * **Prior art:** 3734b1e22 added the crash boundary and this test. No other entry names the unsaved question of an untouched tab after a crash.
+
+---
+
+## 2027-01-01 — filed through the inbox spool
+
+### The red cross for "no pawn of either colour" in the pattern editor is hard to see on dark squares
+
+* **ID:** f-20270101-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 90e8e2f7-1397-4ad7-b020-7fea532c8882
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2027-01-01, root-cause review of f-20261230-42.
+* **Where:** src/components/databases/GamePatternEditor.module.css:64-66 (`.cross[data-colour="both"]`), on the fixed board colours at :22-29.
+* **Defect:** The cross takes `--cf-destructive`, which changes with the theme, on a board whose squares never change. Calculated from the tokens: on a light square (#f0d9b5) 3.78:1 in light and 3.04:1 in Dark and Dim; on a dark square (#b58863) 1.65:1 and 1.32:1. 4.5:1 is needed for text, 3:1 for a sign.
+* **Failure scenario:** Mark a dark square as free of pawns of both colours in the pattern editor: the red cross almost disappears in the brown square, so the player cannot check the pattern at a glance. Every pattern with such a square.
+* **Fix direction:** One fixed colour for this board instead of a theme token, for example a dark red with the light outline that the white cross already uses (`text-shadow`). `--cf-destructive-text` makes it worse in Dark and Dim (1.51 and 1.22).
+* **Proof:** A case in src/styles/theme.test.ts or beside the component that measures the cross on both square colours at 3:1 or more, and a look at the picture of database-patterns.spec.ts.
+* **Prior art:** f-20261230-42 is the same habit, the fill red used as a foreground, on the app's own surfaces; it does not cover this board.
+
+### No gate type-checks the browser specs in e2e/
+
+* **ID:** f-20270101-05 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 90e8e2f7-1397-4ad7-b020-7fea532c8882
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2027-01-01, while repairing f-20261230-42.
+* **Where:** tsconfig.json (`"include": ["src/**/*"]`); `pnpm checks:pre-review` and `pnpm lint:ci` run `tsgo --noEmit` with it; e2e/*.ts and playwright.config.ts are outside.
+* **Defect:** A type error in a spec is invisible until the browser suite runs. A probe config that includes e2e/ reports existing errors, among them in e2e/database-files.spec.ts:404, 693, 3418, 4236 and 4970.
+* **Failure scenario:** On 2027-01-01 a renamed loop variable left `appearance.name` in a screenshot name in e2e/database-files.spec.ts. Type check, lint and pre-review were green; only a review lens caught it, and otherwise three browser tests would have failed about 20 minutes later or in CI after the push.
+* **Fix direction:** A tsconfig for e2e/ that extends the root one, its existing errors repaired, and the check run beside the existing `tsgo --noEmit` in the same lanes. No new tool.
+* **Proof:** An undefined name put into a spec turns `pnpm checks:pre-review` red, and its removal green.
+* **Prior art:** f-20261111-76 (handled) turned on strictness flags for src/ only.
