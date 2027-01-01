@@ -46167,7 +46167,7 @@ Kept `--cf-bar-hover` intact and drew top-bar focus rings against `--cf-surface-
 
 ### The lowest rating on the axis of the rating charts runs into the first date below it
 
-* **ID:** f-20270101-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270101-08 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** e28cce28-2795-4cb6-ae23-6eade967c57a
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2027-01-01, in the snapshots of f-20261230-64.
@@ -46177,6 +46177,9 @@ Kept `--cf-bar-hover` intact and drew top-bar focus rings against `--cf-surface-
 * **Fix direction:** Give the time axis a tickMargin and a height that grow with the text size, or start the first date at the axis line instead of centring it there. One setting for both charts.
 * **Proof:** Browser test at 100% and 200% text size: no box of a rating label intersects the box of a date label on either chart. Snapshots with these charts move.
 * **Prior art:** f-20261230-65 made the rating axis as wide as its labels; f-20261230-64 changed only the colours.
+
+Fixed in 6403f4240. Added shared ratingTimeAxisProps(fontSize) in RatingsPanel.styles.ts and applied it to both RatingHistoryChart (Ratings tab and official-ratings dialog) and RatingsPanel's games-only AreaChart, scaling XAxis tickMargin and height with fontSizeAtom and preserving plot height above 100%. Added interval="preserveStartEnd" on RatingHistoryChart's YAxis and RatingsPanel's AreaChart XAxis (with minTickGap={16}). Rebased onto origin/master 8ae861663; the patch is identical to 9c9c5909f. Re-verified: RatingHistoryChart unit tests passed, container e2e official-ratings + accounts-puzzles-engines 82/82, and pnpm checks:pre-review passed. The six rating-chart snapshots are unchanged from the held fix.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ada31a6fd3b3a79c8076c616e0a2d7af595c039883359af338df2a593d31b3aa","header_sha256":"e2bcbcb60789e708582bacaefbe6efffecb964d9b9f2b69c5f5c366167fb40eb","header_status":"handled","input_sha256":"4d7bda4b3e9b3e47d966973e42934e7869e29691c6db47a00285b00e981ffa8d","kind":"mutation-receipt","operation":"2ac76eeb9ff6c7d2368c14f67cb21f5aae27e2d7e5e8156413ae5b491bda1768","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-08"],"target":"f-20270101-08","v":1} -->
 
 ---
 
