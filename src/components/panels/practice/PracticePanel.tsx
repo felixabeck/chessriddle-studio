@@ -8,6 +8,7 @@ import {
   Kbd,
   Paper,
   Progress,
+  SimpleGrid,
   Stack,
   Text,
   ThemeIcon,
@@ -76,14 +77,6 @@ import { PracticeFeedbackOffer } from "./PracticeFeedbackOffer";
 import TrainWholeRepertoire from "./TrainWholeRepertoire";
 
 const PRACTICE_START_BUTTON_STYLE = { scrollMarginBlock: "var(--mantine-spacing-xs)" };
-// The three counts as a static grid, laid out as Mantine's SimpleGrid with cols 3 and spacing xs.
-// SimpleGrid writes its columns through a generated <style> element on every render, which made
-// each edit of a large repertoire restyle the whole window in WebKit (about 30 ms, f-20261201-06).
-const TRAIN_COUNTS_GRID_STYLE = {
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  gap: "var(--mantine-spacing-xs)",
-};
 
 function formatRunClock(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -696,7 +689,7 @@ function PracticePanel() {
                           })}
                         />
                       </Progress.Root>
-                      <div style={TRAIN_COUNTS_GRID_STYLE} data-practice-counts>
+                      <SimpleGrid cols={3} spacing="xs" data-practice-counts>
                         <Paper p="xs" withBorder radius="sm">
                           <Text fz="xs" c="dimmed">
                             {t("Board.Practice.Due")}
@@ -715,7 +708,7 @@ function PracticePanel() {
                           </Text>
                           <Text fw={700}>{trainStats.learned}</Text>
                         </Paper>
-                      </div>
+                      </SimpleGrid>
                       {displayedSessionStats.correct + displayedSessionStats.incorrect > 0 && (
                         <Text fz="sm">
                           {t("Board.Practice.SessionSummary", {

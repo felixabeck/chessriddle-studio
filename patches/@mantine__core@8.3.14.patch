@@ -1,0 +1,64 @@
+diff --git a/cjs/core/InlineStyles/InlineStyles.cjs b/cjs/core/InlineStyles/InlineStyles.cjs
+index 34f256d7a632221f8c359758195fe84573aa6126..2712ca3ad54d6b83cc544963d293c2dc0bf30524 100644
+--- a/cjs/core/InlineStyles/InlineStyles.cjs
++++ b/cjs/core/InlineStyles/InlineStyles.cjs
+@@ -3,7 +3,7 @@
+ 
+ var jsxRuntime = require('react/jsx-runtime');
+ require('../utils/units-converters/rem.cjs');
+-require('react');
++var React = require('react');
+ require('@mantine/hooks');
+ var Mantine_context = require('../MantineProvider/Mantine.context.cjs');
+ require('../MantineProvider/default-theme.cjs');
+@@ -13,13 +13,17 @@ require('../MantineProvider/MantineCssVariables/MantineCssVariables.cjs');
+ var stylesToString = require('./styles-to-string/styles-to-string.cjs');
+ 
+ function InlineStyles(props) {
++  // ChessRiddle Studio: React writes a new object's text into the element again, even the same text,
++  // and WebKit then restyles the whole window.
++  const html = stylesToString.stylesToString(props);
++  const innerHtml = React.useMemo(() => ({ __html: html }), [html]);
+   const nonce = Mantine_context.useMantineStyleNonce();
+   return /* @__PURE__ */ jsxRuntime.jsx(
+     "style",
+     {
+       "data-mantine-styles": "inline",
+       nonce: nonce?.(),
+-      dangerouslySetInnerHTML: { __html: stylesToString.stylesToString(props) }
++      dangerouslySetInnerHTML: innerHtml
+     }
+   );
+ }
+diff --git a/esm/core/InlineStyles/InlineStyles.mjs b/esm/core/InlineStyles/InlineStyles.mjs
+index bb90a39dc2778c6fdc6e89ad13987e6d3830168a..fb1ca3db253787b1b87cc33f61376db032023e31 100644
+--- a/esm/core/InlineStyles/InlineStyles.mjs
++++ b/esm/core/InlineStyles/InlineStyles.mjs
+@@ -1,7 +1,7 @@
+ 'use client';
+ import { jsx } from 'react/jsx-runtime';
+ import '../utils/units-converters/rem.mjs';
+-import 'react';
++import { useMemo } from 'react';
+ import '@mantine/hooks';
+ import { useMantineStyleNonce } from '../MantineProvider/Mantine.context.mjs';
+ import '../MantineProvider/default-theme.mjs';
+@@ -11,13 +11,17 @@ import '../MantineProvider/MantineCssVariables/MantineCssVariables.mjs';
+ import { stylesToString } from './styles-to-string/styles-to-string.mjs';
+ 
+ function InlineStyles(props) {
++  // ChessRiddle Studio: React writes a new object's text into the element again, even the same text,
++  // and WebKit then restyles the whole window.
++  const html = stylesToString(props);
++  const innerHtml = useMemo(() => ({ __html: html }), [html]);
+   const nonce = useMantineStyleNonce();
+   return /* @__PURE__ */ jsx(
+     "style",
+     {
+       "data-mantine-styles": "inline",
+       nonce: nonce?.(),
+-      dangerouslySetInnerHTML: { __html: stylesToString(props) }
++      dangerouslySetInnerHTML: innerHtml
+     }
+   );
+ }

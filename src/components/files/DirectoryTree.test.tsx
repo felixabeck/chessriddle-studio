@@ -17,17 +17,21 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   notify: vi.fn(),
   openFile: vi.fn(),
+  drawRow: vi.fn<(name: string | undefined) => void>(),
   translate: vi.fn((key: string) => key),
 }));
 
 vi.mock("@mantine/core", () => ({
   Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Box: forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { pl?: number }>(
-    ({ children, pl: _pl, ...props }, ref) => (
-      <div ref={ref} {...props}>
-        {children}
-      </div>
-    ),
+    ({ children, pl: _pl, ...props }, ref) => {
+      if (props.role === "treeitem") mocks.drawRow(props["aria-label"]);
+      return (
+        <div ref={ref} {...props}>
+          {children}
+        </div>
+      );
+    },
   ),
   Group: ({
     children,
@@ -1411,4 +1415,91 @@ test("own folders come before Online games, which alone has no pencil", async ()
     await act(async () => tree.unmount());
     host.remove();
   }
+});
+
+test("a selection, an arrow key and a search letter redraw only the rows they change, whose actions stay current", async () => {
+  const folder: Entry = {
+    ...directory,
+    handle: handle("many-folder"),
+    name: "Game folder",
+    children: [{ ...rootFile, handle: handle("many-child"), name: "Game child" }],
+  };
+  const files: Entry[] = [
+    folder,
+    ...Array.from({ length: 300 }, (_, index) => ({
+      ...rootFile,
+      handle: handle(`many-${index}`),
+      name: `Game ${index}`,
+    })),
+  ];
+  const store = createStore();
+  store.set(fileWorkspaceAtom, handle("many-root"));
+  store.set(expandedDirectoriesAtom, [fileWorkspaceKey(folder.handle)]);
+  const onRequestDelete = vi.fn();
+  // Like the Library page: every render hands over new functions and a new list of peers.
+  function Harness({ search }: { search: string }) {
+    const [selected, setSelected] = useState<Entry | null>(null);
+    return (
+      <DirectoryTree
+        files={files}
+        selectedFile={selected}
+        setSelectedFile={(entry) => setSelected(entry)}
+        onRequestDelete={(entry) => onRequestDelete(entry, search, selected)}
+        onRenameFolder={() => undefined}
+        search={search}
+        filter=""
+        peers={[]}
+      />
+    );
+  }
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const show = (search: string) =>
+    act(async () =>
+      root.render(
+        <Provider store={store}>
+          <Harness search={search} />
+        </Provider>,
+      ),
+    );
+  /** The names of the rows drawn since the last call. */
+  const drawn = () => {
+    const names = mocks.drawRow.mock.calls.map(([name]) => name);
+    mocks.drawRow.mockClear();
+    return names;
+  };
+  await show("");
+  expect(drawn()).toHaveLength(302);
+
+  await act(async () => item("Game 100").click());
+  expect(drawn()).toEqual(["Game 100"]);
+  await act(async () => item("Game 200").click());
+  expect(drawn()).toEqual(["Game 100", "Game 200"]);
+  expect(item("Game 200").getAttribute("aria-selected")).toBe("true");
+  expect(item("Game 100").getAttribute("aria-selected")).toBe("false");
+
+  // The tab stop leaves the first row for the focused one.
+  await act(async () => item("Game 10").focus());
+  expect(drawn()).toEqual(["Game folder", "Game 10"]);
+  await key(item("Game 10"), "ArrowDown");
+  expect(drawn()).toEqual(["Game 10", "Game 11"]);
+  expect(document.activeElement).toBe(item("Game 11"));
+
+  // A search holds the folder open, so its first letter draws that one row again.
+  await show("g");
+  expect(drawn()).toEqual(["Game folder"]);
+  await show("ga");
+  expect(drawn()).toEqual([]);
+  expect(treeitems()).toHaveLength(302);
+
+  // A row that was not drawn again still acts with the newest handlers and state.
+  await act(async () =>
+    item("Game 50").querySelector<HTMLButtonElement>('[aria-label="Common.Delete"]')!.click(),
+  );
+  expect(onRequestDelete).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: "Game 50" }),
+    "ga",
+    expect.objectContaining({ name: "Game 200" }),
+  );
 });

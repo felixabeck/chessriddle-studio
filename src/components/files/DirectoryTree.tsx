@@ -10,7 +10,16 @@ import { Box, Group, Text } from "@mantine/core";
 import { FileText, Folder, FolderOpen, FolderPlus, FolderSymlink, Trash2 } from "lucide-react";
 import { DatabaseIcon } from "@/components/common/iconCatalog";
 import { useAtom, useStore } from "jotai";
-import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type MouseEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -128,7 +137,12 @@ export function filteredTree(
         return result;
       }
       const children = visit(node.children);
-      if ((!filter && matchesSearch(node)) || children.length) result.push({ ...node, children });
+      // A folder that keeps all its content stays the same object, so its row need not redraw.
+      const unchanged =
+        children.length === node.children.length &&
+        children.every((child, index) => child === node.children[index]);
+      if ((!filter && matchesSearch(node)) || children.length)
+        result.push(unchanged ? node : { ...node, children });
       return result;
     }, []);
   return visit(files);
@@ -145,25 +159,7 @@ function isHeldOpen(node: Entry | LibraryPeer, filtering: boolean): boolean {
   return node.type === "directory" && node.children.length > 0;
 }
 
-export default function DirectoryTree({
-  files,
-  selectedFile,
-  setSelectedFile,
-  onRequestDelete,
-  onMove,
-  onRequestMove,
-  onRenameFolder,
-  onCopyFile,
-  isCollectionSource,
-  onOpenCollection,
-  search,
-  filter,
-  peers = [],
-  label,
-  onVisibleCount,
-  grouped = false,
-  onMoveDatabaseEntry,
-}: {
+type DirectoryTreeProps = {
   files: Entry[];
   selectedFile: Entry | null;
   setSelectedFile: (file: Entry | null) => void;
@@ -191,13 +187,334 @@ export default function DirectoryTree({
    * heading (`destinationKey` is then `DATABASE_ROOT_KEY`).
    */
   onMoveDatabaseEntry?: (sourceKey: string, destinationKey: string) => void;
+};
+
+/** What a row's event handlers read from its tree at the moment of the event. */
+type RowContext = {
+  visible: VisibleEntry[];
+  selectedFile: Entry | null;
+  setSelectedFile: (file: Entry | null) => void;
+  setFocusedHandle: (key: string) => void;
+  focusEntry: (entry: VisibleEntry) => void;
+  openEntry: (file: FileMetadata) => void;
+  openEntryInBackground: (file: FileMetadata) => void;
+  expandDirectory: (directory: Directory) => void;
+  collapseDirectory: (directory: Directory) => void;
+  toggleDirectory: (directory: Directory, open: boolean) => void;
+} & Pick<
+  DirectoryTreeProps,
+  | "onRequestDelete"
+  | "onMove"
+  | "onRequestMove"
+  | "onRenameFolder"
+  | "onCopyFile"
+  | "isCollectionSource"
+  | "onMoveDatabaseEntry"
+>;
+
+/**
+ * One row. `memo` skips it while every prop is the same value or object, so a selection, an arrow
+ * key or a search letter redraws only the rows it changes. Pass nothing that is new on every
+ * render: what only the event handlers need comes through `contextRef`, never read for drawing.
+ */
+const TreeRow = memo(function TreeRow({
+  entry: node,
+  depth,
+  open,
+  heldOpen,
+  selected,
+  tabStop,
+  canRename,
+  contextRef,
+  elementsRef,
+}: VisibleEntry & {
+  open: boolean;
+  heldOpen: boolean;
+  selected: boolean;
+  tabStop: boolean;
+  canRename: boolean;
+  contextRef: RefObject<RowContext>;
+  elementsRef: RefObject<Map<string, HTMLDivElement>>;
 }) {
+  const { t } = useTranslation();
+  const isDirectory = node.type === "directory" || node.type === "databaseFolder";
+  const handleKey = entryKey(node);
+  const name = fileEntryDisplayName(node, t);
+  const activateFolder = () => {
+    if (node.type === "databaseFolder") {
+      if (!heldOpen) node.onToggle();
+    } else if (node.type === "directory") {
+      if (heldOpen) contextRef.current.setSelectedFile(node);
+      else contextRef.current.toggleDirectory(node, open);
+    }
+  };
+  return (
+    <Box
+      role="treeitem"
+      className={classes.item}
+      data-tree-key={handleKey}
+      // A drag finds a database row only if the drop target registry knows its key.
+      data-database-drop={node.type === "database" ? node.key : undefined}
+      data-database-folder={node.type === "databaseFolder" ? "" : undefined}
+      aria-label={name}
+      aria-level={depth + 1}
+      aria-selected={selected}
+      aria-expanded={isDirectory ? open : undefined}
+      tabIndex={tabStop ? 0 : -1}
+      ref={(element) => {
+        if (element) elementsRef.current.set(handleKey, element);
+        else elementsRef.current.delete(handleKey);
+      }}
+      pl={depth * 16}
+      onFocus={(event) => {
+        // The card's selection button is no tab stop: the row itself takes its focus. The card's
+        // other buttons, such as the reference star, keep theirs.
+        if (
+          node.type === "database" &&
+          event.target instanceof HTMLElement &&
+          event.target.matches("button[aria-pressed][tabindex='-1']")
+        )
+          event.currentTarget.focus({ preventScroll: true });
+        if (event.currentTarget === event.target) contextRef.current.setFocusedHandle(handleKey);
+      }}
+      onKeyDown={(event) => {
+        if (event.currentTarget !== event.target) return;
+        // A shortcut with a modifier belongs to the app. The plain keys below are listed in
+        // KEY_HANDLING_WIDGETS, so document hotkeys leave them to the tree.
+        if (event.ctrlKey || event.altKey || event.metaKey) return;
+        const { visible } = contextRef.current;
+        const index = visible.findIndex((item) => entryKey(item.entry) === handleKey);
+        const target =
+          event.key === "ArrowDown"
+            ? visible[index + 1]
+            : event.key === "ArrowUp"
+              ? visible[index - 1]
+              : event.key === "Home"
+                ? visible[0]
+                : event.key === "End"
+                  ? visible.at(-1)
+                  : event.key === "ArrowRight" && isDirectory && open
+                    ? visible[index + 1]?.depth === depth + 1
+                      ? visible[index + 1]
+                      : undefined
+                    : event.key === "ArrowLeft" && (!open || heldOpen)
+                      ? [...visible.slice(0, index)].reverse().find((item) => item.depth < depth)
+                      : undefined;
+        if (target) {
+          event.preventDefault();
+          contextRef.current.focusEntry(target);
+        }
+        if (event.key === "ArrowRight" && isDirectory && !open) {
+          event.preventDefault();
+          if (node.type === "databaseFolder") node.onToggle();
+          else if (node.type === "directory") contextRef.current.expandDirectory(node);
+        }
+        if (event.key === "ArrowLeft" && isDirectory && open && !heldOpen) {
+          event.preventDefault();
+          if (node.type === "databaseFolder") node.onToggle();
+          else if (node.type === "directory") contextRef.current.collapseDirectory(node);
+        }
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          if (node.type === "database") node.onSelect?.();
+          else if (node.type === "file") contextRef.current.setSelectedFile(node);
+          if (isDirectory) activateFolder();
+          else if (event.key === "Enter") {
+            if (node.type === "database") node.onOpen?.();
+            else if (node.type === "file") contextRef.current.openEntry(node);
+          }
+        }
+        const isMoveKey = pressedKey(event.nativeEvent) === "m";
+        if (isMoveKey && !isPeer(node) && node.type !== "unreadable") {
+          event.preventDefault();
+          contextRef.current.onRequestMove?.(node);
+        }
+        if (isMoveKey && node.type === "databaseFolder") {
+          event.preventDefault();
+          node.onMove();
+        }
+        if (isMoveKey && node.type === "database" && node.move) {
+          event.preventDefault();
+          node.move.onMove();
+        }
+      }}
+      {...(node.type === "file" &&
+        rowWheelOpen(() => contextRef.current.openEntryInBackground(node)))}
+      onClick={(event) => {
+        if (node.type === "file" && isBackgroundRowClick(event)) {
+          contextRef.current.openEntryInBackground(node);
+          return;
+        }
+        // The first click of each pair owns selection, even if the second hits another row.
+        if (node.type === "file" && event.detail > 0 && event.detail % 2 === 0) return;
+        if (node.type === "database") node.onSelect?.();
+        else if (node.type === "file") contextRef.current.setSelectedFile(node);
+        else activateFolder();
+      }}
+      onDoubleClick={() => {
+        const { selectedFile } = contextRef.current;
+        if (
+          node.type === "file" &&
+          selectedFile?.type === "file" &&
+          entryKey(selectedFile) === handleKey
+        )
+          contextRef.current.openEntry(node);
+      }}
+    >
+      {node.type === "database" ? (
+        node.content
+      ) : node.type === "databaseFolder" ? (
+        <div className={classes.row}>
+          <div className={classes.name}>
+            {open ? <FolderOpen size={16} /> : <Folder size={16} />}
+            <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
+              {name}
+            </Text>
+          </div>
+          <div className={classes.metadata}>
+            <span aria-hidden />
+            <LibraryTypeBadge>{t("Library.Folder", { defaultValue: "Folder" })}</LibraryTypeBadge>
+          </div>
+          <div className={classes.actions}>
+            <IconAction
+              label={t("Files.CreateFolder", { defaultValue: "Create folder" })}
+              variant="subtle"
+              size="sm"
+              onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                event.stopPropagation();
+                node.onNewFolder();
+              }}
+            >
+              <FolderPlus size={16} aria-hidden />
+            </IconAction>
+            <RenameFolderAction onRename={node.onRename} />
+            <IconAction
+              label={t("Files.Move")}
+              variant="subtle"
+              size="sm"
+              onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                event.stopPropagation();
+                node.onMove();
+              }}
+            >
+              <FolderSymlink size={16} aria-hidden />
+            </IconAction>
+            <IconAction
+              label={
+                node.empty
+                  ? t("Library.Folders.Delete", { defaultValue: "Delete folder" })
+                  : t("Library.Folders.DeleteOnlyEmpty", {
+                      defaultValue: "Only an empty folder can be deleted",
+                    })
+              }
+              color="danger"
+              className={libraryClasses.rowDelete}
+              variant="subtle"
+              size="sm"
+              disabled={!node.empty}
+              onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                event.stopPropagation();
+                node.onDelete();
+              }}
+            >
+              <Trash2 size={16} aria-hidden />
+            </IconAction>
+          </div>
+        </div>
+      ) : node.type === "unreadable" ? (
+        <Group gap="xs" py={4}>
+          <Text size="sm" className="wrap-anywhere">
+            {name}
+          </Text>
+          <Text size="sm" c="danger" className="wrap-anywhere">
+            {childUnreadableMessage(node.category, t)}
+          </Text>
+        </Group>
+      ) : (
+        <div className={classes.row}>
+          <div className={classes.name}>
+            {isDirectory ? (
+              open ? (
+                <FolderOpen size={16} />
+              ) : (
+                <Folder size={16} />
+              )
+            ) : (
+              <FileText size={16} />
+            )}
+            <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
+              {name}
+            </Text>
+            {node.type === "file" && node.metadata.type === "repertoire" && (
+              <TrainingPauseLabel handle={node.handle} />
+            )}
+          </div>
+          <div className={classes.metadata}>
+            {node.type === "file" && (
+              <>
+                <Text size="sm" c="dimmed" className={`${classes.games} wrap-anywhere`}>
+                  <span className={classes.inlineLabel}>{t("Databases.Card.Games")} </span>
+                  <span>{node.numGames}</span>
+                </Text>
+                <LibraryTypeBadge>
+                  {t(FILE_TYPES.find((type) => type.value === node.metadata.type)!.translationKey)}
+                </LibraryTypeBadge>
+              </>
+            )}
+            {isDirectory && (
+              <>
+                <span aria-hidden />
+                <LibraryTypeBadge>
+                  {t("Library.Folder", { defaultValue: "Folder" })}
+                </LibraryTypeBadge>
+              </>
+            )}
+          </div>
+          <div className={classes.actions}>
+            {node.type === "directory" && !isOnlineGamesFolder(node) && canRename && (
+              <RenameFolderAction onRename={() => contextRef.current.onRenameFolder?.(node)} />
+            )}
+            <LibraryRowActions
+              onDelete={() => void contextRef.current.onRequestDelete(node)}
+              onMove={() => contextRef.current.onRequestMove?.(node)}
+            />
+          </div>
+          {node.type === "file" && node.readError && (
+            <Text size="sm" c="danger" className={`${classes.readError} wrap-anywhere`}>
+              {childUnreadableMessage(node.readError, t)}
+            </Text>
+          )}
+        </div>
+      )}
+    </Box>
+  );
+});
+
+export default function DirectoryTree({
+  files,
+  selectedFile,
+  setSelectedFile,
+  onRequestDelete,
+  onMove,
+  onRequestMove,
+  onRenameFolder,
+  onCopyFile,
+  isCollectionSource,
+  onOpenCollection,
+  search,
+  filter,
+  peers = [],
+  label,
+  onVisibleCount,
+  grouped = false,
+  onMoveDatabaseEntry,
+}: DirectoryTreeProps) {
   const { t } = useTranslation();
   const store = useStore();
   const [expanded, setExpanded] = useAtom(expandedDirectoriesAtom);
   const [, setTabs] = useAtom(tabsAtom);
   const navigate = useNavigate();
-  const refs = useRef(new Map<string, HTMLDivElement>());
+  const rowElementsRef = useRef(new Map<string, HTMLDivElement>());
   const [focusedHandle, setFocusedHandle] = useState<string | null>(null);
   const filtered = useMemo(
     () => filteredTree(files, search, filter, t),
@@ -220,22 +537,20 @@ export default function DirectoryTree({
     return result;
   }, [expanded, filtered, filtering, peers]);
   const treeRef = useRef<HTMLDivElement>(null);
-  const dragProps = useRef({
-    visible,
-    onMove,
-    onCopyFile,
-    isCollectionSource,
-    onMoveDatabaseEntry,
-  });
-  dragProps.current = { visible, onMove, onCopyFile, isCollectionSource, onMoveDatabaseEntry };
+  // Written after every commit, before any event can read it.
+  const rowContextRef = useRef<RowContext>(null!);
   useEffect(() => {
     const tree = treeRef.current!;
     const entryAt = (key: string | undefined) => {
-      const entry = dragProps.current.visible.find((item) => entryKey(item.entry) === key)?.entry;
+      const entry = rowContextRef.current.visible.find(
+        (item) => entryKey(item.entry) === key,
+      )?.entry;
       return entry?.type === "file" || entry?.type === "directory" ? entry : undefined;
     };
     const databaseTreeEntryAt = (key: string | undefined) => {
-      const entry = dragProps.current.visible.find((item) => entryKey(item.entry) === key)?.entry;
+      const entry = rowContextRef.current.visible.find(
+        (item) => entryKey(item.entry) === key,
+      )?.entry;
       if (entry?.type === "databaseFolder") return entry;
       return entry?.type === "database" && entry.move ? entry : undefined;
     };
@@ -251,7 +566,7 @@ export default function DirectoryTree({
           ? {
               kind: "file",
               key: key!,
-              canCopyToDatabase: !dragProps.current.isCollectionSource?.(source),
+              canCopyToDatabase: !rowContextRef.current.isCollectionSource?.(source),
             }
           : { kind: "directory", key: key! };
       const databasePayloadOf = (source: LibraryPeer): LibraryDragPayload | null =>
@@ -268,7 +583,7 @@ export default function DirectoryTree({
       const databaseTreeDropAt = (x: number, y: number) => {
         const source = databaseTreeEntryAt(key);
         const payload = source && databasePayloadOf(source);
-        const move = dragProps.current.onMoveDatabaseEntry;
+        const move = rowContextRef.current.onMoveDatabaseEntry;
         if (!source || !payload || !move) return null;
         const hit = document.elementFromPoint(x, y);
         const heading = hit?.closest<HTMLElement>("[data-database-root-drop]");
@@ -294,7 +609,7 @@ export default function DirectoryTree({
         if (!source) return null;
         const database = databaseDropAt(payloadOf(source), x, y);
         if (database) {
-          const copy = dragProps.current.onCopyFile;
+          const copy = rowContextRef.current.onCopyFile;
           return source.type === "file" && copy
             ? { element: database.element, run: () => copy(source, database.target) }
             : null;
@@ -302,7 +617,7 @@ export default function DirectoryTree({
         const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-tree-key]");
         const folder =
           element && tree.contains(element) ? entryAt(element.dataset.treeKey) : undefined;
-        const move = dragProps.current.onMove;
+        const move = rowContextRef.current.onMove;
         if (folder?.type !== "directory" || !move) return null;
         const place = { kind: "folder", key: element!.dataset.treeKey! } as const;
         return libraryDropAction(payloadOf(source), place)
@@ -340,7 +655,7 @@ export default function DirectoryTree({
   const focusEntry = (entry: VisibleEntry) => {
     const handle = entryKey(entry.entry);
     setFocusedHandle(handle);
-    refs.current.get(handle)?.focus();
+    rowElementsRef.current.get(handle)?.focus();
   };
   const openEntry = (entry: FileMetadata) => {
     if (onOpenCollection?.(entry)) return;
@@ -369,282 +684,58 @@ export default function DirectoryTree({
     if (whole && findEntry([whole], fileWorkspaceKey(selectedFile.handle), "directory"))
       setSelectedFile(null);
   };
+  const expandDirectory = (directory: Directory) =>
+    setExpanded((old) => [...old, fileWorkspaceKey(directory.handle)]);
   const toggleDirectory = (directory: Directory, open: boolean) => {
     if (open) return collapseDirectory(directory);
-    setExpanded((old) => [...old, fileWorkspaceKey(directory.handle)]);
+    expandDirectory(directory);
     setSelectedFile(directory);
   };
-  const render = ({ entry: node, depth }: VisibleEntry): React.ReactNode => {
-    const isDirectory = node.type === "directory" || node.type === "databaseFolder";
-    const handleKey = entryKey(node);
-    const name = fileEntryDisplayName(node, t);
-    const expansionKey = node.type === "directory" ? fileWorkspaceKey(node.handle) : "";
-    const heldOpen = isHeldOpen(node, filtering);
-    const open =
-      node.type === "databaseFolder" ? node.open : heldOpen || expanded.includes(expansionKey);
-    const activateFolder = () => {
-      if (node.type === "databaseFolder") {
-        if (!heldOpen) node.onToggle();
-      } else if (node.type === "directory") {
-        if (heldOpen) setSelectedFile(node);
-        else toggleDirectory(node, open);
-      }
-    };
+  const rowContext: RowContext = {
+    visible,
+    selectedFile,
+    setSelectedFile,
+    setFocusedHandle,
+    focusEntry,
+    openEntry,
+    openEntryInBackground,
+    expandDirectory,
+    collapseDirectory,
+    toggleDirectory,
+    onRequestDelete,
+    onMove,
+    onRequestMove,
+    onRenameFolder,
+    onCopyFile,
+    isCollectionSource,
+    onMoveDatabaseEntry,
+  };
+  useLayoutEffect(() => {
+    rowContextRef.current = rowContext;
+  });
+  const selectedKey = selectedFile ? entryKey(selectedFile) : null;
+  const tabStopKey = focusedHandle ?? (visible[0] ? entryKey(visible[0].entry) : null);
+  const render = ({ entry, depth }: VisibleEntry): React.ReactNode => {
+    const key = entryKey(entry);
+    const heldOpen = isHeldOpen(entry, filtering);
     return (
-      <Box
-        key={handleKey}
-        role="treeitem"
-        className={classes.item}
-        data-tree-key={handleKey}
-        // A drag finds a database row only if the drop target registry knows its key.
-        data-database-drop={node.type === "database" ? node.key : undefined}
-        data-database-folder={node.type === "databaseFolder" ? "" : undefined}
-        aria-label={name}
-        aria-level={depth + 1}
-        aria-selected={
-          node.type === "database"
-            ? node.selected
-            : node.type === "databaseFolder"
-              ? false
-              : selectedFile
-                ? entryKey(selectedFile) === handleKey
-                : false
+      <TreeRow
+        key={key}
+        entry={entry}
+        depth={depth}
+        open={
+          entry.type === "databaseFolder"
+            ? entry.open
+            : entry.type === "directory" &&
+              (heldOpen || expanded.includes(fileWorkspaceKey(entry.handle)))
         }
-        aria-expanded={isDirectory ? open : undefined}
-        tabIndex={
-          focusedHandle === null
-            ? visible[0] && entryKey(visible[0].entry) === handleKey
-              ? 0
-              : -1
-            : focusedHandle === handleKey
-              ? 0
-              : -1
-        }
-        ref={(element) => {
-          if (element) refs.current.set(handleKey, element);
-          else refs.current.delete(handleKey);
-        }}
-        pl={depth * 16}
-        onFocus={(event) => {
-          // The card's selection button is no tab stop: the row itself takes its focus. The card's
-          // other buttons, such as the reference star, keep theirs.
-          if (
-            node.type === "database" &&
-            event.target instanceof HTMLElement &&
-            event.target.matches("button[aria-pressed][tabindex='-1']")
-          )
-            event.currentTarget.focus({ preventScroll: true });
-          if (event.currentTarget === event.target) setFocusedHandle(handleKey);
-        }}
-        onKeyDown={(event) => {
-          if (event.currentTarget !== event.target) return;
-          // A shortcut with a modifier belongs to the app. The plain keys below are listed in
-          // KEY_HANDLING_WIDGETS, so document hotkeys leave them to the tree.
-          if (event.ctrlKey || event.altKey || event.metaKey) return;
-          const index = visible.findIndex((item) => entryKey(item.entry) === handleKey);
-          const target =
-            event.key === "ArrowDown"
-              ? visible[index + 1]
-              : event.key === "ArrowUp"
-                ? visible[index - 1]
-                : event.key === "Home"
-                  ? visible[0]
-                  : event.key === "End"
-                    ? visible.at(-1)
-                    : event.key === "ArrowRight" && isDirectory && open
-                      ? visible[index + 1]?.depth === depth + 1
-                        ? visible[index + 1]
-                        : undefined
-                      : event.key === "ArrowLeft" && (!open || heldOpen)
-                        ? [...visible.slice(0, index)].reverse().find((item) => item.depth < depth)
-                        : undefined;
-          if (target) {
-            event.preventDefault();
-            focusEntry(target);
-          }
-          if (event.key === "ArrowRight" && isDirectory && !open) {
-            event.preventDefault();
-            if (node.type === "databaseFolder") node.onToggle();
-            else setExpanded((old) => [...old, expansionKey]);
-          }
-          if (event.key === "ArrowLeft" && isDirectory && open && !heldOpen) {
-            event.preventDefault();
-            if (node.type === "databaseFolder") node.onToggle();
-            else if (node.type === "directory") collapseDirectory(node);
-          }
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            if (node.type === "database") node.onSelect?.();
-            else if (node.type === "file") setSelectedFile(node);
-            if (isDirectory) activateFolder();
-            else if (event.key === "Enter") {
-              if (node.type === "database") node.onOpen?.();
-              else if (node.type === "file") openEntry(node);
-            }
-          }
-          const isMoveKey = pressedKey(event.nativeEvent) === "m";
-          if (isMoveKey && !isPeer(node) && node.type !== "unreadable") {
-            event.preventDefault();
-            onRequestMove?.(node);
-          }
-          if (isMoveKey && node.type === "databaseFolder") {
-            event.preventDefault();
-            node.onMove();
-          }
-          if (isMoveKey && node.type === "database" && node.move) {
-            event.preventDefault();
-            node.move.onMove();
-          }
-        }}
-        {...(node.type === "file" && rowWheelOpen(() => openEntryInBackground(node)))}
-        onClick={(event) => {
-          if (node.type === "file" && isBackgroundRowClick(event)) {
-            openEntryInBackground(node);
-            return;
-          }
-          // The first click of each pair owns selection, even if the second hits another row.
-          if (node.type === "file" && event.detail > 0 && event.detail % 2 === 0) return;
-          if (node.type === "database") node.onSelect?.();
-          else if (node.type === "file") setSelectedFile(node);
-          else activateFolder();
-        }}
-        onDoubleClick={() => {
-          if (
-            node.type === "file" &&
-            selectedFile?.type === "file" &&
-            entryKey(selectedFile) === handleKey
-          )
-            openEntry(node);
-        }}
-      >
-        {node.type === "database" ? (
-          node.content
-        ) : node.type === "databaseFolder" ? (
-          <div className={classes.row}>
-            <div className={classes.name}>
-              {open ? <FolderOpen size={16} /> : <Folder size={16} />}
-              <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
-                {name}
-              </Text>
-            </div>
-            <div className={classes.metadata}>
-              <span aria-hidden />
-              <LibraryTypeBadge>{t("Library.Folder", { defaultValue: "Folder" })}</LibraryTypeBadge>
-            </div>
-            <div className={classes.actions}>
-              <IconAction
-                label={t("Files.CreateFolder", { defaultValue: "Create folder" })}
-                variant="subtle"
-                size="sm"
-                onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                  event.stopPropagation();
-                  node.onNewFolder();
-                }}
-              >
-                <FolderPlus size={16} aria-hidden />
-              </IconAction>
-              <RenameFolderAction onRename={node.onRename} />
-              <IconAction
-                label={t("Files.Move")}
-                variant="subtle"
-                size="sm"
-                onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                  event.stopPropagation();
-                  node.onMove();
-                }}
-              >
-                <FolderSymlink size={16} aria-hidden />
-              </IconAction>
-              <IconAction
-                label={
-                  node.empty
-                    ? t("Library.Folders.Delete", { defaultValue: "Delete folder" })
-                    : t("Library.Folders.DeleteOnlyEmpty", {
-                        defaultValue: "Only an empty folder can be deleted",
-                      })
-                }
-                color="danger"
-                className={libraryClasses.rowDelete}
-                variant="subtle"
-                size="sm"
-                disabled={!node.empty}
-                onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                  event.stopPropagation();
-                  node.onDelete();
-                }}
-              >
-                <Trash2 size={16} aria-hidden />
-              </IconAction>
-            </div>
-          </div>
-        ) : node.type === "unreadable" ? (
-          <Group gap="xs" py={4}>
-            <Text size="sm" className="wrap-anywhere">
-              {name}
-            </Text>
-            <Text size="sm" c="danger" className="wrap-anywhere">
-              {childUnreadableMessage(node.category, t)}
-            </Text>
-          </Group>
-        ) : (
-          <div className={classes.row}>
-            <div className={classes.name}>
-              {isDirectory ? (
-                open ? (
-                  <FolderOpen size={16} />
-                ) : (
-                  <Folder size={16} />
-                )
-              ) : (
-                <FileText size={16} />
-              )}
-              <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
-                {name}
-              </Text>
-              {node.type === "file" && node.metadata.type === "repertoire" && (
-                <TrainingPauseLabel handle={node.handle} />
-              )}
-            </div>
-            <div className={classes.metadata}>
-              {node.type === "file" && (
-                <>
-                  <Text size="sm" c="dimmed" className={`${classes.games} wrap-anywhere`}>
-                    <span className={classes.inlineLabel}>{t("Databases.Card.Games")} </span>
-                    <span>{node.numGames}</span>
-                  </Text>
-                  <LibraryTypeBadge>
-                    {t(
-                      FILE_TYPES.find((type) => type.value === node.metadata.type)!.translationKey,
-                    )}
-                  </LibraryTypeBadge>
-                </>
-              )}
-              {isDirectory && (
-                <>
-                  <span aria-hidden />
-                  <LibraryTypeBadge>
-                    {t("Library.Folder", { defaultValue: "Folder" })}
-                  </LibraryTypeBadge>
-                </>
-              )}
-            </div>
-            <div className={classes.actions}>
-              {node.type === "directory" && !isOnlineGamesFolder(node) && onRenameFolder && (
-                <RenameFolderAction onRename={() => onRenameFolder(node)} />
-              )}
-              <LibraryRowActions
-                onDelete={() => void onRequestDelete(node)}
-                onMove={() => onRequestMove?.(node)}
-              />
-            </div>
-            {node.type === "file" && node.readError && (
-              <Text size="sm" c="danger" className={`${classes.readError} wrap-anywhere`}>
-                {childUnreadableMessage(node.readError, t)}
-              </Text>
-            )}
-          </div>
-        )}
-      </Box>
+        heldOpen={heldOpen}
+        selected={entry.type === "database" ? entry.selected : key === selectedKey}
+        tabStop={key === tabStopKey}
+        canRename={onRenameFolder !== undefined}
+        contextRef={rowContextRef}
+        elementsRef={rowElementsRef}
+      />
     );
   };
   return (
