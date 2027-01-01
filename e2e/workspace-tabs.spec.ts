@@ -2513,7 +2513,9 @@ test("workspace-tabs: a crash stays in its tab while the other tabs stay usable"
     await expect(crash).toHaveCount(0);
     await expect(board).toBeVisible();
 
+    // Tab 1 must be drawn before the next crash is armed, or it crashes itself and is the tab closed.
     await tabs.first().click();
+    await expect(movedPawn).toHaveCount(1);
     await crashBoards(true);
     await tabs.nth(1).click();
     await expect(crash).toBeVisible();
