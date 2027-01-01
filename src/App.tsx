@@ -69,9 +69,17 @@ const UpdateNotice = lazy(() =>
 const router = createRouter({
   routeTree,
   defaultErrorComponent: ErrorComponent,
-  defaultOnCatch: (error) => logCrash(error, routePlace(router.state.matches)),
+  defaultOnCatch: logPageCrash,
   context: {},
 });
+
+/**
+ * Outside the router's options on purpose: a handler written there reads the router while its type
+ * is still being inferred, and the type check then fails or passes by the order of the files.
+ */
+function logPageCrash(error: Error): void {
+  logCrash(error, routePlace(router.state.matches));
+}
 
 /** The router's navigation for the Coach's tools, which name a route of the app by its path. */
 const navigateRouter: StudioNavigate = (target) =>
