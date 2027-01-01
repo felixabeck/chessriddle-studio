@@ -45261,7 +45261,7 @@ Fixed in ab944c1e92 (decision d-20270101-02): added `src/components/common/local
 
 ### Russian, Belarusian, Ukrainian and Polish texts with a wrong meaning or the wrong chess word
 
-* **ID:** f-20261230-94 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-94 · **Status:** handled · **Area:** i18n · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/translation/ru-RU.json, src/translation/be-BY.json, src/translation/uk-UA.json, src/translation/pl-PL.json, the keys below. Used for example in src/components/panels/practice/PracticeModals.tsx:376 (grade of a practice answer), src/utils/chessops.ts:167-181 (errors of a position), src/components/settings/settingsDescription.ts:345, src/components/tabs/NewTabHome.tsx
@@ -45270,6 +45270,9 @@ Fixed in ab944c1e92 (decision d-20270101-02): added `src/components/common/local
 * **Fix direction:** Correct the table. For the error of a position, the better text is the sentence Book.Dialog.Problem.OppositeCheck of the same catalogue. Then search each catalogue once more for the wrong word for game, with the exceptions named above.
 * **Proof:** A test like src/translation/de-DE.test.ts for the four languages: the old values of the wrong-meaning keys are gone, and the listed keys no longer contain the wrong word for a chess game. Every present value was read in the catalogue and the key's use was opened in its component. No native speaker has checked the proposals; where the same catalogue already has the right word elsewhere, that word is proposed.
 * **Prior art:** f-20261111-78 (handled) did the same for German only, including Spiel and Partie; src/translation/de-DE.test.ts keeps it.
+
+Fixed in c144cb68c0. Corrected all wrong-meaning and wrong-chess-term keys in ru-RU, be-BY, uk-UA, and pl-PL (preserving the updated Ctrl wording on Settings.AutoPromition.Desc in ru-RU and be-BY), replaced generic game words (игра/гульня/гра/gra/gier) with the standard chess term (партия/партыя/партія/partia) across all 111 affected keys (including full-catalogue scan additions in ru-RU, be-BY, and uk-UA), and added regression tests in src/translation/slavicChessTerms.test.ts (proved failing on all 5 tests before edits, passing 5/5 after; pnpm i18n:check and pnpm checks:pre-review green; Claude Code review-plan and all 4 pre-commit lenses approved).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"441c010178a85564e9fc71bffa9d86598c45b0d1b18e96c32f4c15adecb3e651","header_sha256":"3d44d9b09f81b0748ba73493093076510489ee0a70d34e4f9459cc2f200b63a2","header_status":"handled","input_sha256":"3e07f1bd501032c5b189b5d83b972512b12eaba71e446eaee5bc0aafaa86461d","kind":"mutation-receipt","operation":"0b074d1b561550fd5d05beeb1d9a0d713aa9b93789a406b7bc4c7778d92f4c12","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-94"],"target":"f-20261230-94","v":1} -->
 
 ### Wrong meanings and typing errors in the Italian, French, Portuguese, Norwegian, Turkish, German, Simplified Chinese and British catalogues
 
