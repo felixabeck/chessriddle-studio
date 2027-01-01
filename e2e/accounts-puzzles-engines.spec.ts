@@ -2,11 +2,14 @@ import {
     activeWorkspaceTab,
     dragBoard,
     assertNothingClipped,
+    chooseColorScheme,
+    contrastRatio,
     drawMark,
     playBoardMove,
     preserveStorageForReload,
     puzzleDatabaseCommands,
     expect,
+    expectColorScheme,
     expectNotificationSettled,
     gameOpeningFixture,
     test,
@@ -18,6 +21,7 @@ import {
     goToLibrary,
     closeSelectedWorkspaceTab,
     openWorkspaceTabActions,
+    paintedText,
     splitTextWords,
     waitForTransitionsSettled,
 } from "./fixtures";
@@ -1195,15 +1199,11 @@ test("accounts-puzzles-engines: home summary retains mixed-case owner games afte
     await capture("home-summary-exact-player-account-selected");
 });
 
-// The Personal card's games are online games, another scale than FIDE: a player linked to FIDE gets
-// FIDE as one more Website choice, which shows the official history alone, without games.
-test("accounts-puzzles-engines: home Ratings offers the linked FIDE history as a Website choice", async ({
-    page,
-    mockScenario,
-    assertNoHorizontalOverflow,
-}) => {
-    await page.clock.setFixedTime(new Date("2024-12-09T12:00:00Z"));
-    await page.setViewportSize({ width: 1440, height: 1600 });
+/** Alex's own card: three Lichess games, and a link to the FIDE record with its rating history. */
+async function openHomeLinkedToFide(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+) {
     await page.addInitScript(() => {
         localStorage.setItem(
             "sessions",
@@ -1250,6 +1250,18 @@ test("accounts-puzzles-engines: home Ratings offers the linked FIDE history as a
         },
     });
     await page.goto("/accounts");
+}
+
+// The Personal card's games are online games, another scale than FIDE: a player linked to FIDE gets
+// FIDE as one more Website choice, which shows the official history alone, without games.
+test("accounts-puzzles-engines: home Ratings offers the linked FIDE history as a Website choice", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2024-12-09T12:00:00Z"));
+    await page.setViewportSize({ width: 1440, height: 1600 });
+    await openHomeLinkedToFide(page, mockScenario);
     await page.getByRole("tab", { name: "Ratings", exact: true }).click();
     const ratings = page.getByRole("tabpanel", { name: "Ratings", exact: true });
     await expect(ratings.getByText("3 Games", { exact: true })).toBeVisible();
@@ -1283,6 +1295,62 @@ test("accounts-puzzles-engines: home Ratings offers the linked FIDE history as a
     await page.getByRole("option", { name: "Lichess", exact: true }).click();
     await expect(ratings.getByText("3 Games", { exact: true })).toBeVisible();
 });
+
+for (const colorScheme of ["light", "dark", "dim"] as const) {
+    test(`accounts-puzzles-engines: chart axes read at full contrast over a quieter grid, ${colorScheme}`, async ({
+        page,
+        mockScenario,
+    }) => {
+        await page.clock.setFixedTime(new Date("2024-12-09T12:00:00Z"));
+        await page.setViewportSize({ width: 1440, height: 1600 });
+        await chooseColorScheme(page, colorScheme);
+        await openHomeLinkedToFide(page, mockScenario);
+        await expectColorScheme(page, colorScheme);
+
+        const expectReadableAxes = async (panel: Locator, chart: string) => {
+            const label = panel.locator(".recharts-cartesian-axis-tick-value").first();
+            await expect(label).toBeVisible();
+            const { layers } = await paintedText(label);
+            const contrastsOf = (selector: string, paint: "fill" | "stroke") =>
+                panel
+                    .locator(selector)
+                    .evaluateAll(
+                        (marks, property) => [
+                            ...new Set(marks.map((mark) => getComputedStyle(mark)[property])),
+                        ],
+                        paint,
+                    )
+                    .then((colors) => colors.map((color) => contrastRatio(color, layers)));
+            const labelContrasts = await contrastsOf(".recharts-cartesian-axis-tick-value", "fill");
+            const axisContrasts = await contrastsOf(
+                ".recharts-cartesian-axis-line, .recharts-cartesian-axis-tick-line",
+                "stroke",
+            );
+            const gridContrasts = await contrastsOf(".recharts-cartesian-grid line", "stroke");
+            // One colour each: an axis or a grid of its own colour would add a second.
+            expect(
+                [labelContrasts.length, axisContrasts.length, gridContrasts.length],
+                `${chart} colours`,
+            ).toEqual([1, 1, 1]);
+            expect(labelContrasts[0], `${chart} labels`).toBeGreaterThanOrEqual(4.5);
+            expect(axisContrasts[0], `${chart} axis lines`).toBeLessThan(labelContrasts[0]);
+            expect(gridContrasts[0], `${chart} gridlines`).toBeLessThan(axisContrasts[0]);
+        };
+
+        const overview = page.getByRole("tabpanel", { name: "Overview", exact: true });
+        await expectReadableAxes(overview, "games chart");
+
+        await page.getByRole("tab", { name: "Ratings", exact: true }).click();
+        const ratings = page.getByRole("tabpanel", { name: "Ratings", exact: true });
+        await expect(ratings.getByText("3 Games", { exact: true })).toBeVisible();
+        await expectReadableAxes(ratings, "online rating chart");
+
+        await ratings.getByRole("textbox", { name: "Website", exact: true }).click();
+        await page.getByRole("option", { name: "FIDE", exact: true }).click();
+        await expect(ratings.getByText("Standard", { exact: true })).toBeVisible();
+        await expectReadableAxes(ratings, "official history");
+    });
+}
 
 test("accounts-puzzles-engines: the own games and rating charts show their axis labels in full at the largest text size", async ({
     page,

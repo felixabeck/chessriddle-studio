@@ -429,7 +429,6 @@ function DateChart({ dataPerMonth }: { dataPerMonth: MonthResults[] }) {
           content={(props) => <DateChartTooltip {...props} hint={clickHint(props.label)} />}
           cursor={{
             fill: "var(--mantine-color-default-border)",
-            stroke: "1px solid var(--chart-grid-color)",
           }}
         />
         <Bar

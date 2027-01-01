@@ -186,6 +186,21 @@ time,
   font-variant-numeric: tabular-nums;
 }
 
+/* Recharts writes fixed greys as SVG attributes, whatever the theme. These rules win over them, so
+   no chart has to colour its own axes and grid. */
+.recharts-cartesian-axis-tick-value {
+  fill: var(--mantine-color-dimmed);
+}
+
+.recharts-cartesian-axis-line,
+.recharts-cartesian-axis-tick-line {
+  stroke: var(--cf-border-strong);
+}
+
+.recharts-cartesian-grid line {
+  stroke: var(--mantine-color-default-border);
+}
+
 /* A Hindi word often ends in a sign that reaches beyond its width, as in "खोलें". These labels hide
    their overflow for the ellipsis, so give that last sign room inside the label. */
 .mantine-Button-label:lang(hi),
