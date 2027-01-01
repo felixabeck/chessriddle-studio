@@ -1,3 +1,4 @@
+import { useAtomValue } from "jotai";
 import { type RefObject, useId } from "react";
 import {
   Area,
@@ -14,8 +15,10 @@ import {
   gradientStops,
   linearGradientProps,
   tooltipContentStyle,
+  ratingTimeAxisProps,
   tooltipCursorStyle,
 } from "@/components/home/PersonalCardPanels/RatingsPanel.styles";
+import { fontSizeAtom } from "@/state/atoms";
 import PlotInsetsReporter from "@/components/home/PersonalCardPanels/PlotInsetsReporter";
 import type { MonthlyRating } from "./index";
 import { mergeRatingSeries, monthStart, officialRatingSeries } from "./ratingsTimeline";
@@ -101,9 +104,11 @@ export default function RatingHistoryChart({
   const series = officialRatingSeries(points, start, end);
   const gameRatings = games?.ratings ?? [];
   const rows = mergeRatingSeries(series, gameRatings);
+  const fontSize = useAtomValue(fontSizeAtom);
+  const { tickMargin, height: xAxisHeight, extraChartHeight } = ratingTimeAxisProps(fontSize);
   const domain = rows.length > 0 ? ratingDomain([...series, ...gameRatings]) : undefined;
   return (
-    <ResponsiveContainer width="100%" height={height}>
+    <ResponsiveContainer width="100%" height={height + extraChartHeight}>
       <ComposedChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
         {plotInsetsTarget && <PlotInsetsReporter target={plotInsetsTarget} />}
         <defs>
@@ -125,6 +130,8 @@ export default function RatingHistoryChart({
           }
           interval="preserveStartEnd"
           minTickGap={16}
+          tickMargin={tickMargin}
+          height={xAxisHeight}
         />
         <YAxis
           domain={domain}
@@ -132,6 +139,7 @@ export default function RatingHistoryChart({
           // Sized to its labels, which grow with the text-size setting.
           width="auto"
           allowDecimals={false}
+          interval="preserveStartEnd"
         />
         <Tooltip
           contentStyle={tooltipContentStyle}

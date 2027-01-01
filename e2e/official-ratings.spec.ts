@@ -592,3 +592,138 @@ test("official ratings: the games' FIDE ID draws the history, and online games s
     await expect(onlineOnly.ratings.locator("[data-choose-official-player]")).toHaveCount(0);
     await expectTopGap(onlineOnly.card, gameCount);
 });
+
+for (const fontSize of [100, 200] as const) {
+    test(`official ratings: rating and date axis labels do not overlap at ${fontSize}% text size`, async ({
+        page,
+        mockScenario,
+    }) => {
+        await page.setViewportSize({ width: 1440, height: 1200 });
+        await page.addInitScript((size) => {
+            localStorage.setItem("font-size", String(size));
+        }, fontSize);
+
+        const day = (date: string, elo: number, rest: Record<string, unknown> = {}) => ({
+            date,
+            time_control: "",
+            won: 1,
+            drawn: 0,
+            lost: 0,
+            max_player_elo: elo,
+            event_classes: [],
+            online: false,
+            ...rest,
+        });
+        const standardDays = [
+            day("2023.03.12", 1902),
+            day("2024.02.15", 1960, { time_control: "90+30" }),
+        ];
+        const openRatings = async (fideId: number | null) => {
+            await mockScenario({
+                commands: {
+                    ...commands,
+                    get_public_lichess_json: {
+                        byRequestKind: {
+                            fide: JSON.stringify(candidates[1]),
+                            fide_ratings: JSON.stringify(history),
+                        },
+                    },
+                    get_players_game_info: {
+                        result: {
+                            fide_id: fideId,
+                            site_stats_data: [
+                                {
+                                    site: "?",
+                                    player: "First White",
+                                    daily: standardDays,
+                                    openings: [],
+                                    colors: [],
+                                    latest: [],
+                                },
+                            ],
+                        },
+                    },
+                },
+            });
+            await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+            await page.getByRole("tab", { name: "Players", exact: true }).click();
+            const players = page.getByRole("tabpanel", { name: "Players", exact: true });
+            await players
+                .locator('[data-database-pane="table"] tbody tr')
+                .filter({ hasText: "First White" })
+                .click();
+            const card = players.locator('[data-database-pane="preview"]');
+            await card.getByRole("tab", { name: "Ratings", exact: true }).click();
+            return { card, ratings: card.getByRole("tabpanel", { name: "Ratings", exact: true }) };
+        };
+
+        const assertNoAxisLabelOverlap = async (
+            container: Locator,
+            expectedLowestRating: string,
+            expectedFirstDate: string,
+        ) => {
+            const yLabels = container.locator(
+                ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+            );
+            const xLabels = container.locator(
+                ".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value",
+            );
+            await expect(yLabels.filter({ hasText: expectedLowestRating }).first()).toBeVisible();
+            await expect(xLabels.filter({ hasText: expectedFirstDate }).first()).toBeVisible();
+
+            const check = () =>
+                container
+                    .locator(".recharts-surface")
+                    .first()
+                    .evaluate((svg) => {
+                        const svgRect = svg.getBoundingClientRect();
+                        const yRects = Array.from(
+                            svg.querySelectorAll(
+                                ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+                            ),
+                        ).map((el) => ({
+                            text: el.textContent ?? "",
+                            r: el.getBoundingClientRect(),
+                        }));
+                        const xRects = Array.from(
+                            svg.querySelectorAll(
+                                ".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value",
+                            ),
+                        ).map((el) => ({
+                            text: el.textContent ?? "",
+                            r: el.getBoundingClientRect(),
+                        }));
+                        const overlaps: string[] = [];
+                        for (const y of yRects) {
+                            for (const x of xRects) {
+                                const intersects =
+                                    y.r.left < x.r.right &&
+                                    y.r.right > x.r.left &&
+                                    y.r.top < x.r.bottom &&
+                                    y.r.bottom > x.r.top;
+                                if (intersects) overlaps.push(`${y.text} x ${x.text}`);
+                            }
+                        }
+                        const clippedBottom = xRects
+                            .filter((x) => x.r.bottom > svgRect.bottom + 1)
+                            .map((x) => x.text);
+                        return { overlaps, clippedBottom };
+                    });
+
+            await expect.poll(check).toEqual({ overlaps: [], clippedBottom: [] });
+        };
+
+        // 1. Ratings tab RatingHistoryChart (official FIDE + game dots).
+        const { card, ratings } = await openRatings(4611578);
+        await assertNoAxisLabelOverlap(ratings, "1850", "1/1/2023");
+
+        // 2. Official-ratings dialog RatingHistoryChart.
+        await card.locator("[data-linked-ratings]").click();
+        const dialog = page.getByRole("dialog");
+        await assertNoAxisLabelOverlap(dialog, "1850", "2023");
+
+        // 3. Ratings tab games-only AreaChart.
+        const unnamed = await openRatings(null);
+        await assertNoAxisLabelOverlap(unnamed.ratings, "1900", "3/12/2023");
+    });
+}

@@ -1,5 +1,6 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
 import dayjs from "dayjs";
+import { useAtomValue } from "jotai";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -41,8 +42,10 @@ import {
   gradientStops,
   linearGradientProps,
   tooltipContentStyle,
+  ratingTimeAxisProps,
   tooltipCursorStyle,
 } from "./RatingsPanel.styles";
+import { fontSizeAtom } from "@/state/atoms";
 import ResultsChart from "./ResultsChart";
 import type { RatingsFilters, RatingsFiltersProps } from "./statisticsFilters";
 import filterClasses from "./StatisticsFilters.module.css";
@@ -126,6 +129,8 @@ function RatingsPanel({
   const [manual, setManual] = useState<{ period: Period; timeline: Period } | null>(null);
   // Carries the chart's plot insets to the slider.
   const panelRef = useRef<HTMLDivElement>(null);
+  const fontSize = useAtomValue(fontSizeAtom);
+  const { tickMargin, height: xAxisHeight, extraChartHeight } = ratingTimeAxisProps(fontSize);
 
   const linkedId = useLinkedRatingId(officialRatings?.system, officialRatings?.playerName ?? "");
   const overTheBoardSystem =
@@ -397,7 +402,7 @@ function RatingsPanel({
               plotInsetsTarget={panelRef}
             />
           ) : (
-            <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT + extraChartHeight}>
               <AreaChart data={ratingData}>
                 <PlotInsetsReporter target={panelRef} />
                 <defs>
@@ -413,6 +418,10 @@ function RatingsPanel({
                   domain={[period.start, period.end]}
                   tickFormatter={formatDate}
                   type="number"
+                  interval="preserveStartEnd"
+                  minTickGap={16}
+                  tickMargin={tickMargin}
+                  height={xAxisHeight}
                 />
                 {/* Sized to its labels, which grow with the text-size setting. */}
                 <YAxis width="auto" domain={playerEloDomain ?? undefined} />
