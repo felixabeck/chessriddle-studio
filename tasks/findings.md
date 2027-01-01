@@ -45260,7 +45260,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The Library has two or three names in Chinese and Turkish, and in Traditional Chinese the same name as a database
 
-* **ID:** f-20261230-96 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-96 · **Status:** handled · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/translation/zh-TW.json:671 (Board.Tabs.Database), :3081 (Home.Library.OpenLibrary), :3319 (Library.Title), :4205 (SideBar.Library); src/translation/zh-CN.json:3081, :3319, :4205; src/translation/tr-TR.json:3218, :3464, :4368; src/components/assistant/topics/zh-TW/library-and-files.md, src/components/assistant/topics/zh-CN/library-and-files.md, src/components/assistant/topics/tr-TR/chessriddle-account.md
@@ -45269,6 +45269,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** zh-CN: 资料库 in all texts that mean Studio's Library page. Turkish: Kütüphane. Keep these two labels as they are: ChessRiddle's website names them in its own text. zh-TW: 棋庫 everywhere for the Library, also in SideBar.Library and Library.Title, and 資料庫 only for a database. Find the texts by the word "Library" in src/translation/en-US.json. The private Library on ChessRiddle (Library.Sync.Off.Overview and the Guide) is the website's page, 棋谱库 in Chinese there. Read the Guide topics of the three languages for sentences that write the word out instead of using the label; their `source:` hash belongs to the English text and does not change.
 * **Proof:** For every English text with "Library" the three catalogues have one word for the page, and in zh-TW it differs from Board.Tabs.Database. Counted by script now.
 * **Prior art:** None. No decision names the Library in other languages.
+
+Fixed in f87bc26a9: zh-TW now calls Studio's Library 棋庫 everywhere (資料庫 only for a database), zh-CN 资料库 and Turkish Kütüphane, in src/translation and the Guide topics; ChessRiddle's private Library on the website keeps 棋譜庫/棋谱库. Proof: new tests in src/i18n.test.ts and src/components/assistant/topics.test.ts; pnpm i18n:check passed for 20 locales; vitest related 665 files passed (17739 tests); pnpm checks:pre-review passed; Claude review-root-cause, review-correctness, review-tests and review-code-quality all APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e57916584e0f993f6d2a3d0677ac5a0a4bd473ce1f939037f8464e71d1e8519a","header_sha256":"bdbd3ad021e9d6133e3f6bcd025b2086ce829e8d6eaf55c2000a0c6119e0fbc0","header_status":"handled","input_sha256":"cf71768646f24e0506a97e593949b2bbbb4de8ab16ec7aa356bfbad7466fe245","kind":"mutation-receipt","operation":"81236334e9ddf2287bb96fa2ad32dbc4cdb81733b60def7e256a2f01c1d76af7","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-96"],"target":"f-20261230-96","v":1} -->
 
 ### Two sentences built around a link are broken in many languages, and one sends the player to a "Users" page that does not exist
 
