@@ -44382,7 +44382,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The phase labels in the report's evaluation chart are too faint to read in every theme, and "Middlegame" and "Endgame" are printed on top of each other when a game starts in an endgame
 
-* **ID:** f-20261230-40 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-40 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/common/EvalChart.tsx:221-228 and :248-269; src/utils/phase.ts:77-97; the sibling that handles it: src/components/panels/analysis/Scoreboard.tsx:72-77.
@@ -44391,6 +44391,12 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** (a) Colour the label apart from the line: a rule in src/components/common/EvalChart.module.css that sets fill on the chart's .recharts-label to --mantine-color-dimmed. Mantine builds the label itself from the line's label text and colour, so an object passed as label does not work. Leave the line colour. (b) Leave out the middlegame line when endgamePly is not later than middlegamePly. Do it in the chart, not in getGamePhases, whose equal plies are pinned by src/utils/tests/phase.test.ts:95-101 and read by the accuracy code in src/utils/chess.ts.
 * **Proof:** An EvalChart test with an endgame start: one phase line, labelled Endgame; the existing two-phase test stays green. Label contrast of at least 4.5:1 measured in light, dark and Dim.
 * **Prior art:** d-20261127-13 keeps the phase markers as lines; this does not touch that. No entry for the overlap or the label colour. Reproduced in the browser on the mocked app with a pasted rook ending that carries evaluations.
+* **Closed:** 2027-01-01, commit 67c8bbcc4 (`fix(report): make the phase labels of the evaluation chart readable`).
+* **Done:** (a) `.recharts-label` in EvalChart.module.css takes `--mantine-color-dimmed`: 5.74:1 in light, 6.89:1 in dark, 7.56:1 in Dim on the card. The label also has a 4px outline in the card's colour, because the evaluation area fills the space behind it when one side is winning. (b) EvalChart leaves out the middlegame line when both phases start on the same move; getGamePhases is unchanged.
+* **Also repaired, seen in the pictures of the same labels:** the endgame label stands at the bottom edge, so phases a few moves apart cannot overlap; a label in the right half of the chart stands before its line, where the svg's edge had cut it off. The unused `.tooltip` rules were removed, which keeps the board route inside its size limit.
+* **Proof:** two e2e tests in all seven game-report projects (both red without the fix) and five unit tests for one phase line, line colour and label position; the whole game-report spec passed with no picture changed.
+* **Rejected:** raising the bundle ceiling; changing getGamePhases, whose equal plies the accuracy code reads; moving the label colour into the line colour.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"278cce976d207d98637ffd0c100171d839173ae172e1103c712c8433eefefe86","header_sha256":"9b3218496ce0ae4236831d327e00c910da35e23cc9a63e3c7bdcbdba10d51412","header_status":"handled","input_sha256":"c64847d244c6f2bdc2affe02d7be5c84afbaab134249811fca2d978937d2f0b7","kind":"mutation-receipt","operation":"b592d8b31138a71d1fc16097eebbb46b4941ce7be534326e668a957f984fa377","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-40"],"target":"f-20261230-40","v":1} -->
 
 ### "Find in FIDE" says "Player not found" before anything was searched, and says the same when the player types a FIDE ID
 
