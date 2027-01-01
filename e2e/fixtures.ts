@@ -321,6 +321,27 @@ export async function waitForTransitionsSettled(page: Page) {
     });
 }
 
+/**
+ * Waits until the Mantine Collapse or Accordion panel around `content` is fully open. Call it before
+ * a click or a geometry read inside a panel that was just opened.
+ *
+ * While the panel grows, Playwright scrolls its clipped content to reach a control, and the growing
+ * height takes that scroll back. The control then moves between aim and click, and the click is lost
+ * (f-20261128-20, f-20270101-10). Waiting for transitions is not enough: the growth starts two
+ * animation frames after the opening click. Mantine drops the inline height once the panel is open.
+ */
+export async function expectCollapseOpened(content: Locator) {
+    await expect
+        .poll(() =>
+            content.evaluate(
+                (element) =>
+                    element.closest<HTMLElement>('[aria-hidden="false"]')?.style.height ??
+                    "no open panel",
+            ),
+        )
+        .toBe("");
+}
+
 /** MoveCell.module.css's gold current-move fill, resolved by moveBackground. */
 export const CURRENT_MOVE_FILL = "color-mix(in srgb, var(--cf-primary) 10%, transparent)";
 

@@ -3,6 +3,7 @@ import {
     chooseColorScheme,
     contrastRatio,
     expect,
+    expectCollapseOpened,
     expectColorScheme,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
@@ -92,6 +93,7 @@ for (const scheme of ["light", "dark", "dim"] as const) {
         await page.getByRole("button", { name: "Settings", exact: true }).click();
         const progressive = page.getByRole("switch", { name: /^Progressive/ });
         const ratings = page.locator(".mantine-RangeSlider-trackContainer");
+        await expectCollapseOpened(progressive);
         await expect(ratings).toHaveCSS("opacity", "1");
         // Progressive picks the rating itself.
         await progressive.click();

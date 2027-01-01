@@ -3,6 +3,7 @@ import {
     closeSelectedWorkspaceTab,
     dragMosaicDivider,
     expect,
+    expectCollapseOpened,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     goToLibrary,
@@ -185,7 +186,7 @@ test("board-focus: a Mantine slider gives the move keys back after a click and a
     const card = page.locator('[data-engine-card-id="focus-engine"]');
     await click(card.getByRole("button", { name: "Settings", exact: true }));
     const slider = page.getByRole("slider", { name: "Size of Hash" });
-    await expect(slider).toBeVisible();
+    await expectCollapseOpened(slider);
     const value = await slider.getAttribute("aria-valuenow");
 
     await slider.click();

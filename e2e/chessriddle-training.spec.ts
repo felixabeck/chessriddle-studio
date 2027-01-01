@@ -26,6 +26,7 @@ import {
     bestMovesPayload,
     closeSelectedWorkspaceTab,
     expect,
+    expectCollapseOpened,
     expectCurrentMoveFrameFits,
     focusWithTab,
     narrowTrainingPanelBesideBoard,
@@ -1707,9 +1708,7 @@ test("offline puzzles wait for the chosen reply speed, set in the puzzle setting
     const slow = offlinePanel.getByRole("radio", { name: "Slow", exact: true });
     await expect(offlinePanel.getByText("Reply speed", { exact: true })).toBeVisible();
     await expect(offlinePanel.getByRole("radio", { name: "Normal", exact: true })).toBeChecked();
-    // Until the panel has finished opening, Mantine keeps `will-change: height` on it and the
-    // controls inside still move away from a click.
-    await expect(offlinePanel.locator(".mantine-Accordion-panel")).toHaveCSS("will-change", "auto");
+    await expectCollapseOpened(slow);
     await offlinePanel
         .locator(".mantine-SegmentedControl-label")
         .filter({ hasText: /^Slow$/ })

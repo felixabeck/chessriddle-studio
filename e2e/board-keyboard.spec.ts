@@ -9,6 +9,7 @@ import {
     dragMosaicDivider,
     drawMark,
     expect,
+    expectCollapseOpened,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     focusByKeyboard,
@@ -545,9 +546,8 @@ for (const scale of [100, 200]) {
                 "♔h6",
                 "♔h8",
             ]);
-            // Mantine removes overflow clipping when the accordion expansion finishes.
             const panel = tablebase.getByRole("region");
-            await expect(panel).toHaveCSS("overflow", "visible");
+            await expectCollapseOpened(panel);
             await expect(panel).toHaveCSS("opacity", "1");
             const cards = tablebase.locator(".mantine-SimpleGrid-root > .mantine-Paper-root");
             await expect(cards).toHaveCount(9);
