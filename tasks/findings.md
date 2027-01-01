@@ -46076,3 +46076,20 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
   * **Proof:** GamePatternEditor.test.tsx requires that no option is in the document before a list is opened, red with the old editor. The e2e test of the editor chooses with the keyboard and the mouse; run in Chromium and, once by hand, in WebKit.
   * **Rejected:** a longer test limit (d-20260901-36). Mounting a list only while it is open: the first arrow press finds no option, so the keyboard needs one press more.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"7bfa09549dcc43d548c707f1d71dce792142c04ac334f15266375925af50fbc6","header_sha256":"5dcaa8cc7e843c448a9efc1d8e1db6d64da05fb51c9af9eb43fe9b597722cb95","header_status":"handled","input_sha256":"21490487b9f6240e37f5ecbea788b383722626bf10b498bd2d4adf50d4e971b1","kind":"mutation-receipt","operation":"64f96c48decf18b585c383d89704f443f31a8b6e3276bbf17ffb7665eb4be4d4","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-07"],"target":"f-20270101-07","v":1} -->
+
+---
+
+## 2027-01-01 — filed through the inbox spool
+
+### The lowest rating on the axis of the rating charts runs into the first date below it
+
+* **ID:** f-20270101-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** e28cce28-2795-4cb6-ae23-6eade967c57a
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2027-01-01, in the snapshots of f-20261230-64.
+* **Where:** src/components/home/ratingSystems/RatingHistoryChart.tsx (XAxis and YAxis); src/components/home/PersonalCardPanels/RatingsPanel.tsx (the chart of the games' ratings).
+* **Defect:** The label of the lowest rating is centred on the axis line, and the first date is centred under the start of that line, so the two touch or overlap. Snapshots that show it: official-ratings-ratings-tab ("1850" on "1/1/2023"), official-ratings-one-kind, and home-ratings-fide-website, where the larger text overlaps clearly.
+* **Failure scenario:** A player opens Ratings: the lowest rating and the first date are partly drawn over each other, and with a larger text size neither reads cleanly.
+* **Fix direction:** Give the time axis a tickMargin and a height that grow with the text size, or start the first date at the axis line instead of centring it there. One setting for both charts.
+* **Proof:** Browser test at 100% and 200% text size: no box of a rating label intersects the box of a date label on either chart. Snapshots with these charts move.
+* **Prior art:** f-20261230-65 made the rating axis as wide as its labels; f-20261230-64 changed only the colours.
