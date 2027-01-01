@@ -218,7 +218,7 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             group: "look",
             title: t("Settings.Appearance.BoardImage"),
             description: t("Settings.Appearance.BoardImage.Desc"),
-            keywords: ["board", "image", "texture"],
+            keywords: ["board", "image", "texture", "color", "colour"],
             shown: true,
         },
         {
@@ -624,7 +624,7 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             category: "general",
             title: t("Settings.Appearance.Theme"),
             description: t("Settings.Appearance.Theme.Desc"),
-            keywords: ["theme", "dark", "light", "color"],
+            keywords: ["theme", "dark", "light", "mode", "color", "colour"],
             shown: true,
         },
         {

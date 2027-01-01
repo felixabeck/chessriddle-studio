@@ -1,11 +1,19 @@
 import { Box, Center, SegmentedControl, useMantineColorScheme } from "@mantine/core";
 import { useContext } from "react";
 import { useAtom } from "jotai";
-import { Monitor, Moon, Sun, SunDim } from "lucide-react";
+import { type LucideIcon, Monitor, Moon, Sun, SunDim } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { themeVariantAtom } from "@/state/atoms";
 import { type ThemeChoice, themeChoiceOf, themeChoiceParts } from "@/state/themeChoice";
 import { SettingLabelContext } from "./SettingsLayout";
+import { themeOptions } from "./settingsOptions";
+
+const THEME_ICONS: Record<ThemeChoice, LucideIcon> = {
+  auto: Monitor,
+  light: Sun,
+  dark: Moon,
+  dim: SunDim,
+};
 
 export default function ThemeButton() {
   const { t } = useTranslation();
@@ -26,44 +34,18 @@ export default function ThemeButton() {
           setColorScheme(parts.scheme);
           if (parts.variant) setVariant(parts.variant);
         }}
-        data={[
-          {
-            value: "auto",
+        data={themeOptions(t).map(({ value: choice, label: name }) => {
+          const Icon = THEME_ICONS[choice];
+          return {
+            value: choice,
             label: (
               <Center>
-                <Monitor size="1rem" strokeWidth={2} />
-                <Box ml={10}>{t("Settings.Appearance.Theme.Auto")}</Box>
+                <Icon size="1rem" strokeWidth={2} />
+                <Box ml={10}>{name}</Box>
               </Center>
             ),
-          },
-          {
-            value: "light",
-            label: (
-              <Center>
-                <Sun size="1rem" strokeWidth={2} />
-                <Box ml={10}>{t("Settings.Appearance.Theme.Light")}</Box>
-              </Center>
-            ),
-          },
-          {
-            value: "dark",
-            label: (
-              <Center>
-                <Moon size="1rem" strokeWidth={2} />
-                <Box ml={10}>{t("Settings.Appearance.Theme.Dark")}</Box>
-              </Center>
-            ),
-          },
-          {
-            value: "dim",
-            label: (
-              <Center>
-                <SunDim size="1rem" strokeWidth={2} />
-                <Box ml={10}>{t("Settings.Appearance.Theme.Dim")}</Box>
-              </Center>
-            ),
-          },
-        ]}
+          };
+        })}
       />
     </Box>
   );

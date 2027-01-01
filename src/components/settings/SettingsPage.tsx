@@ -17,16 +17,11 @@ import { notifications } from "@mantine/notifications";
 import { Search } from "lucide-react";
 import { useLoaderData, useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import { changeLocale } from "@/i18n";
-import {
-  formatPieceLetters,
-  localePieceLetters,
-  type MoveNotationType,
-  offersEnglishLetters,
-} from "@/utils/moveNotation";
+import type { MoveNotationType } from "@/utils/moveNotation";
 import { runFolderSwitch } from "./folderSwitch";
 import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
@@ -40,7 +35,6 @@ import {
   defaultPanelTabAtom,
   defaultRepertoirePanelTabAtom,
   effectivePanelTab,
-  offeredPanelTabs,
   type DefaultPanelTab,
   type DefaultRepertoirePanelTab,
   engineStartModeAtom,
@@ -154,6 +148,8 @@ import {
   type SettingId,
   type NestedSettingSwitch,
 } from "./settingsDescription";
+import { settingOptions } from "./settingsOptions";
+import { searchSettings } from "./settingsSearch";
 import SettingsSelect from "./SettingsSelect";
 import SettingsSwitch from "./SettingsSwitch";
 import SoundSelect from "./SoundSelect";
@@ -223,31 +219,6 @@ export async function loadPgnDirectoryStatus(fileWorkspace: FileWorkspaceHandle 
   if (!workspace) throw new Error("no workspace");
   return tauri.getFileFolderStatus(workspace);
 }
-
-const LANGUAGE_COLLATOR = new Intl.Collator("en", { sensitivity: "base" });
-
-const LANGUAGE_OPTIONS = [
-  { value: "be_BY", label: "Беларуская" },
-  { value: "id_ID", label: "Bahasa Indonesia" },
-  { value: "zh_CN", label: "简体中文" },
-  { value: "zh_TW", label: "繁體中文" },
-  { value: "nl_NL", label: "Nederlands" },
-  { value: "en_GB", label: "English (UK)" },
-  { value: "en_US", label: "English (US)" },
-  { value: "fr_FR", label: "Français" },
-  { value: "pl_PL", label: "Polski" },
-  { value: "nb_NO", label: "Norsk bokmål" },
-  { value: "pt_PT", label: "Português" },
-  { value: "ru_RU", label: "Русский" },
-  { value: "es_ES", label: "Español" },
-  { value: "it_IT", label: "Italiano" },
-  { value: "uk_UA", label: "Українська" },
-  { value: "tr_TR", label: "Türkçe" },
-  { value: "hi_IN", label: "हिन्दी" },
-  { value: "ko_KR", label: "한국어" },
-  { value: "ja_JP", label: "日本語" },
-  { value: "de_DE", label: "Deutsch" },
-].sort((a, b) => LANGUAGE_COLLATOR.compare(a.label, b.label));
 
 export default function Page() {
   const { t, i18n } = useTranslation();
@@ -356,17 +327,11 @@ export default function Page() {
     [t, coachEnabled, spellCheckDictionaryMissing],
   );
 
-  const defaultPanelChoices = useMemo(() => {
-    const labels: Record<DefaultPanelTab, string> = {
-      info: t("Board.Tabs.Info"),
-      analysis: t("Board.Tabs.Analysis"),
-      report: t("Board.Analysis.Report"),
-      database: t("Board.Tabs.Database"),
-      annotate: t("Board.Tabs.Annotate"),
-      coach: t("Board.Tabs.Coach"),
-    };
-    return offeredPanelTabs(coachEnabled).map((value) => ({ label: labels[value], value }));
-  }, [t, coachEnabled]);
+  const language = i18n.resolvedLanguage || i18n.language || "en-US";
+  const options = useMemo(
+    () => settingOptions(t, { language, moveNotationType, coachEnabled }),
+    [t, language, moveNotationType, coachEnabled],
+  );
 
   const settingControls: Record<SettingId, () => React.ReactNode> = useMemo(
     () => ({
@@ -385,36 +350,17 @@ export default function Page() {
       ),
       arrows: () => <SettingsSwitch atom={showArrowsAtom} />,
       "variation-arrows": () => <SettingsSwitch atom={showVariationArrowsAtom} />,
-      "move-notation": () => {
-        const language = i18n.resolvedLanguage || i18n.language;
-        const languageLetters = localePieceLetters(language);
-        return (
-          <SettingsSelect
-            data={[
-              {
-                label: t("Settings.MoveNotation.Letters", {
-                  letters: formatPieceLetters(languageLetters),
-                }),
-                value: "letters",
-              },
-              ...(offersEnglishLetters(language, moveNotationType)
-                ? [{ label: t("Settings.MoveNotation.EnglishLetters"), value: "english" }]
-                : []),
-              { label: t("Settings.MoveNotation.Symbols"), value: "symbols" },
-            ]}
-            allowDeselect={false}
-            value={moveNotationType}
-            onChange={(val) => setMoveNotationType(val as MoveNotationType)}
-          />
-        );
-      },
+      "move-notation": () => (
+        <SettingsSelect
+          data={options["move-notation"]}
+          allowDeselect={false}
+          value={moveNotationType}
+          onChange={(val) => setMoveNotationType(val as MoveNotationType)}
+        />
+      ),
       "move-method": () => (
         <SettingsSelect
-          data={[
-            { label: t("Settings.MoveMethod.Drag"), value: "drag" },
-            { label: t("Settings.MoveMethod.Click"), value: "select" },
-            { label: t("Settings.MoveMethod.Both"), value: "both" },
-          ]}
+          data={options["move-method"]}
           allowDeselect={false}
           value={moveMethod}
           onChange={(val) => setMoveMethod(val as "drag" | "select" | "both")}
@@ -426,12 +372,7 @@ export default function Page() {
       "auto-promote": () => <SettingsSwitch atom={autoPromoteAtom} />,
       coordinates: () => (
         <SettingsSelect
-          data={[
-            { label: t("Settings.Coordinates.None"), value: "no" },
-            { label: t("Settings.Coordinates.Edge"), value: "edge" },
-            { label: t("Settings.Coordinates.All"), value: "all" },
-            { label: t("Settings.Coordinates.Outside"), value: "outside" },
-          ]}
+          data={options.coordinates}
           allowDeselect={false}
           value={showCoordinates}
           onChange={(val) => setShowCoordinates(val as CoordinateMode)}
@@ -439,12 +380,7 @@ export default function Page() {
       ),
       "animation-speed": () => (
         <SettingsSelect
-          data={[
-            { label: t("Settings.AnimationSpeed.Off"), value: "off" },
-            { label: t("Settings.AnimationSpeed.Fast"), value: "fast" },
-            { label: t("Settings.AnimationSpeed.Normal"), value: "normal" },
-            { label: t("Settings.AnimationSpeed.Slow"), value: "slow" },
-          ]}
+          data={options["animation-speed"]}
           allowDeselect={false}
           value={animationSpeed}
           onChange={(val) => setAnimationSpeed(val as BoardAnimationSpeed)}
@@ -464,11 +400,7 @@ export default function Page() {
       "choose-variation": () => <SettingsSwitch atom={chooseVariationAtom} />,
       "material-display": () => (
         <SettingsSelect
-          data={[
-            { label: t("Settings.MaterialDisplay.Diff"), value: "diff" },
-            { label: t("Settings.MaterialDisplay.All"), value: "all" },
-            { label: t("Settings.MaterialDisplay.None"), value: "none" },
-          ]}
+          data={options["material-display"]}
           allowDeselect={false}
           value={materialDisplay}
           onChange={(val) => setMaterialDisplay(val as MaterialDisplay)}
@@ -477,7 +409,7 @@ export default function Page() {
       "hide-preview-moves": () => <SettingsSwitch atom={hidePreviewMovesAtom} />,
       "default-panel-tab": () => (
         <SettingsSelect
-          data={defaultPanelChoices}
+          data={options["default-panel-tab"]}
           allowDeselect={false}
           value={effectivePanelTab(defaultPanelTab, coachEnabled)}
           onChange={(val) => setDefaultPanelTab(val as DefaultPanelTab)}
@@ -485,10 +417,7 @@ export default function Page() {
       ),
       "default-repertoire-panel-tab": () => (
         <SettingsSelect
-          data={[
-            { label: t("Board.Tabs.Repertoire"), value: "repertoire" },
-            ...defaultPanelChoices,
-          ]}
+          data={options["default-repertoire-panel-tab"]}
           allowDeselect={false}
           value={effectivePanelTab(defaultRepertoirePanelTab, coachEnabled)}
           onChange={(val) => setDefaultRepertoirePanelTab(val as DefaultRepertoirePanelTab)}
@@ -496,11 +425,7 @@ export default function Page() {
       ),
       "engine-start": () => (
         <SettingsSelect
-          data={[
-            { label: t("Settings.EngineStart.LastUsed"), value: "lastUsed" },
-            { label: t("Settings.EngineStart.Off"), value: "off" },
-            { label: t("Settings.EngineStart.AllLoaded"), value: "allLoaded" },
-          ]}
+          data={options["engine-start"]}
           allowDeselect={false}
           value={engineStartMode}
           onChange={(val) => setEngineStartMode(val as EngineStartMode)}
@@ -517,8 +442,8 @@ export default function Page() {
       language: () => (
         <SettingsSelect
           allowDeselect={false}
-          data={LANGUAGE_OPTIONS}
-          value={(i18n.resolvedLanguage || i18n.language || "en-US").replace("-", "_")}
+          data={options.language}
+          value={language.replace("-", "_")}
           onChange={(val) => {
             void changeLocale(val?.replace("_", "-") || "en-US");
           }}
@@ -527,16 +452,7 @@ export default function Page() {
       "title-bar": () => (
         <SettingsSelect
           allowDeselect={false}
-          data={[
-            {
-              value: "Native",
-              label: t("Settings.Appearance.TitleBar.Native"),
-            },
-            {
-              value: "Custom",
-              label: t("Settings.Appearance.TitleBar.Custom"),
-            },
-          ]}
+          data={options["title-bar"]}
           value={isNative ? "Native" : "Custom"}
           onChange={(val) => setIsNative(val === "Native")}
         />
@@ -570,10 +486,7 @@ export default function Page() {
       "practice-grading": () => (
         <SettingsSelect
           allowDeselect={false}
-          data={[
-            { label: t("Settings.Repertoire.Grading.Automatic"), value: "auto" },
-            { label: t("Settings.Repertoire.Grading.Manual"), value: "manual" },
-          ]}
+          data={options["practice-grading"]}
           aria-label={t("Settings.Repertoire.Grading")}
           value={practiceGrading}
           onChange={(val) => {
@@ -725,7 +638,8 @@ export default function Page() {
     }),
     [
       t,
-      i18n,
+      language,
+      options,
       moveNotationType,
       moveMethod,
       isNative,
@@ -743,7 +657,6 @@ export default function Page() {
       setAnimationSpeed,
       setMaterialDisplay,
       coachEnabled,
-      defaultPanelChoices,
       defaultPanelTab,
       setDefaultPanelTab,
       defaultRepertoirePanelTab,
@@ -833,21 +746,10 @@ export default function Page() {
     }));
   }, [categoryGroups, categoryInfo, t]);
 
-  const filteredSettings = useMemo(() => {
-    if (!searchQuery.trim()) return null;
-    const query = searchQuery.toLowerCase();
-    return settings.filter((setting) => {
-      const groupTitle = setting.group ? settingContentGroupTitle(t, setting.group) : "";
-      return (
-        setting.title.toLowerCase().includes(query) ||
-        setting.description.toLowerCase().includes(query) ||
-        categoryInfo[setting.category].title.toLowerCase().includes(query) ||
-        groupTitle.toLowerCase().includes(query) ||
-        setting.id.toLowerCase().includes(query) ||
-        setting.keywords.some((kw) => kw.toLowerCase().includes(query))
-      );
-    });
-  }, [searchQuery, settings, categoryInfo, t]);
+  const searchResults = useMemo(
+    () => searchSettings(t, { query: searchQuery, settings, options, coachEnabled }),
+    [t, searchQuery, settings, options, coachEnabled],
+  );
 
   const revealNestedId =
     highlightedSettingId && nestedSettingSwitch(highlightedSettingId)
@@ -864,7 +766,7 @@ export default function Page() {
   const isSettingRowVisible = (setting: SettingDescription) => {
     const parent = nestedSettingSwitch(setting.id);
     if (parent === null) return true;
-    if (filteredSettings) return true;
+    if (searchResults) return true;
     if (nestingSwitchOn[parent]) return true;
     return revealNestedId === setting.id;
   };
@@ -879,7 +781,7 @@ export default function Page() {
     return Boolean(targetSetting && categories.includes(targetSetting.category));
   }, [navigationRequest, categories, settings]);
 
-  const isSearchView = filteredSettings !== null;
+  const isSearchView = searchResults !== null;
   useRememberedScroll({
     memory: settingsScroll,
     scrollKey: settingsScrollKeyId(
@@ -940,7 +842,7 @@ export default function Page() {
   ]);
 
   useEffect(() => {
-    if (!pendingScroll || filteredSettings) return;
+    if (!pendingScroll || searchResults) return;
     if (effectiveCategory !== pendingScroll.category) return;
     const row = pageRef.current?.querySelector<HTMLElement>(
       `[data-setting-id="${pendingScroll.settingId}"]`,
@@ -952,7 +854,7 @@ export default function Page() {
     }
     row.scrollIntoView?.({ block: "center", behavior: "auto" });
     setPendingScroll(null);
-  }, [pendingScroll, filteredSettings, effectiveCategory]);
+  }, [pendingScroll, searchResults, effectiveCategory]);
 
   const renderSettingRow = (setting: SettingDescription, highlight = false) => (
     <SettingRow
@@ -979,9 +881,9 @@ export default function Page() {
   );
 
   const renderSearchResults = () => {
-    if (!filteredSettings) return null;
+    if (!searchResults) return null;
 
-    if (filteredSettings.length === 0) {
+    if (searchResults.count === 0) {
       return (
         <Card withBorder className={`${shellClasses.card} ${classes.card} wrap-anywhere`} w="100%">
           <Text c="dimmed" ta="center">
@@ -991,24 +893,41 @@ export default function Page() {
       );
     }
 
-    const groupedSettings: { label: string; emoji: string; settings: SettingDescription[] }[] = [];
-    for (const setting of filteredSettings) {
-      const label = settingSearchGroupLabel(t, setting);
-      const last = groupedSettings.at(-1);
-      if (last && last.label === label) {
-        last.settings.push(setting);
-      } else {
-        groupedSettings.push({
-          label,
-          emoji: SETTING_CATEGORY_EMOJI[setting.category],
-          settings: [setting],
-        });
+    const groups: { label: string; emoji: string; content: React.ReactNode[] }[] = [];
+    const addResult = (category: SettingCategory, label: string, content: React.ReactNode) => {
+      const last = groups.at(-1);
+      if (last?.label === label) last.content.push(content);
+      else groups.push({ label, emoji: SETTING_CATEGORY_EMOJI[category], content: [content] });
+    };
+    for (const category of categories) {
+      const title = categoryInfo[category].title;
+      if (category === "coach" && searchResults.connections) {
+        addResult(category, title, <CoachConnections key="connections" />);
+      }
+      for (const setting of searchResults.settings) {
+        if (setting.category !== category) continue;
+        addResult(category, settingSearchGroupLabel(t, setting), renderSettingRow(setting));
+      }
+      if (category !== "keybinds") continue;
+      for (const { id, actions } of searchResults.keybindGroups) {
+        addResult(
+          category,
+          `${title} · ${keybindGroupTitle(t, id)}`,
+          <Fragment key={id}>{renderKeybindTable(actions)}</Fragment>,
+        );
+      }
+      if (searchResults.drawing) {
+        addResult(
+          category,
+          title,
+          <DrawingKeybinds key="drawing" titleClassName={classes.title} />,
+        );
       }
     }
 
     return (
       <Card withBorder className={`${shellClasses.card} ${classes.card} wrap-anywhere`} w="100%">
-        {groupedSettings.map(({ label, emoji, settings: groupSettings }, index) => (
+        {groups.map(({ label, emoji, content }, index) => (
           <div key={label} data-search-group={label}>
             <Group gap="xs" mt={index === 0 ? 0 : "md"} mb="xs">
               <span aria-hidden="true" className={shellClasses.sectionEmoji}>
@@ -1018,7 +937,7 @@ export default function Page() {
                 {label}
               </Text>
             </Group>
-            {groupSettings.map((setting) => renderSettingRow(setting))}
+            {content}
           </div>
         ))}
       </Card>
@@ -1175,10 +1094,10 @@ export default function Page() {
         />
         {/* Stays mounted, so that a screen reader announces what a search changes on the page. */}
         <VisuallyHidden role="status" data-deliberate-crop>
-          {filteredSettings && t("Settings.Search.Results", { count: filteredSettings.length })}
+          {searchResults && t("Settings.Search.Results", { count: searchResults.count })}
         </VisuallyHidden>
       </Group>
-      {filteredSettings ? (
+      {searchResults ? (
         <ScrollArea flex={1} px="md" viewportRef={searchViewportRef}>
           <div className={classes.panel}>{renderSearchResults()}</div>
           <Text size="xs" c="dimmed" ta="right" py="md">

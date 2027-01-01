@@ -39,7 +39,11 @@ import { catalogueI18n } from "@/tests/catalogues";
 import { installInlineComputedStyleStub } from "@/tests/computedStyle";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
-import { describeSettings } from "./settingsDescription";
+import {
+  describeSettings,
+  settingCategoryTitle,
+  type SettingCategory,
+} from "./settingsDescription";
 import Page, { loadPgnDirectoryStatus } from "./SettingsPage";
 import { ensureFileWorkspace } from "@/utils/files";
 import classes from "./SettingsPage.module.css";
@@ -652,8 +656,13 @@ test("the search tells a screen reader how many settings it found", async () => 
   expect(status.className).toContain(VisuallyHidden.classes.root);
   expect(status.textContent).toBe("");
   await searchSettings(host, "Settings.");
-  const rows = host.querySelectorAll("[data-setting-id]").length;
-  expect(rows).toBeGreaterThan(1);
+  expect(host.querySelectorAll("[data-setting-id]").length).toBeGreaterThan(1);
+  // Each setting, each shortcut and the table of drawing modifiers is one result.
+  const shortcuts = [...host.querySelectorAll("td:first-child")].filter((cell) =>
+    cell.textContent.startsWith("Settings.Keybinds.Actions."),
+  );
+  expect(shortcuts.length).toBeGreaterThan(1);
+  const rows = host.querySelectorAll("[data-setting-id]").length + shortcuts.length + 1;
   // The same element all along: a status that appears with its text is not announced.
   expect(status.isConnected).toBe(true);
   expect(status.textContent).toBe(`Settings.Search.Results ${rows}`);
@@ -662,6 +671,57 @@ test("the search tells a screen reader how many settings it found", async () => 
   await searchSettings(host, "");
   expect(status.isConnected).toBe(true);
   expect(status.textContent).toBe("");
+});
+
+test("the search shows matching shortcuts under their headings and the drawing modifiers", async () => {
+  const { host } = await renderSettingsPage();
+  await searchSettings(host, "NEW_TAB ");
+  const groups = [...host.querySelectorAll("[data-search-group]")];
+  expect(groups.map((group) => group.getAttribute("data-search-group"))).toEqual([
+    "Settings.Keybinds · Settings.Keybinds.Group.TabsFiles",
+  ]);
+  expect(groups[0].querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(groups[0].textContent).toContain("Settings.Keybinds.Actions.NEW_TAB");
+
+  await searchSettings(host, "Settings.Drawing");
+  expect(host.querySelector('[data-testid="drawing-color-green"]')).not.toBeNull();
+});
+
+test("the search finds a row by the name of one of its options", async () => {
+  const { host } = await renderSettingsPage();
+  await searchSettings(host, "Theme.Dim");
+  expect(
+    [...host.querySelectorAll("[data-setting-id]")].map((row) =>
+      row.getAttribute("data-setting-id"),
+    ),
+  ).toEqual(["theme"]);
+});
+
+test("search results follow the order of the category list", async () => {
+  coach.enabled = true;
+  const { host } = await renderSettingsPage();
+  const categories = tabIds(host).map((category) =>
+    settingCategoryTitle(translation.identity, category as SettingCategory),
+  );
+  await searchSettings(host, "Settings.");
+  const found = [...host.querySelectorAll("[data-search-group]")].map(
+    (group) => group.getAttribute("data-search-group")!.split(" · ")[0],
+  );
+  expect([...new Set(found)]).toEqual(categories);
+});
+
+test("the search shows the connections above the AI rows, or alone", async () => {
+  coach.enabled = true;
+  const { host } = await renderSettingsPage();
+  await searchSettings(host, "Settings.AI");
+  const group = host.querySelector('[data-search-group="Settings.AI"]')!;
+  const connections = group.querySelector('[data-testid="coach-connections"]')!;
+  const row = group.querySelector('[data-setting-id="coach-model"]')!;
+  expect(connections.compareDocumentPosition(row)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+  await searchSettings(host, "api key");
+  expect(host.querySelector('[data-testid="coach-connections"]')).not.toBeNull();
+  expect(host.querySelector("[data-setting-id]")).toBeNull();
 });
 
 test("a build without the Coach shows no Coach category, row or search result", async () => {

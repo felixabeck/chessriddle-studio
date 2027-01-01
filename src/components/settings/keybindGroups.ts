@@ -1,5 +1,6 @@
 import type { KeybindActionId } from "@/state/keybinds";
 import { emojiOf } from "@/components/common/iconCatalog";
+import type { DrawingColor } from "@/utils/drawings";
 import type { SettingsTranslator } from "./settingsDescription";
 
 /** Drawing-on-the-board heading; the same concept as Board → Arrows & drawing. */
@@ -146,4 +147,16 @@ export function groupedKeybindActions(coachEnabled: boolean): {
         ...group,
         actions: group.actions.filter((action) => coachEnabled || action !== "COACH_TAB"),
     }));
+}
+
+/** The drawing colours as the table of drawing modifiers names them. */
+export function drawingColorNames(t: SettingsTranslator): Record<DrawingColor, string> {
+    return {
+        green: t("Settings.Drawing.Green"),
+        red: t("Settings.Drawing.Red"),
+        blue: t("Settings.Drawing.Blue"),
+        yellow: t("Settings.Drawing.Yellow"),
+        orange: t("Settings.Drawing.Orange"),
+        cyan: t("Settings.Drawing.Cyan"),
+    };
 }

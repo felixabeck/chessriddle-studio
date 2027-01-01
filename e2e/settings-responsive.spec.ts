@@ -378,6 +378,33 @@ test("settings-responsive: retired Anarchy setting is absent from search", async
     await capture("settings-retired-search");
 });
 
+test("settings-responsive: search shows shortcuts, drawing modifiers and themes", async ({
+    page,
+    assertNoHorizontalOverflow,
+    capture,
+}) => {
+    await page.goto("/settings");
+
+    const search = page.getByPlaceholder("Search", { exact: true });
+    const group = (label: string) => page.locator(`[data-search-group="${label}"]`);
+
+    await search.fill("dark mode");
+    await expect(group("General").getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+    await capture("settings-search-theme");
+
+    await search.fill("shortcuts ");
+    await expect(group("Shortcuts · Tabs & Files")).toContainText("New tab");
+    await expect(group("Shortcuts").getByText("Green", { exact: true })).toBeAttached();
+    await assertNoHorizontalOverflow();
+    await assertPageNotClipped(page);
+    await capture("settings-search-shortcuts");
+
+    await search.fill("drawing orange");
+    await expect(group("Shortcuts").getByText("Orange", { exact: true })).toBeVisible();
+    await assertPageNotClipped(page);
+    await capture("settings-search-drawing");
+});
+
 // The page-wide clipping check proves the 320px layout, so each of its rules is pinned here on a
 // synthetic page: one case per rule, so dropping any rule turns exactly its case red.
 const text = "<span style='white-space: nowrap'>An unbreakable line of text</span>";
