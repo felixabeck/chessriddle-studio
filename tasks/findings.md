@@ -45836,7 +45836,7 @@ Fixed in 1976e6fc2: passed isField to both PlayerSearchInput fields in GameTable
 
 ### The Rust test of a restored repertoire's practice progress fails in CI, and the `rust` job is red
 
-* **ID:** f-20261231-04 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-04 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 7110a6b5-695e-4761-9efa-e7c9f2e1d9df
 * **Impact class:** tooling
 * **CI run:** 52921589537
@@ -45847,6 +45847,9 @@ Fixed in 1976e6fc2: passed isField to both PlayerSearchInput fields in GameTable
 * **Failure scenario:** The `rust` job is red, so every code push from every session is refused until it is green.
 * **Fix direction:** Find out whether the restore or the test's setup depends on timing or on the file system of the runner, and repair that cause.
 * **Proof:** The test passes repeatedly, also under load, and the `rust` job is green.
+* **Done:** 2027-01-01, repaired by 1fd1ccf90 (2026-12-31), which named the CI run but did not close this entry. Cause: ext4 can give a new file the inode of the file deleted just before it. The registry then took the repertoire restored under its old name for the removed one, so the copy kept the old practice key and its progress was reported missing. This was a defect of the application, not only of the test. Creating a PGN file now drops the registry entries of its path that carry the new file's identity. `a_restored_file_with_the_inode_of_the_removed_one_is_still_a_new_file` forces both cases, the same inode and another one.
+* **Checked:** both tests passed in 26 of 26 completed repeats on ext4, 18 of them beside the other tests of the module. The `rust` job is green in every completed run among the newest 60 `Test` runs, 26f148c0e to 3ef1a4017, all of which contain the repair.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"02b28ffeab8fa04feeb35bf577f01783e6aa200610c0478a08b69c4b8e5a855d","header_sha256":"60f3c969cb791c3fb5f937ef1afbb5d808f9e40db0a2dadc30b535dd948e5dde","header_status":"handled","input_sha256":"1ab0f591950aa769b1fc9013d2bed7627e190dec81d9513b5fce38f9c77ae175","kind":"mutation-receipt","operation":"da5e1fd3cc56bbf9d56ae1e71a5de630e94681bf130bbd628d7f5bb3ed48ee0f","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-04"],"target":"f-20261231-04","v":1} -->
 
 ---
 
