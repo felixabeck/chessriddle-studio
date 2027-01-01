@@ -6,6 +6,7 @@ import {
     expect,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
+    moveBackground,
     newWorkspaceTabButton,
     playBoardMove,
     preserveStorageForReload,
@@ -435,6 +436,9 @@ test("repertoire-single-tree: moves beside the repertoire that reach a known pos
     await playBoardMove(page, board, "c7", "c5");
     const notice = page.locator('[data-read-moves="transposition"]');
     await expect(notice).toContainText("1... d6 2. Nf3 c5 leads to a position of the repertoire.");
+    // Gold of the theme, not Mantine's black tint for a colour it does not know.
+    const tint = await moveBackground(notice, "var(--mantine-color-gold-light)");
+    expect(tint.actual).toBe(tint.expected);
     // The board is back in the repertoire: its line is 1. e4 c5 2. Nf3 d6.
     await expect(notation.locator("[data-trial-move]")).toHaveCount(0);
     for (const san of ["e4", "c5", "Nf3", "d6"]) {

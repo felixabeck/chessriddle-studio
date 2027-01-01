@@ -249,7 +249,7 @@ export function ReadMovesNotice({ store }: { store: TreeStore }) {
   return (
     <Alert
       variant="light"
-      color={line ? "warning" : "primary"}
+      color={line ? "warning" : "gold"}
       py={6}
       px="sm"
       radius={0}

@@ -3789,7 +3789,12 @@ test("Coach's notes on the Profile section show the notes with mark, change list
     await expect(page.getByTestId("notebook-tab-coachNote")).toHaveCount(0);
     await expect(page.getByTestId("notebook-entry-card-cn-1")).toHaveCount(1);
     await expect(page.getByTestId("notebook-entry-card-cn-1")).toBeVisible();
-    await expect(page.getByTestId("notebook-coach-badge-cn-1")).toBeVisible();
+    const coachBadge = page.getByTestId("notebook-coach-badge-cn-1");
+    await expect(coachBadge).toBeVisible();
+    // A colour the theme does not have leaves the mark as loose capitals: no fill, no border.
+    await expect(coachBadge).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(coachBadge).toHaveCSS("border-top-style", "solid");
+    await expect(coachBadge).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
     await expect(page.getByTestId("coach-profile-tab-notes")).toHaveAttribute(
         "aria-selected",
         "true",

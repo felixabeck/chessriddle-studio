@@ -323,7 +323,7 @@ export async function waitForTransitionsSettled(page: Page) {
 /** MoveCell.module.css's gold current-move fill, resolved by moveBackground. */
 export const CURRENT_MOVE_FILL = "color-mix(in srgb, var(--cf-primary) 10%, transparent)";
 
-/** The background a move cell has now, and the one `expression` resolves to beside it. */
+/** The background an element (a move cell, a notice) has now, and the one `expression` resolves to beside it. */
 export async function moveBackground(move: Locator, expression: string) {
     return move
         .evaluate((cell, expression) => {

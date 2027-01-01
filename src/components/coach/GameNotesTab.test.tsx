@@ -14,6 +14,7 @@ import type {
 } from "@/bindings";
 import { NotebookCommandError } from "@/platform/coach";
 import { NOTEBOOK_MAX_SEARCH_CHARS } from "@/utils/coach/notebook";
+import { createAppTheme } from "@/styles/theme";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import {
   coachGameNoteOpenRequestAtom,
@@ -287,6 +288,8 @@ function makeEntriesResult(entries: NotebookEntry[]): NotebookListResult {
   };
 }
 
+const theme = createAppTheme({ spellCheck: true, fontSize: 100 });
+
 function ControlledNotebookSection({ onNavigateToBoard }: { onNavigateToBoard?: () => void }) {
   const [kind, setKind] = useAtom(coachNotebookKindAtom);
   return (
@@ -307,7 +310,7 @@ async function renderSection(
   store.set(coachNotebookShowArchivedAtom, false);
   await act(async () => {
     root.render(
-      <MantineProvider env="test">
+      <MantineProvider env="test" theme={theme}>
         <Provider store={store}>
           <ControlledNotebookSection onNavigateToBoard={onNavigateToBoard} />
         </Provider>
@@ -403,12 +406,19 @@ describe("Game notes tab (G5, G7)", () => {
     );
     await renderSection("gameNote");
     const key = (k: string) => k.repeat(64);
-    expect(
-      host.querySelector(`[data-testid="game-note-coach-badge-${key("c")}"]`)?.textContent,
-    ).toBe("Coach.Notebook.Badge.WrittenByCoach");
-    expect(
-      host.querySelector(`[data-testid="game-note-coach-changed-badge-${key("d")}"]`)?.textContent,
-    ).toBe("Coach.Notebook.Badge.ChangedByCoach");
+    const written = host.querySelector<HTMLElement>(
+      `[data-testid="game-note-coach-badge-${key("c")}"]`,
+    )!;
+    const edited = host.querySelector<HTMLElement>(
+      `[data-testid="game-note-coach-changed-badge-${key("d")}"]`,
+    )!;
+    expect(written.textContent).toBe("Coach.Notebook.Badge.WrittenByCoach");
+    expect(edited.textContent).toBe("Coach.Notebook.Badge.ChangedByCoach");
+    // Gold pills: a colour the theme does not have leaves a badge without fill and border.
+    for (const badge of [written, edited]) {
+      expect(badge.dataset.variant).toBe("light");
+      expect(badge.style.getPropertyValue("--cf-badge-tone")).toBe("var(--cf-primary)");
+    }
     expect(host.querySelector(`[data-testid="game-note-coach-badge-${key("e")}"]`)).toBeNull();
     expect(
       host.querySelector(`[data-testid="game-note-coach-changed-badge-${key("e")}"]`),

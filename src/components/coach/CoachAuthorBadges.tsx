@@ -25,7 +25,7 @@ export function CoachAuthorBadges({
         <Badge
           size="sm"
           variant="light"
-          color="primary"
+          color="gold"
           data-testid={`${testIdPrefix}-coach-badge-${id}`}
         >
           {t("Coach.Notebook.Badge.WrittenByCoach")}
@@ -35,7 +35,7 @@ export function CoachAuthorBadges({
         <Badge
           size="sm"
           variant="light"
-          color="primary"
+          color="gold"
           data-testid={`${testIdPrefix}-coach-changed-badge-${id}`}
         >
           {t("Coach.Notebook.Badge.ChangedByCoach")}
