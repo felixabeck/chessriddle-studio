@@ -44773,7 +44773,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The axis labels of the rating and games charts are nearly unreadable in Dark and Dim, while their gridlines are glaring
 
-* **ID:** f-20261230-64 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-64 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/home/PersonalCardPanels/OverviewPanel.tsx:358-368; src/components/home/PersonalCardPanels/RatingsPanel.tsx:396-404; src/components/home/ratingSystems/RatingHistoryChart.tsx:117-135; the place for the repair: src/styles/global.css. The history chart is used in the Ratings tab and in the FIDE dialog, src/components/common/FideInfo.tsx.
@@ -44782,6 +44782,10 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** One rule for all Recharts charts in src/styles/global.css: .recharts-cartesian-axis-tick-value gets fill var(--mantine-color-dimmed); .recharts-cartesian-axis-line and .recharts-cartesian-axis-tick-line get stroke var(--cf-border-strong); the lines in .recharts-cartesian-grid get stroke var(--mantine-color-default-border). CSS wins over the SVG attributes Recharts writes, so no axis needs a property, and a new chart is right from the start. Remove the stroke with the undefined variable in OverviewPanel.tsx. The faint phase labels of the evaluation chart are a different case (the label takes the line's colour) and need their own rule. Light labels keep their exact grey.
 * **Proof:** Computed label contrast of at least 4.5:1 on all three charts in Light, Dark and Dim. With the label rule added to the running page it was 5.74:1, 6.89:1 and 7.58:1. The gridlines must be quieter than the labels in each theme. Snapshots with these charts change, among them those of e2e/official-ratings.spec.ts.
 * **Prior art:** No entry for chart axes. tasks/findings.md:35129 is the same grey on a Library row, with another cause.
+* **Done:** 2027-01-01, commit 608ca4f97. One rule in src/styles/global.css colours the axis labels, axis lines and gridlines of every Recharts chart from the theme; the stroke with the undefined variable in OverviewPanel.tsx is removed (Recharts gives a bar chart's hover column no stroke by itself).
+* **Proof:** New e2e test in accounts-puzzles-engines.spec.ts for the games chart, the online rating chart and the official history in Light, Dark and Dim: labels at least 4.5:1, axis lines quieter than labels, gridlines quieter than axis lines. Without the CSS rule it is red in all three themes (labels 2.76:1 in Dark, 2.03:1 in Dim). Full container e2e: 1503 passed, 6 failed on these charts only; their nine snapshots were compared, re-recorded and are green.
+* **Not part of it:** the lowest rating label runs into the first date, filed as its own finding.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"6d4f226a2fb93f0fff9a670058113ae567efa56283e12014b4f85a52c9707b87","header_sha256":"c35801a5bbef9893c799a952f8f934bdcff3ead659a920aee0b1c7ac27b6c23e","header_status":"handled","input_sha256":"efdc04bd8cf6fefdafefa280a9d96f56e72cc22f556fa2c3745dc26127714f78","kind":"mutation-receipt","operation":"708715bd84a0ed8e17aeb100248fad3037f4ae3ce2153da7813ef8a5a62a577b","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-64"],"target":"f-20261230-64","v":1} -->
 
 ### The Ratings tab of the user's own card always opens on the first website and Rapid, so a blitz or bullet player sees "0 Games"
 
