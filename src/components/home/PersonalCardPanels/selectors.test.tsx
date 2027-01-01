@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -6,8 +6,9 @@ const sessions = [
   {
     alias: "Ada",
     chessCom: { username: "ada-chess" },
-    lichess: { username: "ada-lichess" },
   },
+  { alias: "Ada", lichess: { username: "ada-lichess" } },
+  { alias: "Ada", lichess: { username: "ada-lichess-2" } },
 ];
 
 vi.mock("@/state/atoms", () => ({ sessionsAtom: Symbol("sessions") }));
@@ -60,7 +61,10 @@ vi.mock("@mantine/core", () => {
   };
 });
 
+import { ALL_ACCOUNTS } from "./overviewStatistics";
+import { timeControlOptions } from "./timeControlOptions";
 import TimeControlSelector from "./TimeControlSelector";
+import { useWebsiteAccountFilter } from "./useWebsiteAccountFilter";
 import WebsiteAccountSelector from "./WebsiteAccountSelector";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -78,6 +82,30 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
 });
+
+const select = (label: string) =>
+  container.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+const pick = (label: string, value: string) =>
+  act(async () => {
+    const element = select(label)!;
+    element.value = value;
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+/** The Website and Account filters with the choice held outside them, as a player's card does. */
+function WebsiteAccount({
+  start,
+  ...options
+}: Omit<Parameters<typeof useWebsiteAccountFilter>[0], "held" | "onChange"> & {
+  start?: string;
+}) {
+  const [held, setHeld] = useState<{ website: string | null; account: string | null }>({
+    website: start ?? null,
+    account: ALL_ACCOUNTS,
+  });
+  const filter = useWebsiteAccountFilter({ ...options, held, onChange: setHeld });
+  return <WebsiteAccountSelector {...filter} />;
+}
 
 describe("personal card selectors", () => {
   test.each([
@@ -106,145 +134,54 @@ describe("personal card selectors", () => {
       values: ["bullet", "blitz", "rapid", "daily"],
     },
   ])(
-    "offers the expected time controls for $website",
+    "offers the expected time controls for $website and reports the chosen one",
     async ({ website, offerNotStated, values }) => {
+      const onTimeControlChange = vi.fn();
       await act(async () => {
         root.render(
           <TimeControlSelector
-            website={website}
-            offerNotStated={offerNotStated}
-            onTimeControlChange={vi.fn()}
-          />,
-        );
-      });
-
-      const select = container.querySelector<HTMLSelectElement>("select")!;
-      expect(Array.from(select.options, (option) => option.value)).toEqual(values);
-    },
-  );
-
-  test("a time control the new website does not offer falls back to Rapid", async () => {
-    const onTimeControlChange = vi.fn();
-    const renderFor = (website: string) =>
-      act(async () => {
-        root.render(
-          <TimeControlSelector
-            website={website}
-            offerNotStated={false}
+            options={timeControlOptions(website, offerNotStated, (key) => key)}
+            timeControl="rapid"
             onTimeControlChange={onTimeControlChange}
           />,
         );
       });
 
-    await renderFor("Chess.com");
-    const select = container.querySelector<HTMLSelectElement>("select")!;
-    await act(async () => {
-      select.value = "daily";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(onTimeControlChange).toHaveBeenLastCalledWith("daily");
+      const timeControl = select("Board.Database.TimeControl")!;
+      expect(Array.from(timeControl.options, (option) => option.value)).toEqual(values);
+      expect(timeControl.value).toBe("rapid");
+      expect(onTimeControlChange).not.toHaveBeenCalled();
+      await pick("Board.Database.TimeControl", "blitz");
+      expect(onTimeControlChange).toHaveBeenCalledExactlyOnceWith("blitz");
+    },
+  );
 
-    await renderFor("Lichess");
-    expect(select.value).toBe("rapid");
-    expect(onTimeControlChange).toHaveBeenLastCalledWith("rapid");
-  });
-
-  test("notifies a replacement time-control callback with the current selection", async () => {
-    const firstCallback = vi.fn();
-    const replacementCallback = vi.fn();
-
+  test("offers the given sites instead of the player's and starts on the held website", async () => {
     await act(async () => {
       root.render(
-        <TimeControlSelector
-          website="Lichess"
-          offerNotStated={false}
-          onTimeControlChange={firstCallback}
-        />,
-      );
-    });
-    await act(async () => {
-      root.render(
-        <TimeControlSelector
-          website="Lichess"
-          offerNotStated={false}
-          onTimeControlChange={replacementCallback}
-        />,
-      );
-    });
-
-    expect(firstCallback).toHaveBeenCalledWith("rapid");
-    expect(replacementCallback).toHaveBeenCalledWith("rapid");
-  });
-
-  test("notifies replacement website and account callbacks without changing selections", async () => {
-    const firstWebsiteCallback = vi.fn();
-    const firstAccountCallback = vi.fn();
-    const replacementWebsiteCallback = vi.fn();
-    const replacementAccountCallback = vi.fn();
-
-    await act(async () => {
-      root.render(
-        <WebsiteAccountSelector
-          playerKey="alias:Ada"
-          allowAll={false}
-          onWebsiteChange={firstWebsiteCallback}
-          onAccountChange={firstAccountCallback}
-        />,
-      );
-    });
-    await act(async () => {
-      root.render(
-        <WebsiteAccountSelector
-          playerKey="alias:Ada"
-          allowAll={false}
-          onWebsiteChange={replacementWebsiteCallback}
-          onAccountChange={replacementAccountCallback}
-        />,
-      );
-    });
-
-    expect(firstWebsiteCallback).toHaveBeenCalledWith("Chess.com");
-    expect(firstAccountCallback).toHaveBeenCalledWith("All accounts");
-    expect(replacementWebsiteCallback).toHaveBeenCalledWith("Chess.com");
-    expect(replacementAccountCallback).toHaveBeenCalledWith("All accounts");
-  });
-  test("offers the given sites instead of the player's and starts on the given website", async () => {
-    const onWebsiteChange = vi.fn();
-    await act(async () => {
-      root.render(
-        <WebsiteAccountSelector
+        <WebsiteAccount
           playerKey=""
           allowAll={false}
           sites={["chesscom", "lichess"]}
-          initialWebsite="Lichess"
-          onWebsiteChange={onWebsiteChange}
-          onAccountChange={vi.fn()}
+          start="Lichess"
         />,
       );
     });
-    const websites = container.querySelector<HTMLSelectElement>(
-      'select[aria-label="Home.Accounts.Website"]',
-    )!;
+    const websites = select("Home.Accounts.Website")!;
     expect([...websites.options].map((option) => option.value)).toEqual(["Chess.com", "Lichess"]);
     expect(websites.value).toBe("Lichess");
-    expect(onWebsiteChange).toHaveBeenLastCalledWith("Lichess");
     // Statistics without a player key have no accounts to choose between.
-    expect(container.querySelector('select[aria-label="Home.Accounts.Account"]')).toBeNull();
+    expect(select("Home.Accounts.Account")).toBeNull();
   });
 
-  test("starts on the given time control instead of the default", async () => {
-    const onTimeControlChange = vi.fn();
+  test("another website starts with all of its accounts", async () => {
     await act(async () => {
-      root.render(
-        <TimeControlSelector
-          website="Lichess"
-          offerNotStated={false}
-          initialTimeControl="blitz"
-          onTimeControlChange={onTimeControlChange}
-        />,
-      );
+      root.render(<WebsiteAccount playerKey="alias:Ada" allowAll start="Lichess" />);
     });
-    expect(container.querySelector<HTMLSelectElement>("select")!.value).toBe("blitz");
-    expect(onTimeControlChange).toHaveBeenLastCalledWith("blitz");
+    await pick("Home.Accounts.Account", "ada-lichess-2");
+    expect(select("Home.Accounts.Account")!.value).toBe("ada-lichess-2");
+    await pick("Home.Accounts.Website", "Chess.com");
+    await pick("Home.Accounts.Website", "Lichess");
+    expect(select("Home.Accounts.Account")!.value).toBe("All accounts");
   });
 });

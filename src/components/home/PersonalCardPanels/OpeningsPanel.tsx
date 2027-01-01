@@ -44,8 +44,10 @@ import {
 } from "./overviewStatistics";
 import ResultsChart from "./ResultsChart";
 import filterClasses from "./StatisticsFilters.module.css";
+import type { OverviewFiltersProps } from "./statisticsFilters";
 import TimeControlFilter from "./TimeControlFilter";
 import { useTimeControlFilter } from "./useTimeControlFilter";
+import { useWebsiteAccountFilter } from "./useWebsiteAccountFilter";
 import WebsiteAccountSelector from "./WebsiteAccountSelector";
 
 /** One account database of the player, with the statistics its filters are derived from. */
@@ -92,6 +94,8 @@ function OpeningsPanel({
   info,
   isDatabase,
   sources,
+  filters,
+  onFiltersChange,
 }: {
   playerKey: string;
   name?: string;
@@ -99,11 +103,22 @@ function OpeningsPanel({
   isDatabase?: boolean;
   /** The player's account databases; given, the panel offers the board view beside the list. */
   sources?: AccountOpeningSource[];
-}) {
+} & OverviewFiltersProps) {
   const { t } = useTranslation();
-  const [website, setWebsite] = useState<string | null>(ALL_WEBSITES);
-  const [account, setAccount] = useState<string | null>(ALL_ACCOUNTS);
-  const timeControlFilter = useTimeControlFilter(info, website, account);
+  const websiteAccountFilter = useWebsiteAccountFilter({
+    playerKey,
+    allowAll: true,
+    held: filters,
+    onChange: onFiltersChange,
+  });
+  const { website, account } = websiteAccountFilter;
+  const timeControlFilter = useTimeControlFilter(
+    info,
+    website,
+    account,
+    filters.timeControls,
+    (timeControls) => onFiltersChange({ timeControls }),
+  );
   const timeControls = timeControlFilter.selected;
   const [view, setView] = useState<"list" | "board">("list");
   const [sort, setSort] = useState<OpeningSort>("games");
@@ -155,16 +170,7 @@ function OpeningsPanel({
   return (
     <Stack gap={0} h="100%" className={classes.panel}>
       <div className={filterClasses.filters}>
-        {!isDatabase && (
-          <WebsiteAccountSelector
-            playerKey={playerKey}
-            onWebsiteChange={(website) => {
-              setWebsite(website);
-            }}
-            onAccountChange={setAccount}
-            allowAll={true}
-          />
-        )}
+        {!isDatabase && <WebsiteAccountSelector {...websiteAccountFilter} />}
         <TimeControlFilter {...timeControlFilter} />
         {!board && (
           <Select

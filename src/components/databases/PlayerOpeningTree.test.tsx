@@ -4,7 +4,7 @@ import { playersComparisonOf } from "@/state/explorerPlayers";
 import { MantineProvider, type SelectProps } from "@mantine/core";
 import { INITIAL_FEN } from "chessops/fen";
 import { createStore, Provider } from "jotai";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -18,6 +18,10 @@ import type {
   PositionStats,
 } from "@/bindings";
 import type { OnlineStatistics } from "@/components/home/PersonalCard";
+import {
+  type OverviewFiltersProps,
+  useOverviewFilters,
+} from "@/components/home/PersonalCardPanels/statisticsFilters";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import DatabasePanel from "@/components/panels/database/DatabasePanel";
 import {
@@ -340,6 +344,11 @@ const statistics = (site: string, timeControls: string[]): PlayerGameInfo => ({
     },
   ],
 });
+/** The tree with its filters held outside it, as the player's card does. */
+const HeldPlayerOpeningTree = (
+  props: Omit<ComponentProps<typeof PlayerOpeningTree>, keyof OverviewFiltersProps>,
+) => <PlayerOpeningTree {...props} {...useOverviewFilters()} />;
+
 /** The statistics the card hands to the tree; every test starts without any. */
 let cardInfo = noStatistics;
 let cardOnlineInfo: OnlineStatistics | undefined;
@@ -364,7 +373,7 @@ async function render(playerOverride = player, fileOverride = file, panelId?: st
                 </WorkspaceTabScope>
               </TreeStateContext.Provider>
             ) : (
-              <PlayerOpeningTree
+              <HeldPlayerOpeningTree
                 player={playerOverride}
                 file={fileOverride}
                 info={cardInfo}
@@ -2245,16 +2254,13 @@ test("the Time control filter searches the ticked time controls, clears the sele
   );
 });
 
-test("a time control the player never played leaves no games, and another player starts at Any", async () => {
+test("a time control the player never played leaves no games", async () => {
   cardInfo = statistics("Berlin GER", ["90+30"]);
   await render();
   await tick("Bullet");
   expect(cardSearches().at(-1)).toMatchObject({
     siteTimeControls: { lichess: [], chessCom: [], other: [] },
   });
-  await render({ ...player, id: 43, name: "Another player" });
-  expect(timeControlInput().value).toBe("Any");
-  expect(cardSearches().at(-1)).not.toHaveProperty("siteTimeControls");
 });
 
 test("the Time control filter asks the online games for their own time controls", async () => {

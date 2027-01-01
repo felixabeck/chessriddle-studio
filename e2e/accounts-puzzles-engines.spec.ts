@@ -1546,6 +1546,15 @@ for (const corner of [
                 name: copy["Board.Database.TimeControl"],
                 exact: true,
             });
+            if (tab === "Openings") {
+                // Overview's choice is kept here; Ratings, opened in between, has its own.
+                await expect(website).toHaveValue("Lichess");
+                await expect(account).toHaveValue(copy["Home.Accounts.AllAccounts"]);
+                await website.click();
+                await page
+                    .getByRole("option", { name: copy["Home.Accounts.AllWebsites"], exact: true })
+                    .click();
+            }
             if (tab !== "Ratings") {
                 await expect(account).toHaveCount(0);
                 await expect(website).toHaveValue(copy["Home.Accounts.AllWebsites"]);

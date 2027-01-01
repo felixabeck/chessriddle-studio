@@ -1,12 +1,15 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import dayjs from "dayjs";
+import { getDefaultStore } from "jotai";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DailyStatsData, PlayerGameInfo } from "@/bindings";
 import type { RatingHistory } from "@/components/home/ratingSystems";
 import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
 import { monthStart } from "@/components/home/ratingSystems/ratingsTimeline";
+import { sessionsAtom } from "@/state/atoms";
+import type { LichessAccount } from "@/utils/lichess/api";
 
 dayjs.extend(customParseFormat);
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -172,19 +175,18 @@ vi.mock("./TimeRangeSlider", () => ({
 
 vi.mock("./WebsiteAccountSelector", () => ({
   default: ({
-    onWebsiteChange,
-    extraWebsites,
+    websites,
+    setWebsite,
   }: {
-    onWebsiteChange: (value: string) => void;
-    extraWebsites?: { value: string; label: string }[];
+    websites: { value: string; label: string }[];
+    setWebsite: (value: string) => void;
   }) => (
     <>
-      <button data-website="Lichess" onClick={() => onWebsiteChange("Lichess")} />
-      {extraWebsites?.map((option) => (
+      {websites.map((option) => (
         <button
           key={option.value}
           data-website={option.value}
-          onClick={() => onWebsiteChange(option.value)}
+          onClick={() => setWebsite(option.value)}
         >
           {option.label}
         </button>
@@ -197,7 +199,13 @@ vi.mock("./TimeControlSelector", () => ({
 }));
 
 import { officialRatingWebsite } from "./overviewStatistics";
-import RatingsPanel from "./RatingsPanel";
+import RatingsPanelView from "./RatingsPanel";
+import { type RatingsFiltersProps, useRatingsFilters } from "./statisticsFilters";
+
+// The panel with its filters held outside it, as the card does.
+const RatingsPanel = (
+  props: Omit<React.ComponentProps<typeof RatingsPanelView>, keyof RatingsFiltersProps>,
+) => <RatingsPanelView {...props} {...useRatingsFilters(props.playerKey)} />;
 
 const info: PlayerGameInfo = {
   fide_id: null,
@@ -272,6 +280,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  getDefaultStore().set(sessionsAtom, []);
 });
 
 /** `null` renders the panel without an official rating system. */
@@ -636,10 +645,16 @@ const onlineInfo: PlayerGameInfo = {
 };
 
 async function renderPersonal() {
+  getDefaultStore().set(sessionsAtom, [
+    {
+      lichess: { username: "Felix", account: { id: "felix", username: "Felix" } as LichessAccount },
+      updatedAt: 0,
+    },
+  ]);
   await act(async () => {
     root.render(
       <RatingsPanel
-        playerKey="Felix"
+        playerKey="lichess:felix"
         info={onlineInfo}
         officialRatings={{
           system: fideRatingSystem,

@@ -19,11 +19,11 @@ import LastGamesList from "./LastGamesList";
 import ResultsChart from "./ResultsChart";
 import filterClasses from "./StatisticsFilters.module.css";
 import TimeControlFilter from "./TimeControlFilter";
+import type { OverviewFiltersProps } from "./statisticsFilters";
 import WebsiteAccountSelector from "./WebsiteAccountSelector";
 import {
   type ColorOverview,
   type MonthResults,
-  ALL_WEBSITES,
   deriveOverviewStatistics,
   filterPlayerStats,
   formatResultCounts,
@@ -34,6 +34,7 @@ import {
 } from "./overviewStatistics";
 import { officialRatingScales, websiteRatingScales } from "./ratingScales";
 import { useTimeControlFilter } from "./useTimeControlFilter";
+import { useWebsiteAccountFilter } from "./useWebsiteAccountFilter";
 
 /** Beyond this many months the chart shows years. */
 const MAX_MONTH_BARS = 36;
@@ -110,6 +111,8 @@ function OverviewPanel({
   isDatabase,
   databasePlayer,
   onlineSites,
+  filters,
+  onFiltersChange,
 }: {
   playerKey: string;
   info: PlayerGameInfo;
@@ -117,14 +120,26 @@ function OverviewPanel({
   databasePlayer?: { player: Pick<Player, "id">; file: DatabaseHandle };
   /** The sites of a database player's online games; more than one offers the Website filter. */
   onlineSites?: AccountSite[];
-}) {
+} & OverviewFiltersProps) {
   const { t } = useTranslation();
+  const websiteAccountFilter = useWebsiteAccountFilter({
+    playerKey,
+    allowAll: true,
+    sites: onlineSites,
+    held: filters,
+    onChange: onFiltersChange,
+  });
   // Online games from one site offer no Website filter; the time controls are still that site's.
-  const [website, setWebsite] = useState<string | null>(
-    onlineSites?.length === 1 ? websiteOf(onlineSites[0]) : ALL_WEBSITES,
+  const website =
+    onlineSites?.length === 1 ? websiteOf(onlineSites[0]) : websiteAccountFilter.website;
+  const account = websiteAccountFilter.account;
+  const timeControlFilter = useTimeControlFilter(
+    info,
+    website,
+    account,
+    filters.timeControls,
+    (timeControls) => onFiltersChange({ timeControls }),
   );
-  const [account, setAccount] = useState<string | null>("All accounts");
-  const timeControlFilter = useTimeControlFilter(info, website, account);
   const timeControls = timeControlFilter.selected;
 
   // As in the Ratings tab, a tournament database's games are rated on the official scales, unless
@@ -141,13 +156,7 @@ function OverviewPanel({
     <Stack>
       <div className={filterClasses.filters}>
         {(!isDatabase || (onlineSites && onlineSites.length > 1)) && (
-          <WebsiteAccountSelector
-            playerKey={playerKey}
-            onWebsiteChange={(website) => setWebsite(website)}
-            onAccountChange={setAccount}
-            allowAll={true}
-            sites={onlineSites}
-          />
+          <WebsiteAccountSelector {...websiteAccountFilter} />
         )}
         <TimeControlFilter {...timeControlFilter} />
       </div>

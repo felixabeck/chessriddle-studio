@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { act, type ReactNode } from "react";
+import { act, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -25,7 +25,26 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock("./LichessLogo", () => ({ default: () => <span data-lichess-logo /> }));
 
 import { PlayerSelect } from "./PlayerSelect";
+import { useWebsiteAccountFilter } from "./PersonalCardPanels/useWebsiteAccountFilter";
 import WebsiteAccountSelector from "./PersonalCardPanels/WebsiteAccountSelector";
+
+type Held = { website: string | null; account: string | null };
+/** The Website and Account filters with the choice held outside them, as the card does. */
+function WebsiteAccount({
+  playerKey,
+  allowAll,
+  onApplied,
+}: {
+  playerKey: string;
+  allowAll: boolean;
+  /** Called with what the filters apply on every render. */
+  onApplied?: (applied: Held) => void;
+}) {
+  const [held, setHeld] = useState<Held>({ website: null, account: null });
+  const filter = useWebsiteAccountFilter({ playerKey, allowAll, held, onChange: setHeld });
+  onApplied?.({ website: filter.website, account: filter.account });
+  return <WebsiteAccountSelector {...filter} />;
+}
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -124,14 +143,7 @@ test("the same name on Lichess and Chess.com is two players told apart by their 
 });
 
 test("the website filter shows the selected site, and All websites shows every site of the player", async () => {
-  await render(
-    <WebsiteAccountSelector
-      playerKey="alias:GGalileo"
-      allowAll
-      onWebsiteChange={vi.fn()}
-      onAccountChange={vi.fn()}
-    />,
-  );
+  await render(<WebsiteAccount playerKey="alias:GGalileo" allowAll />);
   const input = inputWithValue("Home.Accounts.AllWebsites");
   expect(logosNear(input)).toBe("lichess chesscom");
 
@@ -147,44 +159,28 @@ test("the website filter shows the selected site, and All websites shows every s
 });
 
 test("the website filter of an account without an alias lists only that account's site", async () => {
-  await render(
-    <WebsiteAccountSelector
-      playerKey="lichess:twin"
-      allowAll={false}
-      onWebsiteChange={vi.fn()}
-      onAccountChange={vi.fn()}
-    />,
-  );
+  await render(<WebsiteAccount playerKey="lichess:twin" allowAll={false} />);
   const input = inputWithValue("Lichess");
   expect(await openOptions(input)).toEqual([["Lichess", "lichess"]]);
 });
 
 test("switching to a player without the selected website or account resets the filter", async () => {
-  const onWebsiteChange = vi.fn();
-  const onAccountChange = vi.fn();
+  const onApplied = vi.fn();
   const selector = (playerKey: string) => (
-    <WebsiteAccountSelector
-      playerKey={playerKey}
-      allowAll={false}
-      onWebsiteChange={onWebsiteChange}
-      onAccountChange={onAccountChange}
-    />
+    <WebsiteAccount playerKey={playerKey} allowAll={false} onApplied={onApplied} />
   );
   await render(selector("alias:GGalileo"));
   await choose(inputWithValue("Chess.com"), "Lichess");
   await choose(inputWithValue("Home.Accounts.AllAccounts"), "GGalileo2");
-  expect(onWebsiteChange).toHaveBeenLastCalledWith("Lichess");
-  expect(onAccountChange).toHaveBeenLastCalledWith("GGalileo2");
+  expect(onApplied).toHaveBeenLastCalledWith({ website: "Lichess", account: "GGalileo2" });
 
   // Solo has Lichess but not the account GGalileo2.
   await render(selector("lichess:solo"));
-  expect(onWebsiteChange).toHaveBeenLastCalledWith("Lichess");
-  expect(onAccountChange).toHaveBeenLastCalledWith("All accounts");
+  expect(onApplied).toHaveBeenLastCalledWith({ website: "Lichess", account: "All accounts" });
 
   // The Chess.com Twin has no Lichess account at all.
   await render(selector("chesscom:twin"));
   const website = inputWithValue("Chess.com");
   expect(logosNear(website)).toBe("chesscom");
-  expect(onWebsiteChange).toHaveBeenLastCalledWith("Chess.com");
-  expect(onAccountChange).toHaveBeenLastCalledWith("All accounts");
+  expect(onApplied).toHaveBeenLastCalledWith({ website: "Chess.com", account: "All accounts" });
 });

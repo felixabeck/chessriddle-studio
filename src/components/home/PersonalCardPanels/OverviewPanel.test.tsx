@@ -9,7 +9,13 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { stubScrollIntoView } from "@/tests/scrollIntoView";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import enUS from "@/translation/en-US.json";
-import OverviewPanel from "./OverviewPanel";
+import OverviewPanelView from "./OverviewPanel";
+import { type OverviewFiltersProps, useOverviewFilters } from "./statisticsFilters";
+
+// The panel with its filters held outside it, as the card does.
+const OverviewPanel = (
+  props: Omit<ComponentProps<typeof OverviewPanelView>, keyof OverviewFiltersProps>,
+) => <OverviewPanelView {...props} {...useOverviewFilters()} />;
 
 const lastGames = vi.hoisted(() => ({ timeControls: undefined as unknown }));
 vi.mock("./LastGamesList", () => ({

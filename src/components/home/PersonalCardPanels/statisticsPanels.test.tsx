@@ -13,6 +13,13 @@ vi.mock("react-i18next", () => ({
 }));
 const mocks = vi.hoisted(() => ({
   getOpeningFromName: vi.fn(),
+  sessionsAtom: {},
+  // The one account player, "alias:Magnus"; every other player key has no account.
+  sessions: [
+    { alias: "Magnus", lichess: { username: "Magnus" } },
+    { alias: "Magnus", lichess: { username: "Second" } },
+    { alias: "Magnus", chessCom: { username: "Magnus" } },
+  ],
   treeProps: [] as { name: string; sources: unknown[]; timeControls: unknown[] }[],
   chartTooltip: undefined as ((props: object) => React.ReactNode) | undefined,
 }));
@@ -156,19 +163,19 @@ vi.mock("./LastGamesList", () => ({
 }));
 vi.mock("./TimeControlSelector", () => ({
   default: ({
+    options,
+    timeControl,
     onTimeControlChange,
-    initialTimeControl,
-    offerNotStated,
   }: {
+    options: { value: string }[];
+    timeControl: string;
     onTimeControlChange: (value: string) => void;
-    initialTimeControl?: string;
-    offerNotStated: boolean;
   }) => (
     <>
       <div
         data-testid="time-control-selector"
-        data-initial={initialTimeControl}
-        data-offer-not-stated={String(offerNotStated)}
+        data-value={timeControl}
+        data-offer-not-stated={String(options.some(({ value }) => value === "not_stated"))}
       />
       <button data-testid="select-rapid" onClick={() => onTimeControlChange("rapid")}>
         Rapid
@@ -209,32 +216,32 @@ vi.mock("./TimeControlFilter", () => ({
 }));
 vi.mock("./WebsiteAccountSelector", () => ({
   default: ({
-    onWebsiteChange,
-    onAccountChange,
     sites,
-    initialWebsite,
-    allowAll,
+    websites,
+    website,
+    setWebsite,
+    setAccount,
   }: {
-    onWebsiteChange: (value: string) => void;
-    onAccountChange: (value: string) => void;
-    sites?: string[];
-    initialWebsite?: string;
-    allowAll?: boolean;
+    sites: string[];
+    websites: { value: string }[];
+    website: string;
+    setWebsite: (value: string) => void;
+    setAccount: (value: string) => void;
   }) => (
     <>
       <div
         data-testid="website-selector"
-        data-sites={sites?.join(",")}
-        data-initial={initialWebsite}
-        data-allow-all={String(allowAll)}
+        data-sites={sites.join(",")}
+        data-value={website}
+        data-offered={websites.map(({ value }) => value).join(",")}
       />
-      <button data-testid="select-all-websites" onClick={() => onWebsiteChange("All websites")}>
+      <button data-testid="select-all-websites" onClick={() => setWebsite("All websites")}>
         All websites
       </button>
-      <button data-testid="select-lichess" onClick={() => onWebsiteChange("Lichess")}>
+      <button data-testid="select-lichess" onClick={() => setWebsite("Lichess")}>
         Lichess
       </button>
-      <button data-testid="select-second-account" onClick={() => onAccountChange("Second")}>
+      <button data-testid="select-second-account" onClick={() => setAccount("Second")}>
         Second
       </button>
     </>
@@ -302,9 +309,13 @@ vi.mock("@tanstack/react-virtual", () => ({
 vi.mock("jotai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("jotai")>()),
   useAtom: () => [[], vi.fn()],
-  useAtomValue: () => 100,
+  useAtomValue: (atom: unknown) => (atom === mocks.sessionsAtom ? mocks.sessions : 100),
 }));
-vi.mock("@/state/atoms", () => ({ fontSizeAtom: {}, tabsAtom: {} }));
+vi.mock("@/state/atoms", () => ({
+  fontSizeAtom: {},
+  tabsAtom: {},
+  sessionsAtom: mocks.sessionsAtom,
+}));
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: vi.fn() }));
 vi.mock("@/utils/chess", () => ({ parsePGN: vi.fn() }));
 vi.mock("@/utils/tabs", () => ({
@@ -313,11 +324,29 @@ vi.mock("@/utils/tabs", () => ({
 }));
 vi.mock("@/utils/treeReducer", () => ({ countMainPly: vi.fn(), defaultTree: vi.fn() }));
 
-import OpeningsPanel from "./OpeningsPanel";
+import OpeningsPanelView from "./OpeningsPanel";
 import { timezoneStubTakesEffect } from "@/tests/timezone";
-import OverviewPanel, { fillMissingMonths, resultsPerYear } from "./OverviewPanel";
-import RatingsPanel from "./RatingsPanel";
+import OverviewPanelView, { fillMissingMonths, resultsPerYear } from "./OverviewPanel";
+import RatingsPanelView from "./RatingsPanel";
 import type { MonthResults } from "./overviewStatistics";
+import {
+  type OverviewFiltersProps,
+  type RatingsFiltersProps,
+  useOverviewFilters,
+  useRatingsFilters,
+} from "./statisticsFilters";
+
+// The panels with their filters held outside them, as the card does.
+type Without<Panel extends React.ElementType, Held> = Omit<React.ComponentProps<Panel>, keyof Held>;
+const OpeningsPanel = (props: Without<typeof OpeningsPanelView, OverviewFiltersProps>) => (
+  <OpeningsPanelView {...props} {...useOverviewFilters()} />
+);
+const OverviewPanel = (props: Without<typeof OverviewPanelView, OverviewFiltersProps>) => (
+  <OverviewPanelView {...props} {...useOverviewFilters()} />
+);
+const RatingsPanel = (props: Without<typeof RatingsPanelView, RatingsFiltersProps>) => (
+  <RatingsPanelView {...props} {...useRatingsFilters(props.playerKey)} />
+);
 
 const canStubTimezone = timezoneStubTakesEffect();
 
@@ -886,10 +915,7 @@ async function renderAllWebsitesRapid(Panel: typeof RatingsPanel | typeof Openin
     })),
   };
   await render(<Panel playerKey="Magnus" info={info} />);
-  await act(async () => {
-    container.querySelector<HTMLButtonElement>("[data-testid='select-all-websites']")!.click();
-    container.querySelector<HTMLButtonElement>("[data-testid='select-rapid']")!.click();
-  });
+  await press("[data-testid='select-rapid']");
 }
 
 test("RatingsPanel filters All websites rapid by each row's site", async () => {
@@ -943,10 +969,7 @@ test("RatingsPanel counts an unrated day's games but plots no rating for it", as
     ],
   };
   await render(<RatingsPanel playerKey="Magnus" info={info} />);
-  await act(async () => {
-    container.querySelector<HTMLButtonElement>("[data-testid='select-all-websites']")!.click();
-    container.querySelector<HTMLButtonElement>("[data-testid='select-rapid']")!.click();
-  });
+  await press("[data-testid='select-rapid']");
 
   expect(container.querySelector("[data-testid='result-counts']")?.textContent).toContain("1:1:2");
   expect(container.textContent).toContain("4 Common.Games");
@@ -1611,7 +1634,7 @@ test("Openings offers the board only for account sources and replaces the list w
   mocks.treeProps.length = 0;
   await render(
     <OpeningsPanel
-      playerKey="Magnus"
+      playerKey="alias:Magnus"
       name="GGalileo"
       info={sortableOpenings}
       sources={accountSources}
@@ -1640,7 +1663,7 @@ test("the board's sources follow the website, account and time-control filters",
   mocks.treeProps.length = 0;
   await render(
     <OpeningsPanel
-      playerKey="Magnus"
+      playerKey="alias:Magnus"
       name="GGalileo"
       info={sortableOpenings}
       sources={accountSources}
@@ -1689,10 +1712,9 @@ test("the board's sources follow the website, account and time-control filters",
   expect(lastTreeSources()).toEqual([
     { key: "b:2", label: "Second on Lichess", file: handle("b"), player: 2 },
   ]);
+  // Another website starts with all of its accounts again.
   await press("[data-testid='select-all-websites']");
-  expect(lastTreeSources()).toEqual([
-    { key: "b:2", label: "Second on Lichess", file: handle("b"), player: 2 },
-  ]);
+  expect(lastTreeSources()).toHaveLength(accountSources.length);
 });
 
 const selector = (name: "website" | "time-control") =>
@@ -1715,12 +1737,12 @@ test("database ratings have no filters; online ratings filter by site and time c
   );
   expect(selector("website")?.dataset).toMatchObject({
     sites: "chesscom,lichess",
-    initial: "Lichess",
+    value: "Lichess",
+    // One site at a time: the filter offers no "all".
+    offered: "Chess.com,Lichess",
   });
-  expect(selector("time-control")?.dataset.initial).toBe("rapid");
-  // One site and one category at a time: the website filter offers no "all", and the time
-  // control is the single choice, not the Overview's filter.
-  expect(selector("website")?.dataset.allowAll).toBe("false");
+  expect(selector("time-control")?.dataset.value).toBe("rapid");
+  // One category at a time: the single choice, not the Overview's filter.
   expect(container.querySelector("[data-testid='time-control-filter']")).toBeNull();
 });
 
@@ -1729,7 +1751,7 @@ test("online ratings from one site offer no Website filter but keep the time con
     <RatingsPanel playerKey="" info={mixedResultOverview} isDatabase onlineSites={["lichess"]} />,
   );
   expect(selector("website")).toBeNull();
-  expect(selector("time-control")?.dataset.initial).toBe("rapid");
+  expect(selector("time-control")?.dataset.value).toBe("rapid");
 });
 
 test("the online Overview offers the Website filter only for games from more than one site", async () => {
@@ -1794,12 +1816,11 @@ test("online ratings count only the starting category from the first render", as
     site: "Chess.com",
     daily: [{ ...info.site_stats_data[0].daily[0], won: 1, lost: 0, max_player_elo: 1700 }],
   });
-  // The mocked selectors never report their values, as the real ones do only after mount.
   await render(
     <RatingsPanel playerKey="" info={info} isDatabase onlineSites={["chesscom", "lichess"]} />,
   );
-  expect(selector("website")?.dataset.initial).toBe("Lichess");
-  expect(selector("time-control")?.dataset.initial).toBe("blitz");
+  expect(selector("website")?.dataset.value).toBe("Lichess");
+  expect(selector("time-control")?.dataset.value).toBe("blitz");
   expect(container.textContent).toContain("4 Common.Games");
   expect(container.querySelector("[data-testid='rating-data']")?.textContent).toBe("2140");
 });

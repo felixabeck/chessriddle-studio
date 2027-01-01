@@ -194,6 +194,13 @@ test("a time control chosen by hand survives a change of the website, also throu
   expect(shown()).toMatchObject({ website: "Lichess", timeControl: "TimeControl.Bullet" });
 });
 
+test("a time control the chosen website does not offer shows Rapid", async () => {
+  await renderOwnCard("Ada", games({ site: "Chess.com", timeControl: RAPID, won: 3, elo: 1500 }));
+  await choose("TimeControl.Daily");
+  await choose("Lichess");
+  expect(shown()).toMatchObject({ website: "Lichess", timeControl: "TimeControl.Rapid" });
+});
+
 test("another online player of an opponent starts on that player's own line", async () => {
   const boardInfo = games();
   const renderOpponent = (id: number, info: PlayerGameInfo) =>

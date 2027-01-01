@@ -93,14 +93,18 @@ function expectLocalizedDate(testId: string, language: string, otherLanguage: st
 
 test("rating ticks and tooltip labels use the interface language", async () => {
   await act(async () => {
-    root.render(<RatingsPanel playerKey="Ada" info={info} isDatabase />);
+    root.render(
+      <RatingsPanel playerKey="Ada" info={info} isDatabase chosen={null} onChoose={vi.fn()} />,
+    );
   });
   expectLocalizedDate("rating-tick", "de-DE", "en-US");
   expectLocalizedDate("rating-tooltip", "de-DE", "en-US");
 
   locale.language = "en-US";
   await act(async () => {
-    root.render(<RatingsPanel playerKey="Ada" info={info} isDatabase />);
+    root.render(
+      <RatingsPanel playerKey="Ada" info={info} isDatabase chosen={null} onChoose={vi.fn()} />,
+    );
   });
   expectLocalizedDate("rating-tick", "en-US", "de-DE");
   expectLocalizedDate("rating-tooltip", "en-US", "de-DE");

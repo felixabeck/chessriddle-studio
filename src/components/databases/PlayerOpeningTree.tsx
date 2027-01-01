@@ -47,6 +47,7 @@ import {
   siteTimeControls,
 } from "@/components/home/PersonalCardPanels/overviewStatistics";
 import ResultsChart from "@/components/home/PersonalCardPanels/ResultsChart";
+import type { OverviewFiltersProps } from "@/components/home/PersonalCardPanels/statisticsFilters";
 import TimeControlFilter from "@/components/home/PersonalCardPanels/TimeControlFilter";
 import { useTimeControlFilter } from "@/components/home/PersonalCardPanels/useTimeControlFilter";
 import DatabaseLoader from "@/components/panels/database/DatabaseLoader";
@@ -110,7 +111,7 @@ type DatabasePlayerTreeProps = {
   info: PlayerGameInfo;
   /** The statistics of the linked opponent's online games. */
   onlineInfo?: OnlineStatistics;
-};
+} & OverviewFiltersProps;
 
 /** The opening tree of a database player; another player or database starts it anew. */
 export default function PlayerOpeningTree(props: DatabasePlayerTreeProps) {
@@ -123,6 +124,8 @@ function DatabasePlayerTree({
   file,
   info,
   onlineInfo,
+  filters: heldFilters,
+  onFiltersChange,
   sourceKey,
 }: DatabasePlayerTreeProps & { sourceKey: string }) {
   const { t } = useTranslation();
@@ -132,7 +135,14 @@ function DatabasePlayerTree({
     () => ({ site_stats_data: [...(info.site_stats_data ?? []), ...(onlineSites ?? [])] }),
     [info, onlineSites],
   );
-  const timeControlFilter = useTimeControlFilter(bothInfos, ALL_WEBSITES, ALL_ACCOUNTS);
+  // Only the time controls are offered here, so a website chosen in Overview does not filter.
+  const timeControlFilter = useTimeControlFilter(
+    bothInfos,
+    ALL_WEBSITES,
+    ALL_ACCOUNTS,
+    heldFilters.timeControls,
+    (timeControls) => onFiltersChange({ timeControls }),
+  );
   const filters = { website: ALL_WEBSITES, timeControls: timeControlFilter.selected };
   // The online games are searched for their own player, with the same filters and position.
   const onlineSearch = (): OnlineSearch | undefined => {

@@ -25,6 +25,7 @@ import OpeningsPanel, { type AccountOpeningSource } from "./PersonalCardPanels/O
 import OverviewPanel from "./PersonalCardPanels/OverviewPanel";
 import { playerGameCount, statisticsSites } from "./PersonalCardPanels/overviewStatistics";
 import RatingsPanel from "./PersonalCardPanels/RatingsPanel";
+import { useOverviewFilters, useRatingsFilters } from "./PersonalCardPanels/statisticsFilters";
 import { PlayerSelect } from "./PlayerSelect";
 import PlayerOpeningTree from "../databases/PlayerOpeningTree";
 import PlayerPreparation from "../databases/PlayerPreparation";
@@ -130,6 +131,14 @@ function PersonalPlayerCard({
   const onlineInfo = online?.kind === "ready" ? online.info : undefined;
   const onlineSites = useMemo(() => onlineInfo && statisticsSites(onlineInfo), [onlineInfo]);
   const showOnline = online !== undefined && source === "online";
+  // Linking or removing an account can resolve to another online player.
+  const onlinePlayerKey =
+    online?.kind === "ready"
+      ? `${databaseHandleKey(online.databasePlayer.file)}:${online.databasePlayer.player.id}`
+      : undefined;
+  // Held here because a tab is destroyed when it is left.
+  const overviewFilters = useOverviewFilters();
+  const ratingsFilters = useRatingsFilters(showOnline ? onlinePlayerKey : playerKey);
   const sourceSwitch = online && (
     <SourceSwitch
       value={source}
@@ -253,6 +262,7 @@ function PersonalPlayerCard({
                   isDatabase
                   databasePlayer={ready.databasePlayer}
                   onlineSites={onlineSites}
+                  {...overviewFilters}
                 />
               )}
             </OnlinePanel>
@@ -262,6 +272,7 @@ function PersonalPlayerCard({
               info={info}
               isDatabase={isDatabase}
               databasePlayer={databasePlayer}
+              {...overviewFilters}
             />
           )}
         </Tabs.Panel>
@@ -270,7 +281,12 @@ function PersonalPlayerCard({
           style={isDatabase && databasePlayer ? SCROLLING_PANEL_STYLE : { overflow: "hidden" }}
         >
           {isDatabase && databasePlayer ? (
-            <PlayerOpeningTree {...databasePlayer} info={info} onlineInfo={online} />
+            <PlayerOpeningTree
+              {...databasePlayer}
+              info={info}
+              onlineInfo={online}
+              {...overviewFilters}
+            />
           ) : (
             <OpeningsPanel
               playerKey={playerKey ?? ""}
@@ -278,6 +294,7 @@ function PersonalPlayerCard({
               info={info}
               isDatabase={isDatabase}
               sources={openingSources}
+              {...overviewFilters}
             />
           )}
         </Tabs.Panel>
@@ -287,12 +304,12 @@ function PersonalPlayerCard({
             <OnlinePanel online={online}>
               {(ready) => (
                 <RatingsPanel
-                  // Linking or removing an account can resolve to another online player.
-                  key={`${databaseHandleKey(ready.databasePlayer.file)}:${ready.databasePlayer.player.id}`}
+                  key={onlinePlayerKey}
                   playerKey=""
                   info={ready.info}
                   isDatabase
                   onlineSites={onlineSites}
+                  {...ratingsFilters}
                 />
               )}
             </OnlinePanel>
@@ -313,6 +330,7 @@ function PersonalPlayerCard({
                 gamesId,
                 onChoosePlayer: () => setOpened(true),
               }}
+              {...ratingsFilters}
             />
           )}
         </Tabs.Panel>

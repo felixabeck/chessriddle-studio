@@ -28,8 +28,8 @@ import DateRangeTabs, {
 } from "./DateRangeTabs";
 import { parseCompleteDailyDate, summarizeDailyStats } from "./dailyStatsSummary";
 import type { AccountSite } from "@/utils/session";
-import type { PlayerTimeControl } from "@/utils/timeControl";
 import {
+  ALL_ACCOUNTS,
   ALL_WEBSITES,
   busiestRatingLine,
   filterPlayerStats,
@@ -44,13 +44,19 @@ import {
   tooltipCursorStyle,
 } from "./RatingsPanel.styles";
 import ResultsChart from "./ResultsChart";
+import type { RatingsFilters, RatingsFiltersProps } from "./statisticsFilters";
 import filterClasses from "./StatisticsFilters.module.css";
+import { timeControlOptions } from "./timeControlOptions";
 import TimeControlSelector from "./TimeControlSelector";
 import TimeRangeSlider, { type Period } from "./TimeRangeSlider";
+import { useWebsiteAccountFilter } from "./useWebsiteAccountFilter";
 import WebsiteAccountSelector from "./WebsiteAccountSelector";
 
 /** The kind id of a database player's games played online; no rating system has it. */
 const ONLINE_KIND = "online";
+
+/** Shown without rated games, and for a website that does not offer the chosen time control. */
+const DEFAULT_TIME_CONTROL = "rapid";
 
 /** Low enough for the range buttons, the chart and the slider to fit a laptop window together. */
 const CHART_HEIGHT = 280;
@@ -76,6 +82,8 @@ function RatingsPanel({
   isDatabase,
   onlineSites,
   officialRatings,
+  chosen,
+  onChoose,
 }: {
   playerKey: string;
   info: PlayerGameInfo;
@@ -101,20 +109,19 @@ function RatingsPanel({
   };
   /** The sites of a database player's online games, which are filtered like an account's. */
   onlineSites?: AccountSite[];
-}) {
+} & RatingsFiltersProps) {
   const { t, i18n } = useTranslation();
   const [dateRange, setDateRange] = useState(DateRange.AllTime);
   const showsFilters = !isDatabase || onlineSites !== undefined;
   // Ratings of different sites and time controls are different scales, so the curve shows one
   // site's one category, starting with the one with the most rated games. Read once: a caller that
-  // shows another player gives the panel a new key.
+  // shows another player gives the panel a new key. It applies until the user has chosen.
   const [startLine] = useState(() => (showsFilters ? busiestRatingLine(info) : null));
-  // The start line filters from the first render: the selectors report it only after mount.
-  const [timeControl, setTimeControl] = useState<PlayerTimeControl | null>(
-    startLine?.timeControl ?? null,
-  );
-  const [website, setWebsite] = useState<string | null>(startLine?.website ?? null);
-  const [account, setAccount] = useState<string | null>("All accounts");
+  const current: RatingsFilters = chosen ?? {
+    website: startLine?.website ?? null,
+    account: ALL_ACCOUNTS,
+    timeControl: startLine?.timeControl ?? DEFAULT_TIME_CONTROL,
+  };
   // A period chosen on the slider is only meaningful on the timeline it was chosen on.
   const [manual, setManual] = useState<{ period: Period; timeline: Period } | null>(null);
   // Carries the chart's plot insets to the slider.
@@ -136,6 +143,24 @@ function RatingsPanel({
         : undefined,
     [officialWebsite, officialRatings],
   );
+  const websiteAccountFilter = useWebsiteAccountFilter({
+    playerKey,
+    allowAll: false,
+    sites: onlineSites,
+    extraWebsites: officialWebsites,
+    held: current,
+    onChange: (change) => onChoose({ ...current, ...change }),
+  });
+  const { website, account } = websiteAccountFilter;
+  const timeControls = timeControlOptions(
+    website,
+    hasUnstatedTimeControl(info, website || ALL_WEBSITES, account),
+    t,
+  );
+  const offeredTimeControl = timeControls.some(({ value }) => value === current.timeControl)
+    ? current.timeControl
+    : DEFAULT_TIME_CONTROL;
+  const timeControl = showsFilters ? offeredTimeControl : null;
   const officialOnly = officialWebsite !== undefined && website === officialWebsite;
   // The history is requested only where it is shown.
   const officialSystem = overTheBoardSystem ?? (officialOnly ? officialRatings?.system : undefined);
@@ -275,23 +300,13 @@ function RatingsPanel({
       {showsFilters && (
         <div className={filterClasses.filters}>
           {(!onlineSites || onlineSites.length > 1) && (
-            <WebsiteAccountSelector
-              playerKey={playerKey}
-              onWebsiteChange={setWebsite}
-              onAccountChange={setAccount}
-              allowAll={false}
-              sites={onlineSites}
-              initialWebsite={startLine?.website}
-              extraWebsites={officialWebsites}
-            />
+            <WebsiteAccountSelector {...websiteAccountFilter} />
           )}
           {!officialOnly && (
             <TimeControlSelector
-              onTimeControlChange={setTimeControl}
-              website={website}
-              offerNotStated={hasUnstatedTimeControl(info, website || ALL_WEBSITES, account)}
-              // The choice so far: the filter is gone while the official rating is shown.
-              initialTimeControl={timeControl ?? undefined}
+              options={timeControls}
+              timeControl={timeControl}
+              onTimeControlChange={(next) => onChoose({ ...current, timeControl: next })}
             />
           )}
         </div>

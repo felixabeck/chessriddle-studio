@@ -245,7 +245,7 @@ test("the opening tree gets the statistics of both the over-the-board and the on
   };
   await withCard(async (_container, root) => {
     await renderCard(root, "openings", online);
-    expect(panels.openingTree.mock.calls.at(-1)?.[0]).toEqual({
+    expect(panels.openingTree.mock.calls.at(-1)?.[0]).toMatchObject({
       ...databasePlayer,
       info: boardInfo,
       onlineInfo: online,
@@ -303,7 +303,7 @@ test("the Overview switches between the over-the-board and the online games, eac
     });
 
     await choose(container, "online");
-    expect(panels.overview.mock.calls.at(-1)?.[0]).toEqual({
+    expect(panels.overview.mock.calls.at(-1)?.[0]).toMatchObject({
       playerKey: "",
       info: onlineInfo,
       isDatabase: true,
@@ -328,7 +328,7 @@ test("the online ratings get the online games and their sites", async () => {
     expect(panels.ratings.mock.calls.at(-1)?.[0].onlineSites).toBeUndefined();
 
     await choose(container, "online");
-    expect(panels.ratings.mock.calls.at(-1)?.[0]).toEqual({
+    expect(panels.ratings.mock.calls.at(-1)?.[0]).toMatchObject({
       playerKey: "",
       info: onlineInfo,
       isDatabase: true,
