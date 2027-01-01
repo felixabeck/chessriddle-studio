@@ -1,6 +1,6 @@
 ---
 id: coach
-title: Entrenador: tus partidas y conclusiones
+title: Coach: tus partidas y conclusiones
 summary: Analiza automáticamente tus partidas en segundo plano con tu motor local, consulta métricas entre partidas y abre análisis guardados sin volver a analizar.
 source: 3f71943342a1c917
 ---

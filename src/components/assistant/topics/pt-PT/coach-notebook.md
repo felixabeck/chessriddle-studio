@@ -1,6 +1,6 @@
 ---
 id: coach-notebook
-title: Treinador: o seu caderno
+title: Coach: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
 source: f44b097d5d4167ff
 ---

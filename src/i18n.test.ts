@@ -194,4 +194,171 @@ describe("i18n catalogue loading", () => {
         expect(zhTw["Coach.Training.MaterialStatus.Library"]).toBe("收藏");
         expect(trTr["Coach.Training.MaterialStatus.Library"]).not.toMatch(/kitaplı[kğ]/i);
     });
+
+    test("de-DE, fr-FR, es-ES, it-IT and pt-PT call the AI Coach 'Coach' and keep trainer words only for non-AI trainers", () => {
+        const en = catalogues["./translation/en-US.json"].translation;
+        const fiveLocaleKeys = [
+            "PersonalCoach.Setup.Button",
+            "PersonalCoach.Setup.CardTitle",
+            "PersonalCoach.Setup.CardBody",
+            "PersonalCoach.Setup.CheckFailed",
+            "PersonalCoach.Setup.FirstMessage",
+            "PersonalCoach.Proposal.EditorBanner",
+            "PersonalCoach.Proposal.ReplaceUnsavedBody",
+        ] as const;
+        const esPtExtraKeys = [
+            "Coach.Notebook.Badge.ChangedByCoach",
+            "Coach.Notebook.Badge.WrittenByCoach",
+            "Coach.Notebook.Changes.Empty",
+            "Coach.Notebook.EmptyKind.CoachNotes",
+            "Coach.Notebook.KindDescription.CoachNote",
+            "Coach.Notebook.Tab.CoachNotes",
+            "Notation.CoachCommentHint",
+            "PersonalCoach.Changes.LoadFailed",
+        ] as const;
+        // Exact non-AI-Coach keys where a human coach or exercise trainer is meant
+        // (after stripping {{...}} placeholders so {{trainer}} does not match).
+        const allowedTrainerKeys = new Set([
+            "Coach.Notebook.Dialog.SourcePlaceholder",
+            "Coach.Training.Activity.Coordinates",
+            "Coach.Training.Activity.Endgames",
+            "Coach.Training.AutoLog.Description",
+            "Coach.Training.Today.StartFailed",
+            "PersonalCoach.Notice.LookUp.PracticeSessions",
+        ]);
+
+        for (const key of [...fiveLocaleKeys, ...esPtExtraKeys, ...allowedTrainerKeys]) {
+            expect(en).toHaveProperty(key);
+        }
+
+        const locales = [
+            {
+                code: "de-DE",
+                catalogue: catalogues["./translation/de-DE.json"].translation,
+                trainerStem: /trainer/i,
+                coachKeys: fiveLocaleKeys,
+            },
+            {
+                code: "fr-FR",
+                catalogue: catalogues["./translation/fr-FR.json"].translation,
+                trainerStem: /entra[îi]neur/i,
+                coachKeys: fiveLocaleKeys,
+            },
+            {
+                code: "es-ES",
+                catalogue: catalogues["./translation/es-ES.json"].translation,
+                trainerStem: /entrenador/i,
+                coachKeys: [...fiveLocaleKeys, ...esPtExtraKeys],
+            },
+            {
+                code: "it-IT",
+                catalogue: catalogues["./translation/it-IT.json"].translation,
+                trainerStem: /allenator/i,
+                coachKeys: fiveLocaleKeys,
+            },
+            {
+                code: "pt-PT",
+                catalogue: catalogues["./translation/pt-PT.json"].translation,
+                trainerStem: /treinador/i,
+                coachKeys: [...fiveLocaleKeys, ...esPtExtraKeys],
+            },
+        ] as const;
+
+        const problems: string[] = [];
+        for (const { code, catalogue, trainerStem, coachKeys } of locales) {
+            expect(coachKeys.length).toBeGreaterThanOrEqual(7);
+            for (const key of coachKeys) {
+                const value = catalogue[key];
+                if (!value || !value.includes("Coach")) {
+                    problems.push(`${code} ${key}: missing Coach`);
+                }
+            }
+            for (const [key, value] of Object.entries(catalogue)) {
+                const withoutPlaceholders = value.replace(/\{\{[^}]+\}\}/g, "");
+                if (trainerStem.test(withoutPlaceholders) && !allowedTrainerKeys.has(key)) {
+                    problems.push(`${code} ${key}: unexpected trainer word (${value})`);
+                }
+            }
+        }
+        expect(problems).toEqual([]);
+    });
+
+    test("fr-FR UI catalogue addresses the player with 'vous' outside player-to-Coach messages", () => {
+        const fr = catalogues["./translation/fr-FR.json"].translation;
+        expect(Object.keys(fr).length).toBeGreaterThan(400);
+
+        // Messages spoken by the player to the Coach intentionally keep 'tu'.
+        const playerToCoachAllowlist = new Set([
+            "Coach.Training.Setup.CoachMessage",
+            "PersonalCoach.Debrief.FirstMessage",
+            "PersonalCoach.PracticeFeedback.FirstMessage",
+            "PersonalCoach.Setup.FirstMessage",
+        ]);
+        for (const key of playerToCoachAllowlist) {
+            expect(fr).toHaveProperty(key);
+        }
+
+        const informalPronoun =
+            /(?<![\p{L}\p{N}_])(?:tu|ton|ta|tes|toi|te|tien|tienne|tiens|tiennes)(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])t['’][aeiouyàâäéèêëîïôöùûüh]/iu;
+        const sentenceInitial2sg = /(?:^|[.!?\n]\s+)(?:Choisis|Clique)(?![\p{L}\p{N}_])/u;
+
+        const problems: string[] = [];
+        for (const [key, value] of Object.entries(fr)) {
+            if (playerToCoachAllowlist.has(key)) continue;
+            if (informalPronoun.test(value)) {
+                problems.push(`fr-FR ${key}: informal pronoun (${value})`);
+            }
+            if (sentenceInitial2sg.test(value)) {
+                problems.push(`fr-FR ${key}: 2sg imperative (${value})`);
+            }
+        }
+        expect(problems).toEqual([]);
+
+        // Explicit assertions for standalone 2sg imperatives and pronoun+imperative keys.
+        const vousImperativeChecks: readonly [string, RegExp, RegExp][] = [
+            ["Coach.Import.Save.Over_one", /Désactivez/, /Désactive(?![\p{L}])/u],
+            ["Coach.Import.Save.Over_many", /Désactivez/, /Désactive(?![\p{L}])/u],
+            ["Coach.Import.Save.Over_other", /Désactivez/, /Désactive(?![\p{L}])/u],
+            ["Coach.Notebook.Changes.UndoAllGamesFailed", /Réessayez/, /Réessaie(?![\p{L}])/u],
+            ["Coach.SheetImport.ChooseFailed", /Choisissez/, /Choisis(?![\p{L}])/u],
+            ["Coach.SheetImport.ChooseGame", /Choisissez/, /Choisis(?![\p{L}])/u],
+            ["Coach.SheetImport.Intro", /^Importez\b/, /^Importe(?![\p{L}])/u],
+            ["Coach.SheetImport.SaveFailedAfter", /Enregistrez/, /Enregistre(?![\p{L}])/u],
+            [
+                "Coach.SheetImport.SeveralUndated",
+                /Ajoutez.*relisez-la/,
+                /Ajoute(?![\p{L}])|relis-la/u,
+            ],
+            ["Engines.Options.EvalFile.Description", /Gardez-le/, /Garde-le/],
+            ["Engines.Options.EvalFileSmall.Description", /Gardez-le/, /Garde-le/],
+            ["Engines.Options.Hash.Description", /restez/, /(?<![\p{L}])reste(?![\p{L}])/u],
+            ["Engines.Options.nodestime.Description", /Laissez 0/, /Laisse 0/],
+            ["Engines.Options.NumaPolicy.Description", /Gardez « auto »/, /Garde « auto »/],
+            ["Engines.Options.SyzygyProbeDepth.Description", /Augmentez-la/, /Augmente-la/],
+            [
+                "PersonalCoach.Debrief.MovesChanged",
+                /Affichez.*lancez/,
+                /Affiche(?![\p{L}])|(?<![\p{L}])lance(?![\p{L}])/u,
+            ],
+            ["PersonalCoach.Start.NotReadyInTime", /Réessayez/, /Réessaie(?![\p{L}])/u],
+            [
+                "PersonalCoach.Start.Question.Body",
+                /Commencez.*continuez/,
+                /Commence(?![\p{L}])|(?<![\p{L}])continue(?![\p{L}])/u,
+            ],
+            ["Settings.Inputs.TextInput.Desc", /^Saisissez/, /Permets/],
+        ];
+
+        const imperativeProblems: string[] = [];
+        for (const [key, expectedVous, forbiddenTu] of vousImperativeChecks) {
+            const value = fr[key];
+            if (!expectedVous.test(value)) {
+                imperativeProblems.push(`${key}: missing vous form (${value})`);
+            }
+            if (forbiddenTu.test(value)) {
+                imperativeProblems.push(`${key}: leftover tu form (${value})`);
+            }
+        }
+        expect(imperativeProblems).toEqual([]);
+    });
 });

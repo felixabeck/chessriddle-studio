@@ -855,5 +855,71 @@ describe("help topics", () => {
             }
             expect(problems).toEqual([]);
         });
+
+        test("fr-FR Guide topics address the player with 'vous' and es-ES/pt-PT Coach topic titles use 'Coach'", () => {
+            const frTopics = Object.entries(localizedTopicSources).filter(([path]) =>
+                path.startsWith("./topics/fr-FR/"),
+            );
+            expect(frTopics.length).toBeGreaterThan(0);
+
+            const informalPronoun =
+                /(?<![\p{L}\p{N}_])(?:tu|ton|ta|tes|toi|te|tien|tienne|tiens|tiennes)(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])t['’][aeiouyàâäéèêëîïôöùûüh]/iu;
+            const imperative2sg =
+                /(?:^|[.!?\n:,]\s+|\b(?:puis|ou)\s+)(?:clique|choisis|corrige|réessaie|colle)(?![\p{L}\p{N}_])/imu;
+
+            const problems: string[] = [];
+            for (const [path, raw] of frTopics) {
+                if (informalPronoun.test(raw)) {
+                    problems.push(`${path}: informal pronoun`);
+                }
+                if (imperative2sg.test(raw)) {
+                    problems.push(`${path}: 2sg imperative`);
+                }
+            }
+            expect(problems).toEqual([]);
+
+            // Explicit assertions on converted French Guide topics.
+            const analysisBoard = localizedTopicSources["./topics/fr-FR/analysis-board.md"];
+            expect(analysisBoard).toContain("cliquez sur une partie");
+            expect(analysisBoard).not.toContain("clique sur une partie");
+
+            const importGame = localizedTopicSources["./topics/fr-FR/import-game.md"];
+            expect(importGame).toContain("cliquez sur {{label:Scoresheet.Players.FindInFide}}");
+            expect(importGame).toContain("Corrigez le nom");
+            expect(importGame).toContain("puis cliquez sur {{label:Databases.FIDE.UseForGame}}");
+
+            const coachNotebook = localizedTopicSources["./topics/fr-FR/coach-notebook.md"];
+            expect(coachNotebook).toContain("collez le texte");
+            expect(coachNotebook).toContain("activez ou désactivez chaque note et modifiez-la");
+            expect(coachNotebook).not.toContain("colle le texte");
+            expect(coachNotebook).not.toContain("active ou désactive chaque note");
+
+            const libraryFiles = localizedTopicSources["./topics/fr-FR/library-and-files.md"];
+            expect(libraryFiles).toContain(
+                "connectez-vous avec le même compte et activez la synchronisation",
+            );
+            expect(libraryFiles).not.toContain("connecte-toi");
+
+            // Spanish and Portuguese Coach Guide topic titles use "Coach:".
+            const coachTitleTopics = [
+                "./topics/es-ES/coach.md",
+                "./topics/es-ES/coach-notebook.md",
+                "./topics/es-ES/coach-training.md",
+                "./topics/pt-PT/coach.md",
+                "./topics/pt-PT/coach-notebook.md",
+                "./topics/pt-PT/coach-training.md",
+            ] as const;
+            const titleProblems: string[] = [];
+            for (const path of coachTitleTopics) {
+                const { title } = parseHelpTopic(localizedTopicSources[path], path);
+                if (!/^Coach:/.test(title)) {
+                    titleProblems.push(`${path}: title does not start with Coach: (${title})`);
+                }
+                if (/entrenador|treinador/i.test(title)) {
+                    titleProblems.push(`${path}: title still uses trainer word (${title})`);
+                }
+            }
+            expect(titleProblems).toEqual([]);
+        });
     });
 });

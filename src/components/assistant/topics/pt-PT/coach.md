@@ -1,6 +1,6 @@
 ---
 id: coach
-title: Treinador: as suas partidas e tendências
+title: Coach: as suas partidas e tendências
 summary: Analise automaticamente as suas próprias partidas em segundo plano com o motor local, acompanhe indicadores entre partidas e abra análises guardadas sem voltar a analisar.
 source: 3f71943342a1c917
 ---

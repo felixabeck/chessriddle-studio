@@ -1,6 +1,6 @@
 ---
 id: coach-notebook
-title: Entrenador: tu cuaderno
+title: Coach: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
 source: f44b097d5d4167ff
 ---
