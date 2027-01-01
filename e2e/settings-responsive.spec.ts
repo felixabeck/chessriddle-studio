@@ -183,6 +183,40 @@ for (const layout of ["narrow", "wide"] as const) {
     });
 }
 
+test("settings-responsive: resetting all shortcuts asks first and is off while all are defaults", async ({
+    page,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+    capture,
+}) => {
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: /shortcuts/i }).click();
+    const reset = page.getByRole("button", { name: "Reset all shortcuts", exact: true });
+    const nextMove = page.getByRole("button", { name: "Next move", exact: true });
+    await expect(reset).toBeDisabled();
+
+    await nextMove.click();
+    await page.keyboard.press("Control+Shift+Y");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(nextMove).toHaveText("Ctrl+Shift+y");
+
+    await reset.click();
+    const question = page.getByRole("dialog", { name: "Reset all shortcuts?" });
+    await expect(question).toBeVisible();
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await capture("settings-reset-shortcuts");
+    await question.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(question).toHaveCount(0);
+    await expect(nextMove).toHaveText("Ctrl+Shift+y");
+
+    await reset.click();
+    await question.getByRole("button", { name: "Reset all shortcuts", exact: true }).click();
+    await expect(question).toHaveCount(0);
+    await expect(nextMove).toHaveText("→");
+    await expect(reset).toBeDisabled();
+});
+
 test("settings-responsive: a fixed shortcut is named and can be neither saved nor swapped", async ({
     page,
     assertNoHorizontalOverflow,

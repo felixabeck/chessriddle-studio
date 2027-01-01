@@ -14,10 +14,9 @@ import {
   VisuallyHidden,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { RotateCcw, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useLoaderData, useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { RESET } from "jotai/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
@@ -112,7 +111,6 @@ import type { RootFailureDomain } from "@/components/files/listingFailure";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import DraftNumberInput from "../common/DraftNumberInput";
 import { GroupedSidebarTabs, type GroupedSidebarGroup } from "../common/GroupedSidebarTabs";
-import { IconAction } from "../common/IconAction";
 import { clearSavedData, openAppLogs, reloadApp } from "./advancedActions";
 import BoardSelect from "./BoardSelect";
 import BoardSettingsPreview from "./BoardSettingsPreview";
@@ -131,6 +129,7 @@ import { DrawingKeybinds } from "./DrawingKeybinds";
 import PercentagePreferenceSlider from "./PercentagePreferenceSlider";
 import PiecesSelect from "./PiecesSelect";
 import RepertoireMinGamesSetting from "./RepertoireMinGamesSetting";
+import { ResetShortcutsAction } from "./ResetShortcutsAction";
 import ReviewMarksSetting from "./ReviewMarksSetting";
 import ReviewStrengthSetting from "./ReviewStrengthSetting";
 import { WorkspaceDirectorySetting } from "./WorkspaceDirectorySetting";
@@ -308,7 +307,7 @@ export default function Page() {
     [activeCategory, navigate],
   );
 
-  const [keyMap, setKeyMap] = useAtom(keyMapAtom);
+  const keyMap = useAtomValue(keyMapAtom);
   const [isNative, setIsNative] = useAtom(nativeBarAtom);
   const { version } = useLoaderData({ from: "/settings" });
   const [fileWorkspace, setFileWorkspace] = useAtom(fileWorkspaceAtom);
@@ -1238,9 +1237,7 @@ export default function Page() {
                     {isKeybinds ? (
                       <Group>
                         {title}
-                        <IconAction label={t("Common.Reset")} onClick={() => setKeyMap(RESET)}>
-                          <RotateCcw size="1rem" />
-                        </IconAction>
+                        <ResetShortcutsAction />
                       </Group>
                     ) : (
                       title

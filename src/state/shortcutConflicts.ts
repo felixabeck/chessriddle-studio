@@ -1,10 +1,11 @@
 /**
- * Which shortcuts are taken, and the swap of two. Only the recorder in Settings asks, so this stays
+ * Which shortcuts are taken or changed, and the swap of two. Only Settings asks, so this stays
  * out of `keybinds.ts`, which loads at the start.
  */
 import type { TFunction } from "i18next";
 import { platform } from "@/platform/native";
 import {
+    defaultKeyMap,
     fullscreenShortcut,
     type KeybindActionId,
     type KeybindDefinition,
@@ -46,6 +47,14 @@ function normalizedShortcut(keys: string): string {
         key === "meta" || key === "cmd" || key === "mod" ? platformModifier : key,
     );
     return [...new Set(tokens)].sort().join("+");
+}
+
+/** Whether any action answers to other keys than its default ones. */
+export function hasOwnShortcuts(keyMap: KeyMap): boolean {
+    return Object.entries(defaultKeyMap).some(
+        ([action, { keys }]) =>
+            normalizedShortcut(keyMap[action].keys) !== normalizedShortcut(keys),
+    );
 }
 
 /** The fixed shortcut that answers to `keys`, if there is one. */

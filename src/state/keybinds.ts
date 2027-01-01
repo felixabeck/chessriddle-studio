@@ -396,7 +396,7 @@ export function firedByNativeMenu(action: KeybindActionId, keys: string): boolea
 }
 
 // Stored keymaps stay `{ [action]: { name, keys, label? } }`; `labelKey` is never persisted.
-const keys: KeyMap = Object.fromEntries(
+export const defaultKeyMap: KeyMap = Object.fromEntries(
     Object.entries(definitions).map(([action, { name, keys }]) => [action, { name, keys }]),
 );
 
@@ -425,8 +425,8 @@ export function platformShortcut(keys: string): string {
 
 export const keyMapAtom = atomWithStorage(
     "keybinds",
-    keys,
-    createKeybindStorage(keys, localStorage),
+    defaultKeyMap,
+    createKeybindStorage(defaultKeyMap, localStorage),
 );
 
 export function createKeybindStorage(
