@@ -8,6 +8,8 @@ function listboxOf(select: HTMLElement): HTMLElement | null {
 /** Open a Mantine Select and choose an option by its value, or by its visible label. */
 export async function chooseSelectOption(select: HTMLElement, valueOrLabel: string) {
     if (!listboxOf(select)?.querySelector('[role="option"]')) {
+        // A browser focuses a field before it clicks it; some lists are mounted by that focus.
+        await act(async () => select.focus());
         await act(async () => select.click());
     }
     const list = listboxOf(select);

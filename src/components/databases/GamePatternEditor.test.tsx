@@ -146,13 +146,10 @@ test("Start from a preset offers only presets that are one pattern", async () =>
       document.querySelector(`label[for="${candidate.id}"]`)?.textContent ===
       "Databases.Patterns.StartFromPreset",
   )!;
+  const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  // Twelve closed lists in the document made the editor slow to open.
+  expect(options()).toEqual([]);
   await act(async () => input.click());
-  // Every select of the editor keeps its options in the document: read this one's list only.
-  const options = () => [
-    ...(document
-      .getElementById(input.getAttribute("aria-controls") ?? "")
-      ?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
-  ];
   await vi.waitFor(() =>
     expect(options().map((option) => option.textContent)).toEqual([
       "Databases.Patterns.Preset.Carlsbad",

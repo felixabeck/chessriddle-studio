@@ -5,6 +5,7 @@ import {
   NumberInput,
   SegmentedControl,
   Select,
+  type SelectProps,
   SimpleGrid,
   Stack,
   Table,
@@ -58,6 +59,23 @@ const ROLE_GLYPHS: Record<MaterialRole, { white: string; black: string }> = {
   knights: { white: "♘", black: "♞" },
   pawns: { white: "♙", black: "♟" },
 };
+
+/**
+ * A Select whose list is in the page from its first focus on. Mantine otherwise mounts and positions
+ * the list of a closed Select as well, which with the editor's twelve was most of the work of opening
+ * it. Mounting a list only while it is open is too late for the arrow keys: the first press would
+ * find no option to start from.
+ */
+function FocusMountedSelect(props: Omit<SelectProps, "comboboxProps" | "onFocus">) {
+  const [listMounted, setListMounted] = useState(false);
+  return (
+    <Select
+      {...props}
+      comboboxProps={{ keepMounted: listMounted }}
+      onFocus={() => setListMounted(true)}
+    />
+  );
+}
 
 function marksOf(pattern: CompleteGamePattern, square: string): SquareMarks {
   const mark = (constraint: CompleteGamePattern["whitePawns"]) =>
@@ -246,7 +264,7 @@ export function GamePatternEditor({
         size="lg"
       >
         <Stack gap="md">
-          <Select
+          <FocusMountedSelect
             label={t("Databases.Patterns.StartFromPreset")}
             placeholder={t("Common.PickValue")}
             error={presets.error ? t("Databases.Patterns.LoadFailed") : undefined}
@@ -311,7 +329,7 @@ export function GamePatternEditor({
                   <Table.Td>{side === "white" ? t("Fen.White") : t("Fen.Black")}</Table.Td>
                   {MATERIAL_ROLES.map((role) => (
                     <Table.Td key={role}>
-                      <Select
+                      <FocusMountedSelect
                         size="xs"
                         w="4.5rem"
                         aria-label={`${side === "white" ? t("Fen.White") : t("Fen.Black")} ${ROLE_GLYPHS[role][side]}`}
@@ -335,7 +353,7 @@ export function GamePatternEditor({
             </Table.Tbody>
           </Table>
           <SimpleGrid cols={2} spacing="md">
-            <Select
+            <FocusMountedSelect
               label={t("Databases.Patterns.Bishops")}
               allowDeselect={false}
               value={pattern.bishops ?? "any"}

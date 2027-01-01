@@ -82,7 +82,7 @@ test("preparing the search shows its progress and Cancel until it ends", async (
     await expect(progress).toHaveCount(0);
 });
 
-test("the custom pattern editor sends pawns and duration as a pattern", async ({
+test("the custom pattern editor sends pawns, material, bishops and duration as a pattern", async ({
     page,
     mockScenario,
 }) => {
@@ -103,7 +103,23 @@ test("the custom pattern editor sends pawns and duration as a pattern", async ({
     await dialog.evaluate((content) => {
         content.scrollTop = 0;
     });
+    // Off the board: which square would show its hover frame depends on that scrolling.
+    await page.mouse.move(0, 0);
     await expect(dialog).toHaveScreenshot("custom-pattern-editor.png");
+    // One list with the keyboard, one with the mouse.
+    const rooks = dialog.getByRole("textbox", { name: "White ♖", exact: true });
+    await rooks.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Any", exact: true })).toHaveAttribute(
+        "data-combobox-selected",
+        "true",
+    );
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(rooks).toHaveValue("1");
+    await dialog.getByRole("textbox", { name: "Bishops", exact: true }).click();
+    await page.getByRole("option", { name: "Opposite-colored", exact: true }).click();
     await dialog.getByRole("button", { name: "Apply", exact: true }).click();
     await expect
         .poll(async () =>
@@ -113,12 +129,17 @@ test("the custom pattern editor sends pawns and duration as a pattern", async ({
                           whitePawns: { required: string[] };
                           minPlies: number;
                           blackPawns: { forbidden: string[] };
+                          white: { rooks?: { min: number; max: number } };
+                          bishops: string | null;
                       }
                     | undefined;
                 return (
                     pattern?.whitePawns.required.includes("d4") === true &&
                     pattern.blackPawns.forbidden.includes("c4") &&
-                    pattern.minPlies === 10
+                    pattern.minPlies === 10 &&
+                    pattern.white.rooks?.min === 1 &&
+                    pattern.white.rooks.max === 1 &&
+                    pattern.bishops === "oppositeColoured"
                 );
             }),
         )
