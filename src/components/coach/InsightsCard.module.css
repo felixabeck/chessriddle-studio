@@ -279,12 +279,12 @@
 }
 
 .change[data-valence="better"] > .changeIcon {
-  color: var(--mantine-color-success-filled);
+  color: var(--mantine-color-success-text);
   background: color-mix(in srgb, var(--mantine-color-success-filled) 16%, transparent);
 }
 
 .change[data-valence="worse"] > .changeIcon {
-  color: var(--mantine-color-danger-filled);
+  color: var(--mantine-color-danger-text);
   background: color-mix(in srgb, var(--mantine-color-danger-filled) 16%, transparent);
 }
 

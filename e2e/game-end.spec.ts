@@ -10,6 +10,8 @@ import {
     selectFilesTreeRow,
     test,
     waitForFontsSettled,
+    chooseColorScheme,
+    expectColorScheme,
 } from "./fixtures";
 
 const tokens: Token[] = [
@@ -176,25 +178,16 @@ for (const scheme of ["light", "dark", "dim"] as const) {
                 },
             }),
         });
-        await page.addInitScript((name) => {
-            localStorage.setItem("mantine-color-scheme", name === "light" ? "light" : "dark");
-            localStorage.setItem(
-                "theme-variant",
-                JSON.stringify(name === "dim" ? "dim" : "default"),
-            );
+        await chooseColorScheme(page, scheme);
+        await page.addInitScript(() => {
             localStorage.setItem("letters", JSON.stringify("letters"));
-        }, scheme);
+        });
         await page.goto("/library");
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
         await selectFilesTreeRow(page, filesWorkspaceFixture.pgnFile.name);
         await page.getByRole("button", { name: "Open game", exact: true }).click();
         await expect(page).toHaveURL("/");
-        const html = page.locator("html");
-        await expect(html).toHaveAttribute(
-            "data-mantine-color-scheme",
-            scheme === "light" ? "light" : "dark",
-        );
-        if (scheme === "dim") await expect(html).toHaveAttribute("data-cf-theme-variant", "dim");
+        await expectColorScheme(page, scheme);
         const notation = page.locator("#bottomRight");
         const below: string[] = [];
         // Yellow ("?!") is the annotation hue closest to 4.5:1 on the inset surface in light.

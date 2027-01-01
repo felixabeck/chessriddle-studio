@@ -551,24 +551,29 @@ describe("notation mark colours", () => {
         },
     );
 
+    /** Follows variables to an opaque colour: a token, or one mixed with black or white. */
+    const opaque = (value: string, variables: Record<string, string>): Rgb => {
+        const reference = value.match(/^var\((--[\w-]+)\)$/);
+        if (reference) {
+            if (value.endsWith("-black)") || value.endsWith("-white)")) return blackOrWhite(value);
+            const next = variables[reference[1]];
+            if (!next) throw new Error(`missing ${value}`);
+            return opaque(next, variables);
+        }
+        const mixed = value.match(/^color-mix\(in srgb, (hsl\([^)]+\)) (\d+)%, (black|white)\)$/);
+        if (!mixed) return hsl(value);
+        return mix(
+            hsl(mixed[1]),
+            mixed[3] === "black" ? [0, 0, 0] : [255, 255, 255],
+            +mixed[2] / 100,
+        );
+    };
+
     test.each(["light", "dark", "dim"] as const)(
-        "semantic text, light and outline variants and input errors reach 4.5:1 on the card, the page, a default button and their hue's light tint in %s",
+        "semantic text, light and outline variants and input errors reach 4.5:1 on every surface, a default button and their hue's light tint in %s",
         (scheme) => {
             const tokens = chessRiddleTokens[scheme];
             const resolved = resolvedScheme(theme, scheme);
-            // A semantic text colour is its token, or the token mixed with black or white.
-            const text = (value: string): Rgb => {
-                if (/^hsl\([^)]+\)$/.test(value)) return hsl(value);
-                const mixed = value.match(
-                    /^color-mix\(in srgb, (hsl\([^)]+\)) (\d+)%, (black|white)\)$/,
-                );
-                if (!mixed) throw new Error(`unparsed ${value}`);
-                return mix(
-                    hsl(mixed[1]),
-                    mixed[3] === "black" ? [0, 0, 0] : [255, 255, 255],
-                    +mixed[2] / 100,
-                );
-            };
             const card = hsl(tokens.card);
             const page = hsl(tokens.background);
             const palettes = {
@@ -579,16 +584,21 @@ describe("notation mark colours", () => {
                 info: tokens["chart-6"],
             } as const;
             const below: string[] = [];
-            const measure = (variable: string, color: Rgb, token: Rgb) => {
+            const measure = (variable: string, token: Rgb) => {
                 // A light variant sits on its own hue at 10% (`-light`) over the card or the page.
                 const backgrounds = {
                     card,
                     page,
-                    // A default button (`--mantine-color-default`) labelled in the hue.
+                    inset: hsl(tokens["surface-inset"]),
+                    // A default button labelled in the hue, at rest and under the pointer.
                     interactive: hsl(tokens.interactive),
+                    interactiveHover: hsl(tokens["interactive-hover"]),
                     tintOnCard: mix(token, card, 0.1),
                     tintOnPage: mix(token, page, 0.1),
+                    // A hovered light variant and a current marked move (`-light-hover`).
+                    hoverTintOnCard: mix(token, card, 0.2),
                 };
+                const color = opaque(`var(${variable})`, resolved);
                 for (const [name, background] of Object.entries(backgrounds)) {
                     const ratio = contrast(color, background);
                     if (ratio < 4.5) below.push(`${variable} on ${name}: ${ratio.toFixed(2)}`);
@@ -596,15 +606,152 @@ describe("notation mark colours", () => {
             };
             for (const [palette, token] of Object.entries(palettes)) {
                 for (const suffix of ["text", "light-color", "outline"] as const) {
-                    const variable = `--mantine-color-${palette}-${suffix}` as const;
-                    measure(variable, text(resolved[variable]), hsl(token));
+                    measure(`--mantine-color-${palette}-${suffix}`, hsl(token));
                 }
             }
-            measure(
-                "--mantine-color-error",
-                text(resolved["--mantine-color-error"]),
-                hsl(tokens.destructive),
-            );
+            measure("--mantine-color-error", hsl(tokens.destructive));
+            expect(below).toEqual([]);
+        },
+    );
+
+    /** The variables a component's theme entry writes on its root for these props. */
+    const rootVariables = (component: "Button" | "Badge", props: Record<string, string>) => {
+        const styles = theme.components[component]?.styles;
+        if (typeof styles !== "function") throw new Error(`no styles for ${component}`);
+        return styles(theme, props, {}).root as Record<string, string>;
+    };
+
+    test.each(["light", "dark", "dim"] as const)(
+        "the labels of coloured buttons reach 4.5:1 at rest and under the pointer in %s",
+        (scheme) => {
+            const tokens = chessRiddleTokens[scheme];
+            const resolved = resolvedScheme(theme, scheme);
+            const below: string[] = [];
+            const measure = (name: string, color: Rgb, background: Rgb) => {
+                const ratio = contrast(color, background);
+                if (ratio < 4.5) below.push(`${name}: ${ratio.toFixed(2)}`);
+            };
+            const surfaces = ["card", "background", "surface-inset", "interactive"] as const;
+            for (const color of ["danger", "success", "warning", "info"] as const) {
+                const quiet = rootVariables("Button", { color, variant: "light" });
+                const secondary = opaque(quiet["--cf-button-secondary-color"], resolved);
+                const ghost = opaque(quiet["--cf-button-ghost-color"], resolved);
+                measure(`${color} light`, secondary, hsl(tokens.interactive));
+                measure(`${color} light hover`, secondary, hsl(tokens["interactive-hover"]));
+                for (const surface of surfaces) {
+                    const background = hsl(tokens[surface]);
+                    measure(`${color} subtle on ${surface}`, ghost, background);
+                    // Button.module.css: a hovered subtle button is --cf-muted at 80%.
+                    measure(
+                        `${color} subtle hover on ${surface}`,
+                        secondary,
+                        mix(hsl(tokens.muted), background, 0.8),
+                    );
+                }
+
+                const filled = rootVariables("Button", { color, variant: "filled" });
+                const variant = theme.variantColorResolver({ color, variant: "filled", theme });
+                const label = opaque(
+                    filled["--cf-button-foreground"].replace("var(--button-color)", variant.color),
+                    resolved,
+                );
+                const fill = opaque(`var(--mantine-color-${color}-filled)`, resolved);
+                measure(`${color} filled`, label, fill);
+                const hover = resolved[`--mantine-color-${color}-filled-hover`];
+                expect(variant.hover).toBe(`var(--mantine-color-${color}-filled-hover)`);
+                const faded = hover.match(
+                    /^color-mix\(in srgb, (hsl\([^)]+\)) (\d+)%, transparent\)$/,
+                );
+                if (faded) {
+                    for (const surface of surfaces) {
+                        measure(
+                            `${color} filled hover on ${surface}`,
+                            label,
+                            mix(hsl(faded[1]), hsl(tokens[surface]), +faded[2] / 100),
+                        );
+                    }
+                } else {
+                    measure(`${color} filled hover`, label, opaque(hover, resolved));
+                }
+
+                // A filled badge takes the same label through --badge-color.
+                const badge = rootVariables("Badge", { color, variant: "filled" });
+                measure(
+                    `${color} filled badge`,
+                    opaque(
+                        badge["--cf-badge-foreground"].replace("var(--badge-color)", variant.color),
+                        resolved,
+                    ),
+                    fill,
+                );
+            }
+            expect(below).toEqual([]);
+        },
+    );
+
+    test.each(["light", "dark", "dim"] as const)(
+        "the labels of coloured badges reach 4.5:1 on their own tint in %s",
+        (scheme) => {
+            const tokens = chessRiddleTokens[scheme];
+            const resolved = resolvedScheme(theme, scheme);
+            const below: string[] = [];
+            for (const color of ["gold", "danger", "success", "warning", "info"] as const) {
+                const badge = rootVariables("Badge", { color, variant: "light" });
+                const tint = badge["--cf-badge-background"].match(/ (\d+)%, transparent\)$/);
+                if (!tint) throw new Error(`unparsed ${badge["--cf-badge-background"]}`);
+                const label = opaque(badge["--cf-badge-text"], resolved);
+                const tone = opaque(badge["--cf-badge-tone"], resolved);
+                for (const surface of ["card", "background", "surface-inset"] as const) {
+                    const ratio = contrast(label, mix(tone, hsl(tokens[surface]), +tint[1] / 100));
+                    if (ratio < 4.5) below.push(`${color} on ${surface}: ${ratio.toFixed(2)}`);
+                }
+            }
+            expect(below).toEqual([]);
+        },
+    );
+
+    test.each([
+        ["Button", '.root[data-variant="filled"] {', "--cf-button-foreground, var(--button-color)"],
+        ["Button", '.root[data-variant="default"],', "--cf-button-secondary-color"],
+        ["Button", '.root[data-variant="light"] {', "--cf-button-secondary-color"],
+        ["Button", '.root[data-variant="subtle"],', "--cf-button-ghost-color"],
+        ["Button", '.root[data-variant="transparent"] {', "--cf-button-ghost-color"],
+        ["Button", '.root[data-variant="subtle"]:hover', "--cf-button-secondary-color"],
+        ["Button", '.root[data-variant="transparent"]:hover', "--cf-button-secondary-color"],
+        ["Badge", '.root[data-variant="light"],', "--cf-badge-text"],
+        ["Badge", '.root[data-variant="outline"] {', "--cf-badge-text"],
+        ["Badge", '.root[data-variant="filled"] {', "--cf-badge-foreground, var(--badge-color)"],
+    ] as const)("%s %s takes its label colour from %s", (component, selector, variable) => {
+        const body = cssRuleBody(readCss(`src/styles/${component}.module.css`), selector);
+        expect(body).toMatch(/^\s*color: /m);
+        expect(body).toContain(` color: var(${variable});`);
+    });
+
+    test.each(["light", "dark", "dim"] as const)(
+        "text on the strongest tally fill and on a trained month day reaches 4.5:1 in %s",
+        (scheme) => {
+            const tokens = chessRiddleTokens[scheme];
+            const css = readCss("src/components/coach/CoachPage.module.css");
+            const share = (selector: string) => {
+                const found = cssRuleBody(css, selector).match(/ (\d+)%,\s*var\(--cf-card\)/);
+                if (!found) throw new Error(`no share of the card in ${selector}`);
+                return +found[1] / 100;
+            };
+            const card = hsl(tokens.card);
+            const text = hsl(tokens.foreground);
+            const fills: Record<string, Rgb> = {
+                tally: mix(hsl(tokens["chart-6"]), card, share('.tallyHeat[data-level="3"]')),
+            };
+            const month = share(".monthTrained .dayPart");
+            fills["month without an area"] = mix(hsl(tokens["muted-foreground"]), card, month);
+            // Training areas take the chart colours by their place in the plan.
+            for (const chart of [1, 2, 3, 4, 5, 6, 7, 8] as const) {
+                fills[`month chart-${chart}`] = mix(hsl(tokens[`chart-${chart}`]), card, month);
+            }
+            const below = Object.entries(fills)
+                .map(([name, fill]) => [name, contrast(text, fill)] as const)
+                .filter(([, ratio]) => ratio < 4.5)
+                .map(([name, ratio]) => `${name}: ${ratio.toFixed(2)}`);
             expect(below).toEqual([]);
         },
     );

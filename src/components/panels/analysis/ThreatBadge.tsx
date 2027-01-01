@@ -20,7 +20,7 @@ export function ThreatBadge({ compact = false }: { compact?: boolean }) {
           aria-label={label}
           data-testid="threat-badge"
           display="inline-flex"
-          c="var(--cf-destructive)"
+          c="danger"
           style={{ flexShrink: 0 }}
         >
           <Crosshair size="0.875rem" aria-hidden />

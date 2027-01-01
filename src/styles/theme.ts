@@ -68,6 +68,7 @@ const light = {
     "surface-inset": "hsl(40 25% 91%)",
     primary: "hsl(45 76% 24%)",
     "primary-foreground": "hsl(0 0% 100%)",
+    "primary-text": "hsl(45 76% 23.5%)",
     secondary: "hsl(40 20% 95.3%)",
     "secondary-foreground": "hsl(30 18% 25%)",
     muted: "hsl(40 22% 93%)",
@@ -77,7 +78,9 @@ const light = {
     accent: "hsl(40 20% 95.3%)",
     "accent-foreground": "hsl(30 18% 25%)",
     destructive: "hsl(0 55% 50%)",
+    "destructive-hover": "hsl(0 55% 45%)",
     "destructive-foreground": "hsl(0 0% 100%)",
+    "destructive-text": "hsl(0 60% 40%)",
     border: "hsl(42 22.2% 90.6%)",
     "border-strong": "hsl(42 18% 79%)",
     input: "hsl(42 25% 88.2%)",
@@ -132,6 +135,7 @@ const dark = {
     "surface-inset": "hsl(30 10% 22%)",
     primary: "hsl(42 53.2% 54.7%)",
     "primary-foreground": "hsl(0 0% 4%)",
+    "primary-text": "hsl(42 60% 66.5%)",
     secondary: "hsl(30 8.5% 13.5%)",
     "secondary-foreground": "hsl(40 20.7% 88.6%)",
     muted: "hsl(30 10% 17%)",
@@ -141,7 +145,9 @@ const dark = {
     accent: "hsl(30 8.5% 13.5%)",
     "accent-foreground": "hsl(42 53.2% 54.7%)",
     destructive: "hsl(0 46.8% 56.5%)",
-    "destructive-foreground": "hsl(40 20.7% 88.6%)",
+    "destructive-hover": "hsl(0 46.8% 62%)",
+    "destructive-foreground": "hsl(20 11.1% 5.8%)",
+    "destructive-text": "hsl(0 80% 78.5%)",
     border: "hsl(30 10.5% 24%)",
     "border-strong": "hsl(30 10% 34%)",
     input: "hsl(30 10.5% 24%)",
@@ -186,7 +192,7 @@ const dark = {
     "radius-full": "9999px",
 } as const;
 
-/** Dim is a variant of dark: ChessRiddle `.dark.dim` surface overrides, same accents. */
+/** Dim is a variant of dark: ChessRiddle `.dark.dim` surface and text overrides, same accents. */
 const dim = {
     ...dark,
     background: "hsl(30 6% 16%)",
@@ -204,7 +210,8 @@ const dim = {
     // the foreground OFF label (f-20261204-02). 20% keeps it at >= 4.5:1 on every surface up to 33%.
     "switch-track": "hsl(30 6% 75% / 0.2)",
     accent: "hsl(30 6% 22%)",
-    "destructive-foreground": "hsl(30 6% 92%)",
+    "primary-text": "hsl(44 75% 77%)",
+    "destructive-text": "hsl(0 80% 84.5%)",
     border: "hsl(30 6% 33%)",
     "border-strong": "hsl(30 6% 42%)",
     input: "hsl(30 6% 33%)",
@@ -299,24 +306,75 @@ const SEMANTIC_PALETTE_TOKENS = {
 } as const;
 type SemanticPalette = keyof typeof SEMANTIC_PALETTE_TOKENS;
 
+function isSemanticPalette(color: string): color is SemanticPalette {
+    return Object.hasOwn(SEMANTIC_PALETTE_TOKENS, color);
+}
+
 /**
  * How much of each semantic hue its text keeps (100 = the exact token), mixed with black in light
- * and with white in dark and Dim. Text in these hues (`c="danger"`, light and outline variants,
- * input errors) must read at WCAG AA 4.5:1 on the card, the page, a default button and the hue's
- * own 10% light-variant tint over the card or the page. The exact tokens do not: dark destructive
- * is 3.79:1 on the dark card (f-20261203-03), light warning 2.55:1 on white. Each share is the
- * least change that clears all five, in steps of 5; `theme.test.ts` measures them.
+ * and with white in dark and Dim. Text in these hues (`c="success"`, button labels, light and
+ * outline variants) must read at WCAG AA 4.5:1 on the card, the page, inset blocks, a default
+ * button at rest and hovered, the hue's own 10% light-variant tint over the card or the page, and
+ * the 20% tint of a hovered light variant over the card.
+ * Each share is the least change that clears them all, in steps of 5; `theme.test.ts` measures
+ * them. Red has no share: its text is ChessRiddle's `destructive-text` token.
  */
-const SEMANTIC_TEXT_SHARE: Record<ChessRiddleScheme, Record<SemanticPalette, number>> = {
-    light: { gold: 100, danger: 95, success: 80, warning: 65, info: 85 },
-    dark: { gold: 100, danger: 75, success: 90, warning: 100, info: 90 },
-    dim: { gold: 90, danger: 60, success: 70, warning: 75, info: 70 },
+const SEMANTIC_TEXT_SHARE: Record<
+    ChessRiddleScheme,
+    Record<Exclude<SemanticPalette, "danger">, number>
+> = {
+    light: { gold: 100, success: 75, warning: 65, info: 80 },
+    dark: { gold: 100, success: 75, warning: 75, info: 70 },
+    dim: { gold: 70, success: 50, warning: 55, info: 50 },
 };
 
-function semanticTextColor(palette: SemanticPalette, color: string, scheme: ChessRiddleScheme) {
-    const share = SEMANTIC_TEXT_SHARE[scheme][palette];
+function textMix(color: string, share: number, scheme: ChessRiddleScheme) {
     if (share === 100) return color;
     return `color-mix(in srgb, ${color} ${share}%, ${scheme === "light" ? "black" : "white"})`;
+}
+
+function semanticTextColor(palette: SemanticPalette, scheme: ChessRiddleScheme) {
+    const tokens = chessRiddleTokens[scheme];
+    if (palette === "danger") return tokens["destructive-text"];
+    return textMix(
+        tokens[SEMANTIC_PALETTE_TOKENS[palette]],
+        SEMANTIC_TEXT_SHARE[scheme][palette],
+        scheme,
+    );
+}
+
+/**
+ * The label of a green or orange badge, published as `--cf-badge-<palette>-text`. A badge tints its
+ * background with 20% of its hue, twice a light variant's tint, and an orange one takes chart-4, so
+ * the text shades above fall below 4.5:1 there. Red, info and gold badges take the
+ * `destructive-text` and `primary-text` tokens.
+ */
+const BADGE_TEXT_SHARE: Record<ChessRiddleScheme, Record<"success" | "warning", number>> = {
+    light: { success: 70, warning: 65 },
+    dark: { success: 60, warning: 55 },
+    dim: { success: 40, warning: 40 },
+};
+
+/** A badge's hue (border and tint) and its readable label. */
+function badgeColors(color: string, theme: MantineTheme) {
+    switch (color.split(".")[0]) {
+        case "gray":
+            return { tone: "var(--mantine-color-dimmed)", text: "var(--mantine-color-dimmed)" };
+        case "gold":
+            return { tone: "var(--cf-primary)", text: "var(--cf-primary-text)" };
+        case "info":
+            return { tone: "var(--cf-chart-1)", text: "var(--cf-primary-text)" };
+        case "danger":
+            return { tone: "var(--cf-destructive)", text: "var(--cf-destructive-text)" };
+        case "success":
+            return { tone: "var(--cf-chart-2)", text: "var(--cf-badge-success-text)" };
+        case "warning":
+            return { tone: "var(--cf-chart-4)", text: "var(--cf-badge-warning-text)" };
+        default: {
+            const tone = getThemeColor(color, theme);
+            return { tone, text: tone };
+        }
+    }
 }
 
 function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
@@ -339,7 +397,7 @@ function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
         "--mantine-color-default-color": tokens.foreground,
         "--mantine-color-default-border": tokens.border,
         // Input error messages are text on the card: the readable danger shade, not the token.
-        "--mantine-color-error": semanticTextColor("danger", tokens.destructive, scheme),
+        "--mantine-color-error": semanticTextColor("danger", scheme),
         "--mantine-color-anchor": tokens.primary,
         "--mantine-color-disabled": tokens.muted,
         "--mantine-color-disabled-color": "var(--mantine-color-dimmed)",
@@ -347,10 +405,14 @@ function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
     });
     for (const palette of Object.keys(SEMANTIC_PALETTE_TOKENS) as SemanticPalette[]) {
         const color = tokens[SEMANTIC_PALETTE_TOKENS[palette]];
-        const text = semanticTextColor(palette, color, scheme);
+        const text = semanticTextColor(palette, scheme);
         Object.assign(variables, {
             [`--mantine-color-${palette}-filled`]: color,
-            [`--mantine-color-${palette}-filled-hover`]: `color-mix(in srgb, ${color} 90%, transparent)`,
+            // The dark label of a red button falls below 4.5:1 on a faded fill, so red has its own.
+            [`--mantine-color-${palette}-filled-hover`]:
+                palette === "danger"
+                    ? tokens["destructive-hover"]
+                    : `color-mix(in srgb, ${color} 90%, transparent)`,
             [`--mantine-color-${palette}-light`]: `color-mix(in srgb, ${color} 10%, transparent)`,
             [`--mantine-color-${palette}-light-hover`]: `color-mix(in srgb, ${color} 20%, transparent)`,
             [`--mantine-color-${palette}-light-color`]: text,
@@ -359,6 +421,13 @@ function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
             [`--mantine-color-${palette}-text`]: text,
         });
     }
+    for (const palette of ["success", "warning"] as const) {
+        variables[`--cf-badge-${palette}-text`] = textMix(
+            tokens[palette === "success" ? "chart-2" : "chart-4"],
+            BADGE_TEXT_SHARE[scheme][palette],
+            scheme,
+        );
+    }
     for (const hue of ANNOTATION_HUES) {
         variables[`--cf-annotation-${hue}-text`] = annotationTextShade(hue, scheme);
     }
@@ -366,12 +435,11 @@ function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
     // move-quality mark uses, shaded to read as text at 4.5:1 on the card, the page
     // and the inset variation blocks. Light mixes 75% with black so the mark still
     // clears inset; Dim inset is lighter than dark, so the mix leans further toward white.
-    variables["--cf-open-variation"] =
-        scheme === "light"
-            ? `color-mix(in srgb, ${tokens["chart-4"]} 75%, black)`
-            : scheme === "dim"
-              ? `color-mix(in srgb, ${tokens["chart-4"]} 55%, white)`
-              : `color-mix(in srgb, ${tokens["chart-4"]} 70%, white)`;
+    variables["--cf-open-variation"] = textMix(
+        tokens["chart-4"],
+        { light: 75, dark: 70, dim: 55 }[scheme],
+        scheme,
+    );
     // A Coach comment and the icon on a Coach variation: a muted blue-grey that no
     // move-quality mark uses, at 4.5:1 on the card, the page and the inset variation blocks.
     variables["--cf-coach-comment"] = COACH_COMMENT_COLOR[scheme];
@@ -493,6 +561,13 @@ export function createAppTheme({
             if (input.variant === "filled" && color === "danger") {
                 return { ...resolved, color: "var(--cf-destructive-foreground)" };
             }
+            if (
+                input.variant === "filled" &&
+                (color === "success" || color === "warning" || color === "info")
+            ) {
+                // White stays below 4.5:1 on these fills in every scheme; black clears 5:1.
+                return { ...resolved, color: "var(--mantine-color-black)" };
+            }
             if (input.variant === "filled" && isAnnotationHue(color)) {
                 // Every filled control in a mark hue (today only the active Annotate button) takes
                 // the mark's on-fill foreground. The darker default hover shade drops black under
@@ -561,6 +636,10 @@ export function createAppTheme({
                     const color = props.color?.split(".")[0] ?? "gold";
                     const accent = color === "gold" || color === "gray";
                     const tone = accent ? "var(--cf-primary)" : getThemeColor(props.color!, _theme);
+                    // The exact hue is for borders; as text it misses 4.5:1.
+                    const text = isSemanticPalette(color)
+                        ? `var(--mantine-color-${color}-text)`
+                        : tone;
                     return {
                         root: {
                             "--cf-button-tone": tone,
@@ -570,10 +649,10 @@ export function createAppTheme({
                                     : color === "danger"
                                       ? "var(--cf-destructive-foreground)"
                                       : "var(--button-color)",
-                            "--cf-button-secondary-color": accent ? "var(--cf-foreground)" : tone,
+                            "--cf-button-secondary-color": accent ? "var(--cf-foreground)" : text,
                             "--cf-button-ghost-color": accent
                                 ? "color-mix(in srgb, var(--cf-foreground) 70%, transparent)"
-                                : tone,
+                                : text,
                             "--cf-button-focus":
                                 props.variant === "filled"
                                     ? tone
@@ -655,16 +734,11 @@ export function createAppTheme({
                 classNames: badgeClasses,
                 styles: (_theme, props) => {
                     const color = props.color?.split(".")[0] ?? "gold";
+                    const { tone, text } = badgeColors(props.color ?? "gold", _theme);
                     return {
                         root: {
-                            "--cf-badge-tone":
-                                color === "warning"
-                                    ? "var(--cf-chart-4)"
-                                    : color === "info"
-                                      ? "var(--cf-chart-1)"
-                                      : color === "gray"
-                                        ? "var(--mantine-color-dimmed)"
-                                        : getThemeColor(props.color ?? "gold", _theme),
+                            "--cf-badge-tone": tone,
+                            "--cf-badge-text": text,
                             "--cf-badge-background":
                                 color === "gray"
                                     ? "var(--cf-muted)"

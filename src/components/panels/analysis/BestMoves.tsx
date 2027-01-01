@@ -332,7 +332,10 @@ function BestMovesComponent({
               disabled={!settings.enabled}
               variant="subtle"
             >
-              <Crosshair color={threat ? "var(--cf-destructive)" : undefined} size="0.875rem" />
+              <Crosshair
+                color={threat ? "var(--mantine-color-danger-text)" : undefined}
+                size="0.875rem"
+              />
             </IconAction>
             <IconAction
               label={t("Board.Analysis.EngineSettings")}

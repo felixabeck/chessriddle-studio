@@ -34,6 +34,8 @@ import {
     goToDatabaseTab,
     databaseTabLink,
     chooseLibraryDetailAction,
+    chooseColorScheme,
+    expectColorScheme,
 } from "./fixtures";
 import { serializeStorageValue } from "../src/state/store/debouncedStorage";
 import type { Locator, Page } from "@playwright/test";
@@ -790,15 +792,11 @@ for (const scheme of ["light", "dark", "dim"] as const) {
         page,
         mockScenario,
     }, testInfo) => {
-        await page.addInitScript((name) => {
+        await chooseColorScheme(page, scheme);
+        await page.addInitScript(() => {
             // The narrowest card at 200% writes every column label into its cell.
             localStorage.setItem("font-size", "200");
-            localStorage.setItem("mantine-color-scheme", name === "light" ? "light" : "dark");
-            localStorage.setItem(
-                "theme-variant",
-                JSON.stringify(name === "dim" ? "dim" : "default"),
-            );
-        }, scheme);
+        });
         await page.setViewportSize({ width: 320, height: 1000 });
         const stats = (move: string, recent: { date: string; game_id: number }[]) => ({
             move,
@@ -833,12 +831,7 @@ for (const scheme of ["light", "dark", "dim"] as const) {
             },
         });
         await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
-        const html = page.locator("html");
-        await expect(html).toHaveAttribute(
-            "data-mantine-color-scheme",
-            scheme === "light" ? "light" : "dark",
-        );
-        if (scheme === "dim") await expect(html).toHaveAttribute("data-cf-theme-variant", "dim");
+        await expectColorScheme(page, scheme);
         await page.getByRole("tab", { name: "Players", exact: true }).click();
         const players = page.getByRole("tabpanel", { name: "Players", exact: true });
         await players
@@ -4371,29 +4364,16 @@ test("database-files: the Library link always shows the Library and the database
     await expect(library).not.toHaveAttribute("aria-current", "page");
 });
 
-for (const appearance of [
-    { name: "dark", colorScheme: "dark", variant: null },
-    { name: "light", colorScheme: "light", variant: null },
-    { name: "dim", colorScheme: "dark", variant: "dim" },
-] as const) {
-    test(`database-files: the current records-per-page size stays legible in ${appearance.name} mode`, async ({
+for (const scheme of ["light", "dark", "dim"] as const) {
+    test(`database-files: the current records-per-page size stays legible in ${scheme} mode`, async ({
         page,
         mockScenario,
     }) => {
-        await page.addInitScript(({ colorScheme, variant }) => {
-            localStorage.setItem("mantine-color-scheme", colorScheme);
-            if (variant) localStorage.setItem("theme-variant", JSON.stringify(variant));
-        }, appearance);
+        await chooseColorScheme(page, scheme);
         await page.setViewportSize({ width: 1440, height: 900 });
         await mockScenario({ commands: databaseLayoutCommands });
         await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
-        await expect(page.locator("html")).toHaveAttribute(
-            "data-mantine-color-scheme",
-            appearance.colorScheme,
-        );
-        if (appearance.variant === "dim") {
-            await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
-        }
+        await expectColorScheme(page, scheme);
         await page.getByRole("tab", { name: "Tournaments", exact: true }).click();
         const tournaments = page.getByRole("tabpanel", { name: "Tournaments", exact: true });
         await tournaments.getByRole("button", { name: "25", exact: true }).click();
@@ -4407,7 +4387,7 @@ for (const appearance of [
             "current page size contrast",
         ).toBeGreaterThanOrEqual(4.5);
         await expect(page.locator(".mantine-Menu-dropdown")).toHaveScreenshot(
-            `records-per-page-menu-${appearance.name}.png`,
+            `records-per-page-menu-${scheme}.png`,
         );
     });
 }

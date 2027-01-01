@@ -44,7 +44,7 @@ function ChallengeHistory({
                 color="success"
                 style={{ border: isCurrent ? "2px solid var(--cf-chart-2)" : "none" }}
               >
-                <CircleCheckBig color="var(--cf-chart-2)" />
+                <CircleCheckBig />
               </IconAction>
               <Text ta="center" fz="xs" c="success">
                 {p.label}
@@ -65,7 +65,7 @@ function ChallengeHistory({
                 color="danger"
                 style={{ border: isCurrent ? "2px solid var(--cf-destructive)" : "none" }}
               >
-                <CircleX color="var(--cf-destructive)" />
+                <CircleX />
               </IconAction>
               <Text ta="center" fz="xs" c="danger">
                 {p.label}
@@ -86,7 +86,7 @@ function ChallengeHistory({
                 color="warning"
                 style={{ border: isCurrent ? "2px solid var(--cf-warning)" : "none" }}
               >
-                <CircleEllipsis color="var(--cf-warning)" />
+                <CircleEllipsis />
               </IconAction>
               <Text ta="center" fz="xs" c="warning">
                 {hideRating ? "?" : p.label}

@@ -21,13 +21,18 @@ import {
     assertButtonGlyphsUnclipped,
     seedBoardLayouts,
     waitForFontsSettled,
+    chooseColorScheme,
+    expectColorScheme,
+    contrastRatio,
+    paintedText,
+    type MockScenario,
 } from "./fixtures";
 import { scoresheetPhotoCommands } from "./scoresheetPhotoImport";
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 import { getBoardState } from "../src/utils/treeReducer";
 import { createEmptyCard } from "ts-fsrs";
 import type { PositionStats, PracticeReviewWrite } from "../src/bindings/generated";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { Chess } from "chessops/chess";
 import { INITIAL_FEN, makeFen, parseFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
@@ -345,24 +350,29 @@ test("workspace-tabs: search opens a Library file outside recents and replaces o
     );
 });
 
+/** A library with one repertoire that has a position due. */
+async function seedDueRepertoire(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+) {
+    const file = {
+        ...filesWorkspaceFixture.pgnFile,
+        metadata: { type: "repertoire", tags: [] },
+    };
+    await page.addInitScript(
+        (workspace) => localStorage.setItem("file-workspace", JSON.stringify(workspace)),
+        filesWorkspaceFixture.workspace,
+    );
+    await mockScenario({ commands: filesWorkspaceCommands([[file]], dueRepertoireCommands) });
+    return file;
+}
+
 for (const filter of ["All", "To train"] as const) {
     test(`workspace-tabs: Home ${filter} opens a repertoire on ${filter === "To train" ? "Practice" : "Repertoire"}`, async ({
         page,
         mockScenario,
     }) => {
-        const file = {
-            ...filesWorkspaceFixture.pgnFile,
-            metadata: { type: "repertoire", tags: [] },
-        };
-        await page.addInitScript(
-            (workspace) => localStorage.setItem("file-workspace", JSON.stringify(workspace)),
-            filesWorkspaceFixture.workspace,
-        );
-        await mockScenario({
-            commands: filesWorkspaceCommands([[file]], {
-                ...dueRepertoireCommands,
-            }),
-        });
+        const file = await seedDueRepertoire(page, mockScenario);
         await page.goto("/");
         await page.getByText(filter, { exact: true }).click();
         await page.locator("[data-library-row]").filter({ hasText: file.name }).click();
@@ -372,6 +382,25 @@ for (const filter of ["All", "To train"] as const) {
                 exact: true,
             }),
         ).toHaveAttribute("aria-selected", "true");
+    });
+}
+
+for (const scheme of ["light", "dark", "dim"] as const) {
+    test(`workspace-tabs: the badge of a repertoire with due positions reads at 4.5:1 in ${scheme}`, async ({
+        page,
+        mockScenario,
+    }) => {
+        const file = await seedDueRepertoire(page, mockScenario);
+        await chooseColorScheme(page, scheme);
+        await page.goto("/");
+        await expectColorScheme(page, scheme);
+        const label = page
+            .locator("[data-library-row]")
+            .filter({ hasText: file.name })
+            .locator(".mantine-Badge-label", { hasText: /to train/i });
+        await expect(label).toBeVisible();
+        const paint = await paintedText(label);
+        expect(contrastRatio(paint.color, paint.layers)).toBeGreaterThanOrEqual(4.5);
     });
 }
 

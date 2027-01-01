@@ -16,7 +16,7 @@ at call sites.
 
 Dim is a variant of Dark, not a third Mantine colour scheme. It overrides the
 surface tokens (page, card, inset, interactive, borders, muted text, elevated
-shadow, eval-bar-dark) copied from ChessRiddle's `.dark.dim` block and inherits
+shadow, eval-bar-dark) and the red and gold text shades copied from ChessRiddle's `.dark.dim` block and inherits
 Dark's accents (gold, charts, feedback, tiers, square highlights). Dim applies
 only while the explicit scheme is Dark with the Dim variant stored; choosing Dim
 sets both. Auto follows the system light or dark scheme and never yields Dim.
@@ -31,8 +31,10 @@ sets both. Auto follows the system light or dark scheme and never yields Dim.
 | `interactive`, `interactive-hover`, `inset` | Pressable controls, hover and readonly overlays |
 | `bar-hover` | Hover fill for controls on the navigation row's `surface-inset` bar; a clearly visible warm step, since `interactive-hover` sits almost on the bar colour |
 | `primary`, `primary-foreground`, `ring` | Fixed gold actions, contrasting text and focus |
+| `primary-text` | Gold as text on gold and info badges |
 | `secondary`, `secondary-foreground`, `muted`, `muted-foreground`, `accent`, `accent-foreground` | Supporting surfaces and text |
-| `destructive`, `destructive-foreground`, `warning`, `warning-foreground` | Error and warning feedback |
+| `destructive`, `destructive-hover`, `destructive-foreground`, `warning`, `warning-foreground` | Error and warning feedback; the red fill, its hover and the label on it |
+| `destructive-text` | Red as text: messages, button labels and badges |
 | `border`, `border-strong`, `input` | Separators, strong separators and fields |
 | `chart-1` through `chart-8` | Statistics and categorical chart colours |
 | `move-correct`, `move-incorrect` | Strong correction and incorrect-move feedback |
@@ -97,7 +99,7 @@ and cards lg, and switches, segments and badges use full.
 | Button `filled` | Primary gold, contrasting text, gold hover shadow; disabled, it takes the disabled secondary look (interactive fill, quiet border, foreground text at 50% opacity), because its on-gold text is unreadable without the gold |
 | Button `default`, `light` | Secondary interactive fill and quiet primary border |
 | Button `subtle`, `transparent` | Ghost text and a visible hover surface |
-| Button `danger` colour | Destructive feedback or action |
+| Button in red, green, orange or blue | The exact hue only in the border or fill; the label takes `--mantine-color-<hue>-text`, which reads at 4.5:1 at rest and hovered; on a filled button it is `destructive-foreground` on red and black on green, orange and blue |
 | Icon-only action (`IconAction`) | Foreground icon on no fill and a visible hover surface; disabled, the whole button is at 50% opacity like a disabled Button; pending, its loader keeps full strength |
 | Tabs | Tinted active pill in default, outline and pills variants; the active label is `--cf-foreground` so it reads at 4.5:1 on the inset list in Dim |
 | Window tabs (navigation row only) | Browser tabs on a `--cf-surface-inset` bar; the current item takes `--cf-background` and merges into the page through a gap in the bar's bottom border; other items are flat and take `--cf-bar-hover` (warm beige) on hover, as do the other controls on the bar. Library and Coach are fixed destinations without a ×, set apart from the closable tabs by a divider; every closable tab (page tabs such as Settings, and workspace tabs) is one `ClosableTab`: the whole tab highlights on hover, × included, the × takes its own translucent pill (18% of the text colour) on hover, and it is dim (55%) on an inactive tab and brighter (80%) on a hovered or shown one; a tab opened behind the shown one (wheel click, Ctrl/Cmd+click) lights up in `--cf-primary` at 38% for a moment; thin dividers between closable tabs disappear beside a hovered or shown tab |
@@ -114,7 +116,7 @@ and cards lg, and switches, segments and badges use full.
 | Coach comments | A Coach comment in the notation, printing, the Practice answer and the Annotate panel is italic in `--cf-coach-comment`, a muted blue-grey no move-quality mark uses (light `hsl(217 44% 41%)`, dark `hsl(215 48% 67%)`, Dim `hsl(215 55% 78%)`), which reads at 4.5:1 on the card, the page and the inset variation blocks; it has no word label, emphasis inside it stands upright, and it carries the title "From the Coach" and the same words for assistive technology. A Coach variation starts with a small Coach icon (0.8em) in the same colour; a better line of a game report starts with the engine icon in the same size, dimmed, whose tooltip says when the line is not saved in the game. Printing uses a dark blue-grey ink. The player's comments keep the dimmed comment colour, except in the Practice answer |
 | Practice answer comment | The panel's most prominent text, found at a glance from the board: `xl` (20px) in `--cf-foreground`, lines of at most 60ch, beside a 3px gold bar on an inset Paper, above the rating buttons or Continue; a Coach comment has the same size in its own colour. Continue is a `default` button as wide as its label with its key, and the reason for the pause stands beside it, `xs` and dimmed |
 | Checkbox, Switch | Gold checked state, square checkbox and card switch thumb |
-| Badge | Primary, muted or semantic tinted pill with inset ring |
+| Badge | Primary, muted or semantic tinted pill with inset ring; the label takes its own readable shade (`--cf-badge-text`), never the exact hue |
 | Slider, RangeSlider, Progress | Primary or explicit semantic fill |
 | Board clocks | White and black papers from the eval-bar pair at full opacity; whose turn is a gold inset ring. Never reduced opacity, which would pull the digits below 4.5:1 |
 | Practice rare-move rows, engine stats Group, inert engine lines, game-list index, and FenSearch suggestion FEN | Take `--mantine-color-dimmed` at full opacity — never reduced opacity, which would pull text below 4.5:1 |

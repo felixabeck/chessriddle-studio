@@ -142,7 +142,7 @@
 }
 
 .section .rowDelete[data-variant]:is(:hover, :focus-visible, :active) {
-  color: var(--cf-destructive);
+  color: var(--mantine-color-danger-text);
 }
 
 .databaseStat {

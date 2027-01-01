@@ -10,8 +10,8 @@ export { classes as libraryClasses };
 
 export const libraryButtonProps = { color: "gold", styles: wrappingButton } as const;
 
-// The default variant with a foreground label keeps destructive Library actions above AA
-// contrast in the dark theme, where the filled danger fill measures 3.29:1.
+// Library actions that delete stay quiet: the default variant with a foreground label, and red
+// only in the border.
 export const libraryDangerButtonProps = {
   ...libraryButtonProps,
   variant: "default",

@@ -19,6 +19,8 @@ import {
     waitForFontsSettled,
     playBoardMove,
     openLibraryDetailMenu,
+    chooseColorScheme,
+    expectColorScheme,
 } from "./fixtures";
 
 // A wide, short window at 100% font with a file of many games: the shape in which the card's old
@@ -934,25 +936,14 @@ for (const scheme of ["light", "dark", "dim"] as const) {
         capture,
         assertAccessible,
     }) => {
-        await page.addInitScript((name) => {
-            localStorage.setItem("mantine-color-scheme", name === "light" ? "light" : "dark");
-            localStorage.setItem(
-                "theme-variant",
-                JSON.stringify(name === "dim" ? "dim" : "default"),
-            );
-        }, scheme);
+        await chooseColorScheme(page, scheme);
         await mockScenario({
             commands: filesWorkspaceCommands([[repertoireFile]], pgnFileCommands),
         });
         await page.goto("/library");
         await page.getByRole("button", { name: /choose folder/i }).click();
         const row = await selectFilesTreeRow(page, repertoireFile.name);
-        const html = page.locator("html");
-        await expect(html).toHaveAttribute(
-            "data-mantine-color-scheme",
-            scheme === "light" ? "light" : "dark",
-        );
-        if (scheme === "dim") await expect(html).toHaveAttribute("data-cf-theme-variant", "dim");
+        await expectColorScheme(page, scheme);
         // A hovered row already strengthens its secondary text, so the pointer must leave it first.
         await page.mouse.move(0, 0);
         await expect.poll(() => row.evaluate((element) => element.matches(":hover"))).toBe(false);

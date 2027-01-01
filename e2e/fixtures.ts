@@ -551,6 +551,24 @@ export async function paintedText(locator: Locator) {
     });
 }
 
+/** Opens the app in this colour scheme. Call it before the first navigation. */
+export async function chooseColorScheme(page: Page, scheme: "light" | "dark" | "dim") {
+    await page.addInitScript((name) => {
+        localStorage.setItem("mantine-color-scheme", name === "light" ? "light" : "dark");
+        localStorage.setItem("theme-variant", JSON.stringify(name === "dim" ? "dim" : "default"));
+    }, scheme);
+}
+
+/** The scheme really is on the page, so that a colour read afterwards belongs to it. */
+export async function expectColorScheme(page: Page, scheme: "light" | "dark" | "dim") {
+    const html = page.locator("html");
+    await expect(html).toHaveAttribute(
+        "data-mantine-color-scheme",
+        scheme === "light" ? "light" : "dark",
+    );
+    if (scheme === "dim") await expect(html).toHaveAttribute("data-cf-theme-variant", "dim");
+}
+
 export async function waitForFontsSettled(page: Page) {
     // One frame lets faces needed by just-rendered text enter loading before the first read, otherwise an empty set already reads as "loaded".
     await page.evaluate(

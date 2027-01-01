@@ -10,7 +10,12 @@ import {
     seedAnalysisEngines,
     test,
     waitForTransitionsSettled,
+    chooseColorScheme,
+    expectColorScheme,
+    contrastRatio,
+    paintedText,
 } from "./fixtures";
+import type { Page } from "@playwright/test";
 
 const text = en.translation;
 
@@ -52,6 +57,19 @@ const stored: LessonReview = {
     updatedAt: 1_800_000_000_000,
 };
 
+/** Opens the lessons from the New Tab page. */
+async function openLessons(page: Page) {
+    await page.goto("/");
+    await page
+        .locator("[data-home-actions]")
+        .getByRole("button", { name: text["Home.Card.Puzzle.Title"], exact: true })
+        .click();
+    await page
+        .locator(".mantine-SegmentedControl-label")
+        .filter({ hasText: new RegExp(`${text["Puzzle.Source.Lessons"]}$`) })
+        .click();
+}
+
 test("lesson training: hidden title, one move, reveal, self-rating", async ({
     page,
     mockScenario,
@@ -67,15 +85,7 @@ test("lesson training: hidden title, one move, reveal, self-rating", async ({
             notebook_record_lesson_review: { result: stored },
         },
     });
-    await page.goto("/");
-    await page
-        .locator("[data-home-actions]")
-        .getByRole("button", { name: text["Home.Card.Puzzle.Title"], exact: true })
-        .click();
-    await page
-        .locator(".mantine-SegmentedControl-label")
-        .filter({ hasText: new RegExp(`${text["Puzzle.Source.Lessons"]}$`) })
-        .click();
+    await openLessons(page);
 
     await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeFocused();
     const card = page.locator("[data-lesson-training-card]");
@@ -148,6 +158,52 @@ test("lesson training: hidden title, one move, reveal, self-rating", async ({
     ).toMatchObject({ input: { entryId: lesson.id, reps: 1 }, base: { kind: "nothing" } });
 });
 
+for (const scheme of ["light", "dark", "dim"] as const) {
+    test(`the rating buttons read at 4.5:1 at rest and under the pointer in ${scheme}`, async ({
+        page,
+        mockScenario,
+    }, testInfo) => {
+        await chooseColorScheme(page, scheme);
+        await mockScenario({
+            commands: {
+                chessriddle_training_available: { result: false },
+                notebook_lesson_training_items: {
+                    result: { items: [{ entry: lesson, review: null }], groups: ["Openings"] },
+                },
+            },
+        });
+        await openLessons(page);
+        await expectColorScheme(page, scheme);
+        await playOrientedBoardMove(page, page.locator("#left cg-board"), "c7", "c5");
+        await page
+            .getByRole("button", { name: text["LessonTraining.Reveal"], exact: true })
+            .click();
+
+        const below: string[] = [];
+        for (const rating of ["Again", "Hard", "Good", "Easy"] as const) {
+            const name = text[`Board.Practice.${rating}`];
+            const button = page.getByRole("button", { name: new RegExp(`^${name}`) });
+            const label = button.getByText(name, { exact: true });
+            const measure = async (state: string) => {
+                await waitForTransitionsSettled(page);
+                const paint = await paintedText(label);
+                const ratio = contrastRatio(paint.color, paint.layers);
+                if (ratio < 4.5) below.push(`${rating} ${state}: ${ratio.toFixed(2)}`);
+            };
+            const hovered = () => button.evaluate((element) => element.matches(":hover"));
+            await page.mouse.move(0, 0);
+            await expect.poll(hovered).toBe(false);
+            await measure("at rest");
+            await button.hover();
+            await expect.poll(hovered).toBe(true);
+            await measure("under the pointer");
+        }
+        await page.mouse.move(0, 0);
+        await page.screenshot({ path: testInfo.outputPath(`ratings-${scheme}.png`) });
+        expect(below).toEqual([]);
+    });
+}
+
 test("Space plays the engine's best move once the lesson is revealed", async ({
     page,
     mockScenario,
@@ -164,15 +220,7 @@ test("Space plays the engine's best move once the lesson is revealed", async ({
             },
         },
     });
-    await page.goto("/");
-    await page
-        .locator("[data-home-actions]")
-        .getByRole("button", { name: text["Home.Card.Puzzle.Title"], exact: true })
-        .click();
-    await page
-        .locator(".mantine-SegmentedControl-label")
-        .filter({ hasText: new RegExp(`${text["Puzzle.Source.Lessons"]}$`) })
-        .click();
+    await openLessons(page);
     const board = page.locator("#left cg-board");
     await playOrientedBoardMove(page, board, "c7", "c5");
     await page.getByRole("button", { name: text["LessonTraining.Reveal"], exact: true }).click();

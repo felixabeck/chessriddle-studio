@@ -616,8 +616,9 @@ button.tallySummaryRow:hover {
   background: color-mix(in srgb, var(--cf-chart-6) 44%, var(--cf-card));
 }
 
+/* The strongest fill that keeps the number on it at 4.5:1 in Dim. */
 .tallyHeat[data-level="3"] {
-  background: color-mix(in srgb, var(--cf-chart-6) 66%, var(--cf-card));
+  background: color-mix(in srgb, var(--cf-chart-6) 60%, var(--cf-card));
 }
 
 .tallyHeatEmpty {
@@ -1172,7 +1173,6 @@ button.tallySummaryRow:hover {
   background: var(--cf-muted-foreground);
 }
 
-/* Softer than in the week, because the day's text stands on it. */
 .monthPlanned + .monthTrained {
   inset-inline-end: var(--month-plan-width);
 }
@@ -1183,10 +1183,12 @@ button.tallySummaryRow:hover {
   background: var(--cf-card);
 }
 
+/* Softer than in the week, because the day's text stands on it: the strongest share at which every
+   area colour, and the grey of training without an area, keeps the text at 4.5:1 in Dim. */
 .monthTrained .dayPart {
   background: color-mix(
     in srgb,
-    var(--day-part-colour, var(--cf-muted-foreground)) 50%,
+    var(--day-part-colour, var(--cf-muted-foreground)) 35%,
     var(--cf-card)
   );
 }
