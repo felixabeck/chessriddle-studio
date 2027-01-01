@@ -45701,7 +45701,7 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 
 ### The feedback screenshot test clicks beside the dialog while the first discard question still fades out
 
-* **ID:** f-20261231-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-01 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 82734022-70d0-43cf-a27c-adf565e14944
 * **Impact class:** tooling
 * **CI run:** 52855385188
@@ -45712,6 +45712,9 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 * **Failure scenario:** On a loaded runner the test waits 45 s for a question that never opens; the log says "element was detached from the DOM". `master` is red and every code push is refused.
 * **Fix direction:** Wait until the first question is gone before the click beside the dialog.
 * **Proof:** With the fade slowed down, the old order fails and the new one passes; the spec is green in Chromium and WebKit.
+
+Already fixed on master by commit 51d53299e ("test(feedback): click beside the form, not on the window's resize handle"), which added the wait the finding asks for: after Keep, e2e/feedback-screenshot.spec.ts now asserts that feedback-discard-keep has count 0 before the click beside the dialog, so the first discard question is gone and cannot still be fading out. The same commit moved that click from x=5 to x=200, off the window resize handle. Re-verified in the container: e2e/feedback-screenshot.spec.ts passed 6/6 with --repeat-each=3 (Chromium and WebKit).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"da6af07d17a215220e26e9e620b623a21a92e9797d55b26b436c7379b4c3a3b9","header_sha256":"751dbcccfe512bfb9fe2bfeecd9e6f1f945aff51233f8dfce6744fdc5e908214","header_status":"handled","input_sha256":"75b6fe71eccdc32a57eede5bb062cdd21df00b46ee200da3acf668bbac71dcbf","kind":"mutation-receipt","operation":"2e137cffc3952f7efa4196bf4fb87676d91ec1398ad71462b2166ef325d57149","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-01"],"target":"f-20261231-01","v":1} -->
 
 ---
 
