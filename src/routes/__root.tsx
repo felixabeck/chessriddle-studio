@@ -126,13 +126,14 @@ async function createMenu(menuActions: MenuGroup[]): Promise<MenuHandle> {
         text: label,
         items: items as never,
       }),
-    item: ({ id, label, shortcut, action }) =>
+    item: ({ id, label, shortcut, disabled, action }) =>
       MenuItem.new({
         id,
         text: label,
         accelerator:
           shortcut &&
           nativeMenuAccelerator(typeof shortcut === "string" ? shortcut : shortcut.keys),
+        enabled: !disabled,
         action,
       }),
     menu: (items) => Menu.new({ items: items as never }),
@@ -178,6 +179,8 @@ function RootShell() {
     closeDock,
   } = useShellCoachDock(pathname);
   const showBoardTabsItem = useAtomValue(currentBoardTabsHiddenAtom);
+  // By the tab alone, whatever page is shown: Save and Print on Library or Settings go to its board.
+  const analysisTabActive = useAtomValue(currentTabAtom)?.type === "analysis";
 
   useEffect(() => {
     if (coachEnabled) void refreshCoachUsable();
@@ -294,8 +297,7 @@ function RootShell() {
   // hotkey: Ctrl+S and Ctrl+P stay bound in the board alone, so one key press never acts twice.
   const requestBoardFileCommand = useCallback(
     async (kind: "save" | "saveTo" | "print") => {
-      const tab = jotaiStore.get(currentTabAtom);
-      if (!tab || tab.type !== "analysis") return;
+      if (jotaiStore.get(currentTabAtom)?.type !== "analysis") return;
       await navigate({ to: "/" });
       requestBoardCommand(jotaiStore, kind);
     },
@@ -479,11 +481,13 @@ function RootShell() {
       showPhotoGame: coachEnabled,
       showBoardLayouts,
       showBoardTabsItem,
+      analysisTabActive,
       newTabShortcut: keyMap.NEW_TAB,
       newAnalysisShortcut: keyMap.NEW_ANALYSIS,
       photoGameShortcut: keyMap.PHOTO_GAME,
       openFileShortcut: keyMap.OPEN_FILE,
       saveShortcut: keyMap.SAVE_FILE,
+      saveToShortcut: keyMap.SAVE_TO_DATABASE,
       printShortcut: keyMap.PRINT_GAME,
       focusMode: focusModeMenu,
       callbacks: menuCallbacks,
@@ -492,12 +496,14 @@ function RootShell() {
       coachUsable,
       coachEnabled,
       focusModeMenu,
+      analysisTabActive,
       isMacOS,
       keyMap.NEW_ANALYSIS,
       keyMap.NEW_TAB,
       keyMap.PHOTO_GAME,
       keyMap.OPEN_FILE,
       keyMap.SAVE_FILE,
+      keyMap.SAVE_TO_DATABASE,
       keyMap.PRINT_GAME,
       menuCallbacks,
       showBoardLayouts,

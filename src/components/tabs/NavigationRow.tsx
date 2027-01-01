@@ -338,6 +338,7 @@ function MenuItems({ options, compact }: { options: InAppMenuEntry[]; compact: b
             </Text>
           )
         }
+        disabled={option.disabled}
         onClick={option.action}
       >
         {option.label}

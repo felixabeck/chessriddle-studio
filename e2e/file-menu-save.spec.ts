@@ -33,6 +33,7 @@ test("File menu lists Save and Save a copy… between Open File and Exit", async
     await expect(save.nth(0)).toContainText("Save");
     await expect(save.nth(0)).toContainText("ctrl+s", { ignoreCase: true });
     await expect(save.nth(1)).toContainText("Save a copy…");
+    await expect(save.nth(1)).toContainText("ctrl+shift+d", { ignoreCase: true });
 });
 
 test("File → Save a copy… opens the dialog of the active analysis tab", async ({ page }) => {
@@ -44,11 +45,12 @@ test("File → Save a copy… opens the dialog of the active analysis tab", asyn
     await expect(saveToDialog(page)).toBeVisible();
 });
 
-test("File → Save a copy… does nothing without an analysis tab", async ({ page }) => {
+test("File → Save, Save a copy… and Print are disabled without an analysis tab", async ({
+    page,
+}) => {
     await page.goto("/");
     await expectActiveTabType(page, "new");
     await openFileMenu(page);
-    await page.getByRole("menuitem", { name: "Save a copy…" }).click();
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await expect(saveToDialog(page)).toHaveCount(0);
+    for (const name of ["Save", "Save a copy…", "Print…"])
+        await expect(page.getByRole("menuitem", { name, exact: true })).toBeDisabled();
 });

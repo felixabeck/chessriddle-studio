@@ -1375,6 +1375,30 @@ test("a submenu opens from the keyboard, returns with the left arrow, and closes
   await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
 });
 
+test("a disabled menu entry is greyed out, skipped by the arrow keys and does nothing", async () => {
+  const save = vi.fn();
+  await renderRow({
+    menuActions: [
+      { id: "new_tab", label: "New Tab" },
+      { id: "save", label: "Save", disabled: true, action: save },
+      { id: "about", label: "About" },
+    ],
+  });
+  const button = host!.querySelector<HTMLButtonElement>('[aria-label="Menu.Application.Menu"]')!;
+  button.focus();
+  await act(async () => button.click());
+  await vi.waitFor(() => expect(document.activeElement).toBe(menuItem("New Tab")));
+  expect(menuItem("Save").matches(":disabled")).toBe(true);
+  await act(async () => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    );
+  });
+  expect(document.activeElement).toBe(menuItem("About"));
+  await act(async () => menuItem("Save").click());
+  expect(save).not.toHaveBeenCalled();
+});
+
 test("Escape in a submenu closes the menu and gives the focus back to its button", async () => {
   await renderRow({
     menuActions: [

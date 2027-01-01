@@ -12,6 +12,8 @@ export type MenuItemAction = {
     id?: string;
     label: string;
     shortcut?: string | Shortcut;
+    /** Shown greyed out: the entry cannot act on what is open now. */
+    disabled?: boolean;
     action?: () => void;
     item?: "Hide" | "Copy" | "Cut" | "Paste" | "SelectAll" | "Undo" | "Redo" | "Quit";
 };
@@ -175,11 +177,15 @@ export type AppMenuArgs = {
     showBoardLayouts?: boolean;
     /** Offer "Show the tabs" in View: the active analysis tab's tab strip is hidden. */
     showBoardTabsItem?: boolean;
+    /** The active tab is an analysis tab, whatever page is shown: only its game can be saved or printed. */
+    analysisTabActive?: boolean;
     newTabShortcut: string | Shortcut;
     newAnalysisShortcut: string | Shortcut;
     photoGameShortcut?: string | Shortcut;
     openFileShortcut: string | Shortcut;
     saveShortcut: string | Shortcut;
+    /** Shown in the in-app menu only: as a macOS accelerator it would act beside the board's own key. */
+    saveToShortcut?: string | Shortcut;
     printShortcut: string | Shortcut;
     focusMode: FocusModeMenuState;
     callbacks: AppMenuCallbacks;
@@ -194,7 +200,9 @@ function fileMenuOptions({
     photoGameShortcut,
     openFileShortcut,
     saveShortcut,
+    saveToShortcut,
     printShortcut,
+    analysisTabActive,
     callbacks,
 }: AppMenuArgs): MenuAction[] {
     return [
@@ -236,22 +244,27 @@ function fileMenuOptions({
             label: t("Common.Save"),
             id: "save",
             shortcut: saveShortcut,
+            disabled: !analysisTabActive,
             action: callbacks.saveGame,
         },
         {
             label: t("Board.Database.Save"),
             id: "save_to",
+            shortcut: saveToShortcut,
+            disabled: !analysisTabActive,
             action: callbacks.saveGameTo,
         },
         {
             label: t("Print.MenuItem"),
             id: "print",
             shortcut: printShortcut,
+            disabled: !analysisTabActive,
             action: callbacks.printGame,
         },
     ];
 }
 
+/** The native menu bar, which only macOS has. */
 export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
     const {
         t,
@@ -262,12 +275,6 @@ export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
         callbacks,
     } = args;
 
-    const aboutOption: MenuItemAction = {
-        label: t("Menu.Help.About"),
-        id: "about",
-        action: callbacks.about,
-    };
-
     const appMenu: MenuGroup = {
         label: t("Menu.Application.Menu"),
         options: [
@@ -275,8 +282,8 @@ export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
                 label: t("Menu.Application.About", {
                     defaultValue: t("Menu.Help.About"),
                 }),
-                id: aboutOption.id,
-                action: aboutOption.action,
+                id: "about",
+                action: callbacks.about,
             },
             { kind: "separator" },
             {
@@ -316,24 +323,12 @@ export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
     };
 
     return [
-        ...(isMacOS ? [appMenu] : []),
+        appMenu,
         {
             label: t("Menu.File"),
-            options: [
-                ...fileMenuOptions(args),
-                ...(!isMacOS
-                    ? [
-                          { kind: "separator" as const },
-                          {
-                              label: t("Menu.File.Exit"),
-                              id: "exit",
-                              action: callbacks.exit,
-                          },
-                      ]
-                    : []),
-            ],
+            options: fileMenuOptions({ ...args, saveToShortcut: undefined }),
         },
-        ...(!isMacOS ? [] : [macOSEditMenu]),
+        macOSEditMenu,
         {
             label: t("Menu.View"),
             options: [
@@ -355,10 +350,7 @@ export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
         },
         {
             label: t("Menu.Help"),
-            options: [
-                ...helpMenuOptions(args),
-                ...(!isMacOS ? [{ kind: "separator" as const }, aboutOption] : []),
-            ],
+            options: helpMenuOptions(args),
         },
     ];
 }
@@ -498,7 +490,7 @@ export function bindAppMenuCallbacks(bindings: AppMenuCommandBindings): AppMenuC
         about: bindings.about,
         sendFeedback: bindings.sendFeedback,
         openGuide: () => bindings.runMenu(bindings.openGuide),
-        ...(bindings.askCoach ? { askCoach: bindings.askCoach } : {}),
+        askCoach: bindings.askCoach,
         createNewTab: () => bindings.runMenu(async () => bindings.createNewTab()),
         newAnalysis: bindings.newAnalysis,
         openPhotoGame: bindings.openPhotoGame,
@@ -514,9 +506,9 @@ export function bindAppMenuCallbacks(bindings: AppMenuCommandBindings): AppMenuC
         exit: () => bindings.runMenu(bindings.exit),
         toggleFullscreen: () => bindings.runMenu(bindings.toggleFullscreen),
         toggleFocusMode: bindings.toggleFocusMode,
-        ...(bindings.saveLayoutAs ? { saveLayoutAs: bindings.saveLayoutAs } : {}),
-        ...(bindings.manageLayouts ? { manageLayouts: bindings.manageLayouts } : {}),
-        ...(bindings.showTabs ? { showTabs: bindings.showTabs } : {}),
+        saveLayoutAs: bindings.saveLayoutAs,
+        manageLayouts: bindings.manageLayouts,
+        showTabs: bindings.showTabs,
     };
 }
 

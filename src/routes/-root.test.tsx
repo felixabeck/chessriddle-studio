@@ -68,16 +68,17 @@ vi.mock("@/state/keybinds", async (importOriginal) => {
       PHOTO_GAME: { keys: "ctrl+shift+p" },
       OPEN_FILE: { keys: "Ctrl+O" },
       SAVE_FILE: { keys: "Ctrl+S" },
+      SAVE_TO_DATABASE: { keys: "Ctrl+Shift+D" },
       PRINT_GAME: { keys: "Ctrl+P" },
       TOGGLE_FOCUS_MODE: { keys: "ctrl+shift+f" },
     }),
   };
 });
 vi.mock("@/platform/native", () => ({
-  Menu: {},
-  MenuItem: {},
-  PredefinedMenuItem: {},
-  Submenu: {},
+  Menu: { new: vi.fn(async () => ({})) },
+  MenuItem: { new: vi.fn(async () => ({})) },
+  PredefinedMenuItem: { new: vi.fn(async () => ({})) },
+  Submenu: { new: vi.fn(async () => ({})) },
   ask: mocks.ask,
   exit: vi.fn(),
   error: vi.fn().mockResolvedValue(undefined),
@@ -262,7 +263,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 import { RootLayout, startRootFileFreshnessPoll, useOpenFeedback } from "./__root";
 import { installAppMenuSurface, menuWindowPlatform, wantRealMenu } from "./-appMenu";
 import { getDefaultStore } from "jotai";
-import { getCurrentWindow } from "@/platform/native";
+import { getCurrentWindow, MenuItem } from "@/platform/native";
 import { currentBoardTabsHiddenAtom, currentTabAtom, nativeBarAtom } from "@/state/atoms";
 import type { Tab } from "@/utils/tabs";
 import { coachEnabledAtom } from "@/state/coachAvailability";
@@ -1226,5 +1227,56 @@ test("View layout entries appear only on the boards route with an analysis tab, 
   } finally {
     store.set(currentBoardTabsHiddenAtom as never, false as never);
     await tabsHidden.unmount();
+  }
+});
+
+test.each([
+  { type: "analysis", pathname: "/", disabled: [] },
+  { type: "analysis", pathname: "/settings", disabled: [] },
+  { type: "play", pathname: "/", disabled: ["save", "save_to", "print"] },
+  { type: "new", pathname: "/", disabled: ["save", "save_to", "print"] },
+])(
+  "on $pathname with a $type tab the menu disables: $disabled",
+  async ({ type, pathname, disabled }) => {
+    const store = getDefaultStore();
+    const before = store.get(currentTabAtom);
+    mocks.pathname = pathname;
+    store.set(currentTabAtom, { ...before, type } as never);
+    const shell = await renderWithWindow(false);
+    try {
+      const entries = (mocks.lastInAppMenuItems ?? []).filter((entry) => entry.kind === undefined);
+      expect(entries.filter((entry) => entry.disabled).map((entry) => entry.id)).toEqual(disabled);
+      expect(entries.find((entry) => entry.id === "save_to")?.shortcut).toEqual({
+        keys: "Ctrl+Shift+D",
+      });
+    } finally {
+      store.set(currentTabAtom, before as never);
+      await shell.unmount();
+    }
+  },
+);
+
+test("a disabled entry reaches the native menu as not enabled", async () => {
+  const shell = await renderWithWindow(false);
+  try {
+    const createMenu = vi.mocked(installAppMenuSurface).mock.lastCall?.[0].createMenu;
+    vi.mocked(MenuItem.new).mockClear();
+    await createMenu?.([
+      {
+        label: "File",
+        options: [
+          { id: "save", label: "Save", disabled: true },
+          { id: "open_file", label: "Open" },
+        ],
+      },
+    ]);
+    expect(
+      vi.mocked(MenuItem.new).mock.calls.map(([options]) => [options?.id, options?.enabled]),
+    ).toEqual([
+      ["save", false],
+      ["open_file", true],
+    ]);
+  } finally {
+    await shell.unmount();
   }
 });

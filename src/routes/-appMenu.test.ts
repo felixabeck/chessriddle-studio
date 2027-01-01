@@ -237,6 +237,43 @@ test("Game from Photo sits after New Analysis Board in both menus only when offe
     expect(option(native, "Menu.File", "game_from_photo").shortcut).toBe("alt+p");
 });
 
+test.each([true, false])(
+    "Save, Save a copy and Print are enabled in both menus only on an analysis tab (%s)",
+    (analysisTabActive) => {
+        const args = {
+            t,
+            analysisTabActive,
+            newTabShortcut: "Cmd+T",
+            newAnalysisShortcut: "Cmd+N",
+            openFileShortcut: "Cmd+O",
+            saveShortcut: "meta+s",
+            saveToShortcut: "meta+shift+d",
+            printShortcut: "meta+p",
+            focusMode: { on: false, shortcut: "ctrl+shift+f" },
+            callbacks: callbacks(),
+        };
+        const inApp = buildInAppMenuItems({ ...args, isMacOS: false });
+        const native = buildAppMenuTree({ ...args, isMacOS: true });
+        const disabledIds = analysisTabActive ? [] : ["save", "save_to", "print"];
+        expect(
+            actionsOf(inApp)
+                .filter((entry) => entry.disabled)
+                .map((entry) => entry.id),
+        ).toEqual(disabledIds);
+        expect(
+            native
+                .flatMap((group) => group.options)
+                .flatMap((entry) =>
+                    entry.kind !== "separator" && entry.disabled ? [entry.id] : [],
+                ),
+        ).toEqual(disabledIds);
+
+        // The board binds this key itself, so a macOS accelerator would act a second time.
+        expect(item(inApp, "save_to").shortcut).toBe("meta+shift+d");
+        expect(option(native, "Menu.File", "save_to").shortcut).toBeUndefined();
+    },
+);
+
 test("the focus-mode entry names what choosing it does and carries the configured shortcut", () => {
     const actions = callbacks();
     const build = (on: boolean) =>
