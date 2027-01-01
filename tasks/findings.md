@@ -44882,7 +44882,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### Moving a large folder to another drive shows no progress and cannot be stopped
 
-* **ID:** f-20261230-70 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-70 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/settings/FolderSwitchModal.tsx:49-82, :84-125; src-tauri/src/workspace_commands.rs:1117-1127 (a token nobody can trigger); src-tauri/src/infra/path_authority/folder_switch.rs:1062-1170 (copy and check), :2666-2708 (roll back), :2962-2992 (a cancelled move is left for the next start)
@@ -44891,6 +44891,15 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Add up the bytes of the listed files before the copy and report the bytes copied and checked through the existing progress event under an id the dialog knows, at most every 250 ms. Cancel in the dialog triggers the token until the registry commit begins; from then on it is off, because the new folder is active and only the originals are being removed. A cancellation by the player must be told apart from the app closing: it goes through settle_failed_move, which removes the copies and the journal at once, and answers that the previous folder is still in use. The present way, which leaves the journal and marks the folder as interrupted, stays for closing the app only; used for Cancel it would lock the folder until a restart. Checking a copied file (:1141-1156) has to look at the token as well, or Cancel waits for a whole database.
 * **Proof:** Native tests: cancelled in the middle of a file, between files and while checking, the source is active and complete, the target holds nothing of the move, no journal is left and a second move works at once; a cancellation by closing still leaves the journal; a cancellation after the commit changes nothing. Page test: the dialog shows the share done, and Cancel is usable until the commit.
 * **Prior art:** tasks/findings.md:36240 (handled) shows how an interrupted move once locked a folder. Nothing found on progress or on stopping a move.
+* **Handled:** 2027-01-01, Claude Code (Opus 5.6), commit "fix(settings): show a folder move's progress and let it be cancelled".
+  * `cancel_folder_switch` stops the running move of its grant (`FolderMoveStop`, offered by `KindWriterGuard::offer_stop`). Until the registry commit the move goes through `settle_failed_move` and answers with a cancellation, and the dialog says that the previous folder is still in use. Closing the app still leaves the journal.
+  * `CopyRun` adds up the bytes first, counts each byte copied and checked, and reports at most every 250 ms through `ProgressEvent` under the grant's id. Copies stop at 99, and 100 means that the commit follows and Cancel is off.
+  * Checking looks at the token. A copy is also flushed every 64 MiB: otherwise the system's write cache takes the whole file, and the bar and Cancel wait for one long flush.
+  * `FolderSwitchDialogHost` loads lazily, because the Entry bundle was 0.2 KiB over its ceiling. The ceiling is unchanged.
+  * **Proof:** Native tests stop a copy in the middle of each file, while each is checked, between files and before the commit: source complete, target empty, no journal, second move works. Closing leaves the journal and the finished copy, and a stop after the commit changes nothing. The real cancel command stops a copy on its worker thread. Removing the command's stop and the check during verification turned exactly those tests red. Page tests, and `e2e/settings-responsive.spec.ts` at 320 px with 200 % font and at 1280 px.
+  * **Not checked:** a real move between two drives, and how long the 64 MiB flush takes on a slow disk.
+  * **Rejected:** a separate cancel command or progress event, because the grant already names the move.
+<!-- ledger-meta {"command":"close","effect_lines":8,"effect_sha256":"e26966d2c7d9bbcafb2796a74ad8eb79cb1cbe8f18dd5648ca2f4950f0c1184f","header_sha256":"55bf0f0b36302f3980a96ccc1f5d24e68a5ca5cfa11086aadbc776d57be6123d","header_status":"handled","input_sha256":"6aa9c0fcd472188c0d30d12af0a6f54ccc5e242d9bd33d31b3c4253a98163956","kind":"mutation-receipt","operation":"1526b68cfc629d4b8310f5a095aba5bf19e9fc4d87a6ab4dc576ad230a5c075d","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-70"],"target":"f-20261230-70","v":1} -->
 
 ### The Guide does not say that Studio keeps earlier versions of files or how to restore one
 
