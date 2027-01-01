@@ -8594,6 +8594,23 @@ test("Personal Coach: while an answer is read its sentence is marked and a bar a
     expect(await calls("speech_install")).toHaveLength(1);
     await expect(offer).toHaveCount(0);
     await expect(voice).toHaveValue("Joe, male");
+
+    // Escape closes an open list and the answer reads on; only the next one stops the reading.
+    const controls = (await calls("speech_playback_control")).length;
+    for (const field of [bar.getByRole("textbox", { name: "Coach voice speed" }), voice]) {
+        await field.click();
+        await expect(page.getByRole("listbox")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("listbox")).toHaveCount(0);
+        await expect(bar).toBeVisible();
+        expect(await calls("speech_playback_control")).toHaveLength(controls);
+    }
+    const { job: last } = (await calls("speech_play"))[3] as { job: { jobId: string } };
+    await page.keyboard.press("Escape");
+    await expect(bar).toHaveCount(0);
+    expect((await calls("speech_playback_control")).slice(controls)).toEqual([
+        { jobId: last.jobId, control: "stop" },
+    ]);
 });
 
 test("the Coach page shows the ChessDB check with Resume and Stop", async ({

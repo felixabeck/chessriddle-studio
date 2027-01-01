@@ -19,9 +19,12 @@ import { isInstalled } from "@/utils/coach/speechCatalog";
 import { useInstalledSpeech } from "./SpeechDownloads";
 import { voiceChoice } from "./SpeechEntryRow";
 
-/** Esc closes an open list; only the next one stops the reading. */
+/**
+ * Esc closes an open list; only the next one stops the reading. Mantine's `Select` sets no
+ * `aria-expanded`; its field carries `data-expanded` while the list is open.
+ */
 function keepEscapeInList(event: KeyboardEvent<HTMLInputElement>) {
-  if (event.key === "Escape" && event.currentTarget.getAttribute("aria-expanded") === "true")
+  if (event.key === "Escape" && event.currentTarget.getAttribute("data-expanded") === "true")
     event.stopPropagation();
 }
 
