@@ -43,7 +43,7 @@ import {
 import { PUZZLE_RATING_MAX, PUZZLE_RATING_MIN } from "@/state/preferenceSchemas";
 import { persistStorageWriteError } from "@/state/storageWriteError";
 import { reportPersistError } from "@/state/persistError";
-import { formatThemeLabel } from "@/utils/format";
+import { motifContextLabel, motifDescription } from "@/components/chessriddle/trainingLabels";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import {
   logFailureSafely,
@@ -1046,11 +1046,20 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
           )}
           {!isPuzzleIncomplete && (puzzles[currentPuzzle]?.themes?.length ?? 0) > 0 && (
             <Group gap="xs" mb="sm">
-              {puzzles[currentPuzzle]?.themes?.map((theme) => (
-                <Badge key={theme} variant="light" size="sm">
-                  {formatThemeLabel(theme)}
-                </Badge>
-              ))}
+              {puzzles[currentPuzzle]?.themes?.map((theme) => {
+                const description = motifDescription(theme, t);
+                return (
+                  <Badge
+                    key={theme}
+                    variant="light"
+                    size="sm"
+                    data-tooltip={description ?? undefined}
+                    aria-description={description ?? undefined}
+                  >
+                    {motifContextLabel(theme, t)}
+                  </Badge>
+                );
+              })}
             </Group>
           )}
           <Group justify="space-between">

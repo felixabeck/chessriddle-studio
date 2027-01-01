@@ -9,7 +9,7 @@ import { formatThemeLabel } from "@/utils/format";
 import { emojiOf } from "@/components/common/iconCatalog";
 import { numberedMove } from "@/utils/trainingVisualization";
 import { evaluationWord, formatEvaluation } from "@/utils/trainingEvaluation";
-import { DIFFICULTY_GLYPHS } from "./motifCatalog";
+import { CATEGORY_ORDER, DIFFICULTY_GLYPHS, motifMeta, type MotifCategory } from "./motifCatalog";
 
 /** The website's glyph for each puzzle type: its mode, its panel, and a mixed puzzle's answer. */
 export const TYPE_GLYPHS: Record<TrainingPuzzleType, string> = {
@@ -342,4 +342,60 @@ function listFormat(locale: string) {
     } catch {
         return new Intl.ListFormat("en", { style: "long", type: "conjunction" });
     }
+}
+
+/**
+ * Motif label that prefixes endgame and mate themes with their category. Used on completed-puzzle
+ * badges and on Mantine `Select` options, where one label serves the open list, closed input, and
+ * search filter so endgame/mate context is preserved under the heading and once selected.
+ */
+export function motifContextLabel(name: string, t: TFunction): string {
+    const label = motifLabel(name, t);
+    const { category } = motifMeta(name);
+    if (category === "endgames" || (category === "mates" && name !== "mate")) {
+        return `${motifCategoryLabels(t)[category]}: ${label}`;
+    }
+    return label;
+}
+
+function themeCollator(locale?: string): Intl.Collator {
+    try {
+        return new Intl.Collator(locale || "en-US", { sensitivity: "base" });
+    } catch {
+        return new Intl.Collator("en-US", { sensitivity: "base" });
+    }
+}
+
+/**
+ * Group puzzle themes by motif category in `CATEGORY_ORDER`, sorting items inside each group by
+ * their shown label so Mantine `Select` groups, closed values, and search stay localized.
+ */
+export function groupedMotifOptions(
+    themes: readonly string[],
+    t: TFunction,
+    locale?: string,
+): { group: string; items: { value: string; label: string }[] }[] {
+    const categoryLabels = motifCategoryLabels(t);
+    const buckets = new Map<MotifCategory, { value: string; label: string }[]>();
+    const seen = new Set<string>();
+    for (const theme of themes) {
+        if (seen.has(theme)) continue;
+        seen.add(theme);
+        const { category } = motifMeta(theme);
+        let items = buckets.get(category);
+        if (!items) {
+            items = [];
+            buckets.set(category, items);
+        }
+        items.push({ value: theme, label: motifContextLabel(theme, t) });
+    }
+    const collator = themeCollator(locale);
+    const groups: { group: string; items: { value: string; label: string }[] }[] = [];
+    for (const category of CATEGORY_ORDER) {
+        const items = buckets.get(category);
+        if (!items) continue;
+        items.sort((a, b) => collator.compare(a.label, b.label));
+        groups.push({ group: categoryLabels[category], items });
+    }
+    return groups;
 }

@@ -10,7 +10,7 @@ import {
 } from "@mantine/core";
 import { TriangleAlert } from "lucide-react";
 import { useAtom } from "jotai";
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   hidePuzzleRatingAtom,
@@ -20,7 +20,7 @@ import {
   trackPuzzleTimeAtom,
 } from "@/state/atoms";
 import { PUZZLE_RATING_CHOICE } from "@/state/preferenceSchemas";
-import { formatThemeLabel } from "@/utils/format";
+import { groupedMotifOptions } from "@/components/chessriddle/trainingLabels";
 import ReplyPaceControl from "@/components/puzzles/ReplyPaceControl";
 
 const puzzleRatingMarks = [
@@ -46,7 +46,12 @@ function PuzzleSettingsPanel({
   onSelectedThemeChange: (theme: string | null) => void;
   onTrackTimeDisabled: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n?.resolvedLanguage || i18n?.language;
+  const themeOptions = useMemo(
+    () => groupedMotifOptions(availableThemes, t, locale),
+    [availableThemes, t, locale],
+  );
   const ratingRangeId = useId();
   const [ratingRange, setRatingRange] = useAtom(puzzleRatingRangeAtom);
   const [progressive, setProgressive] = useAtom(progressivePuzzlesAtom);
@@ -88,10 +93,7 @@ function PuzzleSettingsPanel({
             <Select
               label={t("Puzzle.Theme")}
               placeholder={t("Puzzle.AllThemes")}
-              data={availableThemes.map((theme) => ({
-                label: formatThemeLabel(theme),
-                value: theme,
-              }))}
+              data={themeOptions}
               value={selectedTheme}
               onChange={onSelectedThemeChange}
               clearable

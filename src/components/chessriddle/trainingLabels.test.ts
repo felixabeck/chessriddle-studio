@@ -3,11 +3,14 @@ import { expect, test } from "vitest";
 import type { TrainingFeedback } from "@/bindings";
 import {
     difficultyOptions,
+    groupedMotifOptions,
     motifCategoryLabels,
+    motifContextLabel,
     motifDescription,
     motifLabel,
     trainingFeedbackMessage,
 } from "./trainingLabels";
+import { catalogueI18n } from "@/tests/catalogues";
 import { CATEGORY_ORDER, motifMeta } from "./motifCatalog";
 
 const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
@@ -207,4 +210,56 @@ test("the weak-defence alternatives read as a list in the reader's language", as
     expect(weak("en-US")).toBe("Qc7, Nd4, and Kh8 x");
     expect(weak("de-DE")).toBe("Qc7, Nd4 und Kh8 x");
     expect(weak("not a locale!")).toBe("Qc7, Nd4, and Kh8 x");
+});
+
+test("motifContextLabel prefixes endgame and mate motifs without repeating Checkmate", async () => {
+    const en = await catalogueI18n("en-US");
+    const de = await catalogueI18n("de-DE");
+
+    expect(motifContextLabel("fork", en.t)).toBe("Fork");
+    expect(motifContextLabel("fork", de.t)).toBe("Gabel");
+    expect(motifContextLabel("queenEndgame", en.t)).toBe("Endgames: Queen");
+    expect(motifContextLabel("queenEndgame", de.t)).toBe("Endspiele: Dame");
+    expect(motifContextLabel("smotheredMate", en.t)).toBe("Checkmates: Smothered");
+    expect(motifContextLabel("smotheredMate", de.t)).toBe("Mattbilder: Ersticktes Matt");
+    expect(motifContextLabel("mate", en.t)).toBe("Checkmate");
+    expect(motifContextLabel("mate", de.t)).toBe("Schachmatt");
+    expect(motifContextLabel("custom_theme", de.t)).toBe("Custom Theme");
+});
+
+test("groupedMotifOptions groups by category, sorts by shown label, and guards malformed locales", async () => {
+    const de = await catalogueI18n("de-DE");
+    const groups = groupedMotifOptions(
+        ["fork", "pin", "bishopEndgame", "queenEndgame", "custom_theme", "fork"],
+        de.t,
+        "de-DE",
+    );
+    expect(groups).toEqual([
+        {
+            group: "Taktik",
+            items: [
+                { value: "pin", label: "Fesselung" },
+                { value: "fork", label: "Gabel" },
+            ],
+        },
+        {
+            group: "Endspiele",
+            items: [
+                { value: "queenEndgame", label: "Endspiele: Dame" },
+                { value: "bishopEndgame", label: "Endspiele: Läufer" },
+            ],
+        },
+        {
+            group: "Sonstige",
+            items: [{ value: "custom_theme", label: "Custom Theme" }],
+        },
+    ]);
+
+    const en = await catalogueI18n("en-US");
+    expect(
+        groupedMotifOptions(["queenEndgame", "fork"], en.t, "not_a_valid_locale_tag!!!"),
+    ).toEqual([
+        { group: "Tactics", items: [{ value: "fork", label: "Fork" }] },
+        { group: "Endgames", items: [{ value: "queenEndgame", label: "Endgames: Queen" }] },
+    ]);
 });

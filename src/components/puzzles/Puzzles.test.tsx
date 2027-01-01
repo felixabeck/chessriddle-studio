@@ -145,10 +145,18 @@ vi.mock("@/platform/native", async () => ({
   platform: () => "linux",
 }));
 
+const i18nOverride = vi.hoisted(() => ({
+  t: null as ((key: string, options?: { value?: string }) => string) | null,
+}));
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { value?: string }) =>
-      key === "Common.SecondsShort" ? `${key}:${options?.value}` : key,
+      i18nOverride.t
+        ? i18nOverride.t(key, options)
+        : key === "Common.SecondsShort"
+          ? `${key}:${options?.value}`
+          : key,
     i18n: { language: mocks.language },
   }),
 }));
@@ -7027,3 +7035,47 @@ test("Progressive reports another failure at once and asks nothing more for a re
   expect(mocks.getPuzzle).toHaveBeenCalledOnce();
   expect(mocks.notificationShow).not.toHaveBeenCalled();
 });
+
+test.each([
+  {
+    locale: "de-DE" as const,
+    expectedFork: "Gabel",
+    expectedQueenEndgame: "Endspiele: Dame",
+  },
+  {
+    locale: "en-US" as const,
+    expectedFork: "Fork",
+    expectedQueenEndgame: "Endgames: Queen",
+  },
+])(
+  "completed local puzzle badges show translated theme labels and motif tooltips in $locale",
+  async ({ locale, expectedFork, expectedQueenEndgame }) => {
+    const instance = await catalogueI18n(locale);
+    i18nOverride.t = instance.t.bind(instance) as (key: string) => string;
+    mocks.language = locale;
+    try {
+      const completed: Puzzle = {
+        ...puzzleRow(),
+        completion: "correct",
+        themes: ["fork", "queenEndgame", "custom_theme"],
+      };
+      await renderPriorPuzzle([completed], 0, ["e4"]);
+      const badges = [...document.querySelectorAll<HTMLElement>(".mantine-Badge-root")];
+      expect(badges.map((badge) => badge.textContent)).toEqual([
+        expectedFork,
+        expectedQueenEndgame,
+        "Custom Theme",
+      ]);
+      expect(badges[0].getAttribute("data-tooltip")).toBe(
+        instance.t("Training.MotifDescription.fork"),
+      );
+      expect(badges[0].getAttribute("aria-description")).toBe(
+        instance.t("Training.MotifDescription.fork"),
+      );
+      expect(badges[2].hasAttribute("data-tooltip")).toBe(false);
+    } finally {
+      i18nOverride.t = null;
+      mocks.language = "en-US";
+    }
+  },
+);
