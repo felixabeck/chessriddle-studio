@@ -545,6 +545,18 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 800, height: 720 }, colorScheme: "light" },
         },
         {
+            // The desktop app renders in WebKitGTK, whose text metrics differ from Chromium's;
+            // no screenshots in this test.
+            name: "database-files-webkit",
+            testMatch: /database-files\.spec\.ts/,
+            grep: /Library database column captions/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1440, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "accounts-puzzles-engines",
             testMatch: /accounts-puzzles-engines\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "dark" },

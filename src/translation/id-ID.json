@@ -2081,7 +2081,7 @@
     "Databases.Busy.Label": "Sedang dipakai",
     "Databases.Card.Games": "Partai",
     "Databases.Card.Players": "Pemain",
-    "Databases.Card.Storage": "Penyimpanan",
+    "Databases.Card.Storage": "Ukuran",
     "Databases.ChooseFolder": "Pilih folder basis data",
     "Databases.Credit.Author": "Oleh {{author}}",
     "Databases.Credit.BuiltLocally": "Dibuat di komputer Anda dari sumber-sumber ini, untuk pemakaian Anda sendiri.",

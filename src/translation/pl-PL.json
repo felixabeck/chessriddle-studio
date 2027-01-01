@@ -2330,7 +2330,7 @@
     "Databases.Busy.Label": "Zajęta",
     "Databases.Card.Games": "Gry",
     "Databases.Card.Players": "Gracze",
-    "Databases.Card.Storage": "Przechowywanie",
+    "Databases.Card.Storage": "Rozmiar",
     "Databases.ChooseFolder": "Wybierz folder baz danych",
     "Databases.Credit.Author": "Autor: {{author}}",
     "Databases.Credit.BuiltLocally": "Utworzona na Twoim komputerze z tych źródeł, na własny użytek.",

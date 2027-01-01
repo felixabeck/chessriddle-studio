@@ -2247,7 +2247,7 @@
     "Databases.Busy.Label": "Ocupada",
     "Databases.Card.Games": "Partidas",
     "Databases.Card.Players": "Jugadores",
-    "Databases.Card.Storage": "Almacenamiento",
+    "Databases.Card.Storage": "Tamaño",
     "Databases.ChooseFolder": "Elegir carpeta de bases de datos",
     "Databases.Credit.Author": "Por {{author}}",
     "Databases.Credit.BuiltLocally": "Creada en tu ordenador a partir de estas fuentes, para tu propio uso.",

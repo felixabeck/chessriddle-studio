@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
     focusByKeyboard,
     contrastRatio,
@@ -6675,4 +6677,97 @@ test("database-files: the preview board keeps its place while stepping through a
     }
     await expect(page.getByText(longName, { exact: true })).toHaveCount(0);
     expect(await lookups()).toBe(3);
+});
+
+const MIN_CAPTION_CLEARANCE_PX = 8;
+const translationDir = join(process.cwd(), "src", "translation");
+const localeCatalogues = readdirSync(translationDir)
+    .filter((file) => file.endsWith(".json"))
+    .sort()
+    .map((file) => {
+        const locale = file.replace(/\.json$/, "");
+        const raw = JSON.parse(readFileSync(join(translationDir, file), "utf8")) as {
+            translation: Record<string, string>;
+        };
+        return { locale, translation: raw.translation };
+    });
+
+test.describe("Library database column captions", () => {
+    for (const { locale, translation } of localeCatalogues) {
+        test.describe(locale, () => {
+            test.use({ appLocale: locale });
+
+            test(`database-files: keeps at least ${MIN_CAPTION_CLEARANCE_PX} px between captions in ${locale}`, async ({
+                page,
+                mockScenario,
+            }) => {
+                // Guard against a silent catalogue-read miss or an untested new locale.
+                expect(localeCatalogues).toHaveLength(20);
+                await page.addInitScript(() => localStorage.setItem("font-size", "100"));
+                await page.setViewportSize({ width: 1440, height: 900 });
+                await mockScenario({
+                    commands: filesWorkspaceCommands([], {
+                        list_file_workspace: {
+                            result: { entries: [filesWorkspaceFixture.pgnFile], unread: [] },
+                        },
+                        ...pgnFileCommands,
+                        ...databaseCommands("caption-check-db", "caption-check.db3", {
+                            type: "success",
+                            title: "Caption check",
+                            description: "Caption spacing check",
+                            player_count: 2,
+                            event_count: 1,
+                            game_count: 42,
+                            storage_size: "1048576",
+                            indexed: false,
+                        }),
+                    }),
+                });
+                await page.goto("/library");
+                await expect(page.locator("html")).toHaveCSS("font-size", "16px");
+                await page
+                    .getByRole("button", {
+                        name: translation["Files.ChooseFolder"],
+                        exact: true,
+                    })
+                    .click();
+                const captionsRow = page.locator(
+                    "[data-section='databases'] [data-library-columns]",
+                );
+                await expect(captionsRow).toBeVisible();
+                await waitForFontsSettled(page);
+
+                const expectedCaptions = [
+                    translation["Common.Name"],
+                    translation["Databases.Card.Games"],
+                    translation["Databases.Card.Storage"],
+                    translation["Databases.Settings.ReferenceDatabase"],
+                ];
+                const metrics = await captionsRow.evaluate((row) => {
+                    const spans = [...row.querySelectorAll("span")];
+                    return spans.map((span) => {
+                        const range = document.createRange();
+                        range.selectNodeContents(span);
+                        const box = range.getBoundingClientRect();
+                        return {
+                            text: (span.textContent ?? "").trim(),
+                            left: box.left,
+                            right: box.right,
+                        };
+                    });
+                });
+                expect(metrics.map((entry) => entry.text)).toEqual(expectedCaptions);
+
+                for (let index = 0; index < metrics.length - 1; index += 1) {
+                    const current = metrics[index]!;
+                    const next = metrics[index + 1]!;
+                    const clearance = next.left - current.right;
+                    expect(
+                        clearance,
+                        `${locale}: gap between "${current.text}" and "${next.text}" was ${clearance.toFixed(1)} px`,
+                    ).toBeGreaterThanOrEqual(MIN_CAPTION_CLEARANCE_PX);
+                }
+            });
+        });
+    }
 });
