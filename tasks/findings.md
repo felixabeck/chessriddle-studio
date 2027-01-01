@@ -45513,7 +45513,7 @@ Fixed all three settings UX issues: (1) VolumeSlider rounds volume * 100 with Ma
 
 ### Save, Save a copy and Print in the menu do nothing on tabs without an analysis board
 
-* **ID:** f-20261230-107 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-107 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/routes/__root.tsx:285-293` (silent `return`), `:112-128` (native entries), `src/routes/-appMenu.ts:8-15,237-254`, `src/components/tabs/NavigationRow.tsx:321-336`; test: `e2e/file-menu-save.spec.ts` "does nothing without an analysis tab"; shortcut: `src/state/keybinds.ts:80-83`
@@ -45522,6 +45522,11 @@ Fixed all three settings UX issues: (1) VolumeSlider rounds volume * 100 with Ma
 * **Fix direction:** Add a disabled state to `MenuItemAction` and set it for the three entries when the active tab is not an analysis tab, in the in-app menu and in the macOS menu bar (`MenuItem` takes `enabled`). Use the active tab's type, not `showBoardLayouts`: that one is also false on Library or Settings, from where Save works today by going to the board. Do not hide the entries: Felix chose to keep Save and Print in the menu. Show the shortcut of "Save a copy" as text in the in-app menu only; a macOS accelerator would act twice with the board's own key.
 * **Proof:** Tests of both menu builders: disabled on a play tab and a New Tab, enabled on an analysis tab, also while Settings is shown. The browser test expects a disabled entry.
 * **Prior art:** `docs/context/PRODUCT-DECISIONS.md:2182` keeps the entries. The behaviour came with 7ee83811a (2026-11-17), which gives no reason for the silence. Read from source, not reproduced; the existing browser test states the behaviour.
+* **Closed (2027-01-01, drain session 237eb1e8-4bb4-4cf3-a0a6-133a03d1fe12):** Save, Save a copy and Print are greyed out in the in-app menu and in the macOS menu bar unless the active tab is an analysis tab. They stay usable while Library or Settings is shown over an analysis tab. The in-app menu shows the shortcut of Save a copy; the macOS menu bar gets no accelerator for it, because the board binds that key itself.
+* **Also:** the feature alone put the Entry bundle 23 B over its ceiling. The ceiling is unchanged: the branches of `buildAppMenuTree` for other systems, which never ran, and the conditional spreads in `bindAppMenuCallbacks` are gone (Entry 692,977 B of 693,000 B).
+* **Proof:** new cases in `-appMenu.test.ts`, `-root.test.tsx` (analysis, play and New Tab, and an analysis tab under Settings; `enabled` of the native entry) and `NavigationRow.test.tsx`; 8 of them fail without the fix. `e2e/file-menu-save.spec.ts` expects disabled entries. Re-recorded: `application-menu-help` and `compact-menu-root`. Not seen on a real macOS menu bar.
+* **Rejected:** hiding the entries (Felix keeps them in the menu); `showBoardLayouts` as the condition (false on Library and Settings, from where saving works); raising the Entry ceiling.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"9a12b3a08790af86861e4652ba42c8b9b1110fa7f4dc30064a046aa7bd02dec4","header_sha256":"e13cc66d73af2b907a71f35dd5fd231f0db34bdaea700bc1ab6e12c0f35afe60","header_status":"handled","input_sha256":"9779fef32a1b3e11703817e56ab96ac8285cb869a177835bc2bdc5c5f56a0dbb","kind":"mutation-receipt","operation":"1540370699ce25c3c839e4ad3921dc3a02652d9dc3f28002db1162660e4ed890","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-107"],"target":"f-20261230-107","v":1} -->
 
 ### Enter does nothing when a file, folder, player or mistake category is named, and a blank file or folder name in Files is refused without a message
 
