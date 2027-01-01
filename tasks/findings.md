@@ -45375,7 +45375,7 @@ Fixed in f87bc26a9: zh-TW now calls Studio's Library 妫嬪韩 everywhere (璩囨枡搴
 
 ### Volume shows 28.999999999999996, a pasted colour without # is thrown away, and the theme choice has no name for a screen reader
 
-* **ID:** f-20261230-102 路 **Status:** open 路 **Area:** frontend-ui 路 **Root:** - 路 **Entry:** inline 路 **Blocked:** none
+* **ID:** f-20261230-102 路 **Status:** handled 路 **Area:** frontend-ui 路 **Root:** - 路 **Entry:** inline 路 **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/settings/VolumeSlider.tsx:13 and :16; src/components/settings/HexColorInput.tsx:33-38; src/state/hexColor.ts:3-15; src/components/settings/ThemeButton.tsx:17; src/components/settings/SettingsLayout.tsx:45-46
@@ -45384,6 +45384,9 @@ Fixed in f87bc26a9: zh-TW now calls Studio's Library 妫嬪韩 everywhere (璩囨枡搴
 * **Fix direction:** (1) Math.round(volume * 100) in both places. (2) On blur and on Enter read the draft with a second, lenient function (missing #, three digits) and store the result; while typing keep the strict parseHexColor, or "#fff" on the way to "#fff000" paints the board. Leave hexColorSchema strict, stored values are checked with it. (3) aria-label from SettingLabelContext on the SegmentedControl, as src/components/settings/SettingsSelect.tsx does.
 * **Proof:** One test each: all 101 volume values show whole numbers; "ff8800" and "#fff" are stored on blur and "#fff" is not stored while typing; the theme group has the row title as its name. Seen in WebKit on the built interface: aria-valuenow and bubble 28.999999999999996, both colours put back, both name attributes missing.
 * **Prior art:** f-20261106-13 (handled 2026-11-08) named the selects of the Settings page, not the theme choice. Nothing found for volume and colour.
+
+Fixed all three settings UX issues: (1) VolumeSlider rounds volume * 100 with Math.round in both initial state and sync effect so all 101 integer steps display whole numbers; (2) added parseLenientHexColor in src/state/hexColor.ts (keeping hexColorSchema and while-typing parseHexColor strict) and wired HexColorInput with fixOnBlur={false} to commit missing-# and 3-digit shorthand hex on blur and Enter (keeping invalid drafts editable on Enter and restoring on blur); (3) ThemeButton reads SettingLabelContext and passes aria-label to SegmentedControl (role="radiogroup"). Verified with unit tests across VolumeSlider.test.tsx (0..100), hexColor.test.ts, LastMoveHighlightColorInput.test.tsx, new real-Mantine HexColorInput.test.tsx, and ThemeButton.test.tsx.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"52531924e39e4ff08a4fec0dccc1a01e4b21c6cbe72152ef0cd3e2c0c8b3b31b","header_sha256":"ab914d6b96094aa4c1502f9de0ab868ee7e8f55f2bb40ab52045f71723fc3102","header_status":"handled","input_sha256":"958bc4cd2521556797b342de1e5ddbb9020037e3276776e3dd61024428124b50","kind":"mutation-receipt","operation":"fd81ee688677804ace86278aaefdcae73ed0ab59c3467379dff34ec987680d28","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-102"],"target":"f-20261230-102","v":1} -->
 
 ### The feedback screenshot is dark, lacks the open tabs and the whole Library list, and shows cut-off text
 
