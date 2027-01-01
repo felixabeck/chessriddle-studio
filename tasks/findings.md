@@ -45722,7 +45722,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### A stale type-check cache makes the frontend build check fail with an error the code does not have
 
-* **ID:** f-20261231-05 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261231-05 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** d0a9d73e-b069-427b-986c-78fc6d7c2670
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-31, drain session on f-20261230-74.
@@ -45735,7 +45735,14 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **CI run:** 53079491830
 * **Repair owner:** 06fbd2f8-9b06-40c8-ac7c-bc736f9ff328 on tuxedo-atlas, 2027-01-01T03:34:05Z
 * **New evidence (2027-01-01):** The job `frontend` of that run failed with this exact error, and CI starts without `tsconfig.tsbuildinfo`. So the cache is not the cause.
-<!-- ledger-meta {"command":"set-header","effect_lines":3,"effect_sha256":"aabf4369b2d41c771cc613e9a92617d6e4eb5e82e062c6d91bfe7d4604400704","header_sha256":"59a7f523f0f33b984f240197e820552cf0cc7a214abf90e0c4e564a355af4557","header_status":"open","input_sha256":"f99a1583b7bbcd1e0bb10c024bc342a3d8e4e30f51252129031a12601cec5596","kind":"mutation-receipt","operation":"533021c3919b906ec5353f3eac42b3c736e48794c16862540787cdf345620c26","options":{"headers":{"Status":"open"},"section":null},"request_id_sha256":null,"results":["f-20261231-05"],"target":"f-20261231-05","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":3,"effect_sha256":"aabf4369b2d41c771cc613e9a92617d6e4eb5e82e062c6d91bfe7d4604400704","header_sha256":"8a0aa392264298f6d7d110310a7b9a81f7539408842019ad5478f1b5ecc0e3b4","header_status":"handled","input_sha256":"f99a1583b7bbcd1e0bb10c024bc342a3d8e4e30f51252129031a12601cec5596","kind":"mutation-receipt","operation":"533021c3919b906ec5353f3eac42b3c736e48794c16862540787cdf345620c26","options":{"headers":{"Status":"open"},"section":null},"request_id_sha256":null,"results":["f-20261231-05"],"target":"f-20261231-05","v":1} -->
+
+* **Handled:** 2027-01-01, commit `2d4165683`, Claude Code (Opus 5.6), drain session 06fbd2f8-9b06-40c8-ac7c-bc736f9ff328.
+  * **Cause:** not the cache. The type of `router.state.matches` comes from the registered router, which is `typeof router` in src/App.tsx. Its options held an inline `defaultOnCatch` that read `router.state.matches`, so the type depended on itself and became `unknown` when another file was checked first. The cache only made that order likely, because it checks the changed files first.
+  * **Done:** the handler is a function of its own beside the router, `logPageCrash`. The app behaves as before.
+  * **Proof:** clean checks over 8 sets of files with 1 to 8 checkers: 22 to 31 of 64 failed without the change, none with it. Cached checks after touching ErrorComponent.test.tsx: 4 of 4 failed without it, none of 24 over six sets of touched files with it. The `frontend` job of the next CI run confirms it.
+  * **Rejected:** checking without the cache (the error also comes without it); typing the router of the test as `AnyRouter` or giving ErrorComponent a return type, both measured and not enough.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"e0d3dedd1f3098a37cb62fa882d4ccdc9ebf1dde6e279f1ed74bd72db4a10e58","header_sha256":"8a0aa392264298f6d7d110310a7b9a81f7539408842019ad5478f1b5ecc0e3b4","header_status":"handled","input_sha256":"79f4d9c8e46151cb11039be342f31136323b746ff7c680be9fe90ec14d03b8b4","kind":"mutation-receipt","operation":"9dbbaa119eaeb79e7c6209275256d7bf809b90214c9a057f1776aec25759a86b","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-05"],"target":"f-20261231-05","v":1} -->
 
 ---
 
