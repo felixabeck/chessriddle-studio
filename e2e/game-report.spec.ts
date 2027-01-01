@@ -117,6 +117,31 @@ const STORED_ANALYSIS_DOCUMENT = JSON.stringify({
     },
 });
 
+type EvaluatedGame = { fen: string; moves: [san: string, pawns: number][] };
+
+/** Eight pieces at the start, so a middlegame, and six after the queens come off on the last move.
+ * The evaluations fill the chart behind both labels. */
+const MIDDLEGAME_TO_ENDGAME: EvaluatedGame = {
+    fen: "r2qr1k1/ppp2ppp/2n5/8/8/2N5/PPP2PPP/R2QR1K1 w - - 0 1",
+    moves: [
+        ["h3", 12],
+        ["h6", 12],
+        ["Qxd8", 12],
+        ["Raxd8", -12],
+    ],
+};
+
+/** A rook ending from its first move. */
+const ENDGAME_START: EvaluatedGame = {
+    fen: "4r1k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+    moves: [
+        ["h3", 0.2],
+        ["h6", 0.1],
+        ["Ra7", 0.4],
+        ["Kh7", 0.3],
+    ],
+};
+
 async function openReportTab(
     page: Page,
     mockScenario: (scenario: MockScenario) => Promise<void>,
@@ -129,6 +154,7 @@ async function openReportTab(
         ownNames,
         reportMarks,
         extraCommands,
+        evaluatedGame,
     }: {
         engine: boolean;
         /** Commands beside the report's, such as the Coach's for a debrief. */
@@ -143,6 +169,8 @@ async function openReportTab(
         ownNames?: string[];
         /** Optional stored `report-settings.marks` mode to seed before opening. */
         reportMarks?: "unmarked" | "unannotated" | "all" | "none";
+        /** Opens this game, which carries evaluations of its own, instead of `GAME`. */
+        evaluatedGame?: EvaluatedGame;
     },
 ) {
     if (test.info().project.name === "game-report-dim") {
@@ -189,11 +217,23 @@ async function openReportTab(
                     { type: "Header", value: { tag: "BlackElo", value: "1810" } },
                     { type: "Header", value: { tag: "TimeControl", value: "300+3" } },
                     { type: "Header", value: { tag: "Result", value: "1-0" } },
-                    ...GAME.flatMap(({ san, clk }, index) => [
-                        { type: "San", value: san },
-                        ...(moveNags?.[index] ?? []).map((value) => ({ type: "Nag", value })),
-                        { type: "Comment", value: clk },
-                    ]),
+                    ...(evaluatedGame
+                        ? [
+                              { type: "Header", value: { tag: "SetUp", value: "1" } },
+                              { type: "Header", value: { tag: "FEN", value: evaluatedGame.fen } },
+                              ...evaluatedGame.moves.flatMap(([san, pawns]) => [
+                                  { type: "San", value: san },
+                                  { type: "Comment", value: `[%eval ${pawns}]` },
+                              ]),
+                          ]
+                        : GAME.flatMap(({ san, clk }, index) => [
+                              { type: "San", value: san },
+                              ...(moveNags?.[index] ?? []).map((value) => ({
+                                  type: "Nag",
+                                  value,
+                              })),
+                              { type: "Comment", value: clk },
+                          ])),
                     { type: "Outcome", value: "1-0" },
                 ],
             },
@@ -212,8 +252,9 @@ async function openReportTab(
     await page.getByRole("button", { name: "Open game", exact: true }).click();
     await page.getByRole("tab", { name: "Report", exact: true }).click();
     const panel = page.getByRole("tabpanel", { name: "Report", exact: true });
-    // A stored review opens by itself; without one the tab offers the report.
-    if (storedAnalysisJson === undefined)
+    // A game with evaluations and a stored review show by themselves; otherwise the tab offers the report.
+    if (evaluatedGame) await expect(panel.locator(".recharts-wrapper").first()).toBeVisible();
+    else if (storedAnalysisJson === undefined)
         await expect(panel.getByText(/This game has no evaluations yet/)).toBeVisible();
     else await expect(panel.getByTestId("report-provenance")).toBeVisible();
     await expect(panel.getByText("Opening: King's Pawn Game")).toBeVisible();
@@ -916,6 +957,52 @@ test("game report: hovering the Evaluation chart shows each side's winning chanc
     await expect(panel.getByText("2... ♘c6", { exact: true })).toBeVisible();
     await expect(panel.getByText("Not analysed", { exact: true })).toBeVisible();
     await expect(panel.getByText(/^White:/)).toHaveCount(0);
+});
+
+test("game report: the chart's phase labels are readable and not cut off at the sides", async ({
+    page,
+    mockScenario,
+}) => {
+    const panel = await openReportTab(page, mockScenario, {
+        engine: false,
+        evaluatedGame: MIDDLEGAME_TO_ENDGAME,
+    });
+    const chart = panel.locator(".recharts-wrapper").first();
+    const labels = chart.locator(".recharts-label");
+    await expect(labels).toHaveText(["Middlegame", "Endgame"]);
+    const chartBox = (await chart.boundingBox())!;
+    for (const label of await labels.all()) {
+        // The label reads against its own outline, whatever the evaluation fills behind it.
+        const { fill, stroke, strokeWidth, paintOrder } = await label.evaluate((element) => {
+            const style = getComputedStyle(element);
+            return {
+                fill: style.fill,
+                stroke: style.stroke,
+                strokeWidth: style.strokeWidth,
+                paintOrder: style.paintOrder,
+            };
+        });
+        expect(paintOrder).toMatch(/^stroke/);
+        expect(Number.parseFloat(strokeWidth)).toBeGreaterThanOrEqual(4);
+        expect(contrastRatio(fill, [stroke])).toBeGreaterThanOrEqual(4.5);
+        const box = (await label.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(chartBox.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(chartBox.x + chartBox.width);
+    }
+    await chart.screenshot({ path: test.info().outputPath("two-phases.png") });
+});
+
+test("game report: a game that starts in an endgame has one phase label", async ({
+    page,
+    mockScenario,
+}) => {
+    const panel = await openReportTab(page, mockScenario, {
+        engine: false,
+        evaluatedGame: ENDGAME_START,
+    });
+    const chart = panel.locator(".recharts-wrapper").first();
+    await expect(chart.locator(".recharts-label")).toHaveText(["Endgame"]);
+    await chart.screenshot({ path: test.info().outputPath("endgame-start.png") });
 });
 
 test("game report: a key-moment Note action opens the game note dialog with a prefilled takeaway", async ({

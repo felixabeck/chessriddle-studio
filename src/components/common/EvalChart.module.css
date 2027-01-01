@@ -1,16 +1,3 @@
-.tooltip {
-  margin: 0;
-  padding: 5px;
-  opacity: 0.8;
-  border: 1px solid var(--cf-border);
-  white-space: nowrap;
-}
-
-[data-mantine-color-scheme] .tooltip {
-  background-color: var(--cf-popover);
-  color: var(--cf-foreground);
-}
-
 .chartTooltip {
   background-color: var(--cf-popover);
   color: var(--cf-popover-foreground);
@@ -20,4 +7,13 @@
 
 .tooltipTitle {
   font-weight: bold;
+}
+
+/* Mantine paints a reference line's label in the line's colour, a border colour too faint to read.
+ * The outline in the card's colour keeps it readable where the evaluation fills the space behind. */
+.chart :global(.recharts-label) {
+  fill: var(--mantine-color-dimmed);
+  stroke: var(--cf-card);
+  stroke-width: 4px;
+  paint-order: stroke;
 }

@@ -9,6 +9,7 @@ import { catalogueI18n } from "@/tests/catalogues";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import type { MomentAnnotation } from "@/utils/annotation";
 import { formatScore, getWinChance } from "@/utils/score";
+import type { TreeNode } from "@/utils/treeReducer";
 import EvalChart from "./EvalChart";
 import { TreeStateContext } from "./TreeStateContext";
 
@@ -62,6 +63,7 @@ vi.mock("@mantine/charts", () => ({
           data-x={line.x}
           data-y={line.y}
           data-label={line.label}
+          data-color={line.color}
           data-label-position={line.labelPosition}
         />
       ))}
@@ -181,7 +183,7 @@ const expectedReferenceLines = [
   { x: null, y: "0", label: null, labelPosition: null },
   { x: "1... e5", y: null, label: null, labelPosition: null },
   { x: "1. e4!", y: null, label: "Board.Analysis.Middlegame", labelPosition: "insideTopLeft" },
-  { x: "1... e5", y: null, label: "Board.Analysis.Endgame", labelPosition: "insideTopLeft" },
+  { x: "1... e5", y: null, label: "Board.Analysis.Endgame", labelPosition: "insideBottomRight" },
 ];
 
 test("CP renders zero line, both phase labels inside the chart and one annotation dot per layer", async () => {
@@ -195,6 +197,56 @@ test("CP renders zero line, both phase labels inside the chart and one annotatio
     expect(layer.querySelectorAll("circle")).toHaveLength(1);
     expect(layer.querySelectorAll('[data-point="1. e4!"] circle')).toHaveLength(1);
   }
+});
+
+test("the phase lines keep the border colour", async () => {
+  await renderChart();
+  const phaseLines = [...host.querySelectorAll("[data-reference-line][data-label]")];
+  expect(phaseLines.map((line) => line.getAttribute("data-color"))).toEqual([
+    "var(--cf-border-strong)",
+    "var(--cf-border-strong)",
+  ]);
+});
+
+test.each([
+  { ply: 1, labelPosition: "insideBottomLeft" },
+  { ply: 2, labelPosition: "insideBottomLeft" },
+  { ply: 3, labelPosition: "insideBottomRight" },
+])(
+  "the label of a phase that starts at 0-based ply $ply of five moves stands $labelPosition",
+  async ({ ply, labelPosition }) => {
+    store = createTreeStore();
+    for (const san of ["e4", "e5", "Nf3", "Nc6", "Bc4"])
+      store.getState().makeMove({ payload: san });
+    const withEndgameFrom = (node: TreeNode, index: number): TreeNode => ({
+      ...node,
+      fen: index >= ply ? "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1" : node.fen,
+      children: node.children.map((child) => withEndgameFrom(child, index + 1)),
+    });
+    store.setState((state) => ({ root: withEndgameFrom(state.root, -1) }));
+    await renderChart();
+    expect(
+      referenceLines()
+        .filter((line) => line.label !== null)
+        .map((line) => [line.label, line.labelPosition]),
+    ).toEqual([["Board.Analysis.Endgame", labelPosition]]);
+  },
+);
+
+test("a game that starts in an endgame has one phase line, the endgame's", async () => {
+  store.setState((state) => {
+    const first = state.root.children[0];
+    return {
+      root: {
+        ...state.root,
+        children: [{ ...first, fen: "r3k2r/pppppppp/8/8/4P3/8/PPPP1PPP/R3K2R b KQkq - 0 1" }],
+      },
+    };
+  });
+  await renderChart();
+  expect(referenceLines().filter((line) => line.label !== null)).toEqual([
+    { x: "1. e4!", y: null, label: "Board.Analysis.Endgame", labelPosition: "insideBottomLeft" },
+  ]);
 });
 
 test("moves added after the end of the game are not on the chart", async () => {

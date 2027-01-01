@@ -80,6 +80,29 @@ function getYValue(node: TreeNode, score: Score | null): number | undefined {
   return undefined;
 }
 
+/** The dashed line where a phase begins; none when the game never reaches it. */
+function phaseLine(
+  data: DataPoint[],
+  ply: number | null,
+  label: string,
+  edge: "Top" | "Bottom",
+): ChartReferenceLineProps[] {
+  const point = ply === null ? undefined : data[ply];
+  if (ply === null || !point) return [];
+  // In the right half the label stands before its line, where the chart's edge cannot cut it off:
+  // "Right" is the end of the text that touches the line.
+  const anchor = ply > (data.length - 1) / 2 ? "Right" : "Left";
+  return [
+    {
+      x: point.name,
+      color: "var(--cf-border-strong)",
+      strokeDasharray: "5 5",
+      label,
+      labelPosition: `inside${edge}${anchor}`,
+    },
+  ];
+}
+
 function EvalChart({
   isAnalysing,
   highlightedMovePath = null,
@@ -223,9 +246,8 @@ function EvalChart({
     ? data.find((point) => equal(point.movePath, highlightedMovePath))?.name
     : undefined;
 
-  const middlegamePositionName =
-    phases.middlegamePly !== null ? data[phases.middlegamePly]?.name : null;
-  const endgamePositionName = phases.endgamePly !== null ? data[phases.endgamePly]?.name : null;
+  // A game that starts in an endgame enters both phases on the same move: only the endgame counts.
+  const middlegamePly = phases.middlegamePly === phases.endgamePly ? null : phases.middlegamePly;
 
   const referenceLines: ChartReferenceLineProps[] = [
     {
@@ -245,28 +267,9 @@ function EvalChart({
           },
         ]
       : []),
-    ...(middlegamePositionName
-      ? [
-          {
-            x: middlegamePositionName,
-            color: "var(--cf-border-strong)",
-            strokeDasharray: "5 5",
-            label: t("Board.Analysis.Middlegame"),
-            labelPosition: "insideTopLeft" as const,
-          },
-        ]
-      : []),
-    ...(endgamePositionName
-      ? [
-          {
-            x: endgamePositionName,
-            color: "var(--cf-border-strong)",
-            strokeDasharray: "5 5",
-            label: t("Board.Analysis.Endgame"),
-            labelPosition: "insideTopLeft" as const,
-          },
-        ]
-      : []),
+    // The labels stand at opposite edges, so phases a few moves apart never print over each other.
+    ...phaseLine(data, middlegamePly, t("Board.Analysis.Middlegame"), "Top"),
+    ...phaseLine(data, phases.endgamePly, t("Board.Analysis.Endgame"), "Bottom"),
   ];
 
   const colouroffset = gradientOffset(data);
@@ -284,6 +287,7 @@ function EvalChart({
       <Box pos="relative">
         <LoadingOverlay visible={isAnalysing === true} />
         <AreaChart
+          className={classes.chart}
           h={150}
           curveType="monotone"
           data={data}
