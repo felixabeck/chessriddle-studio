@@ -46207,3 +46207,21 @@ Fixed in 6403f4240. Added shared ratingTimeAxisProps(fontSize) in RatingsPanel.s
   * **Proof:** a disposable probe that delayed every animation frame by 700 ms: the button's box moved from y 884 to 914 without the change and stayed put with it. Full container run: 1512 passed, no screenshot changed. The original race did not reproduce locally (20 of 20 green before the change).
   * **Rejected:** a wait before the click in single tests, as in f-20261121-02, because it leaves every other dialog click exposed; keeping the probe as a permanent test of the test setup.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"683bae556472dea65e3f17cecf7019c19195e447f16120f0df40061c516935a5","header_sha256":"a8158758c6e18b97c9ca1e8bf5dc533d49edb7684401b6f492a265e9251a33b1","header_status":"handled","input_sha256":"7ce11a671048617aab8f69f77a7e1f02d2df549146d90fffd80e2f320b5ccc80","kind":"mutation-receipt","operation":"af11b548ed4302de8e5f8ad0514bcd7ebfc1b1b5e2029e01e9646193fecfa360","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-09"],"target":"f-20270101-09","v":1} -->
+
+---
+
+## 2027-01-01 — filed through the inbox spool
+
+### CI is red on master: one focus-ring assertion and one database picture still show the state before today's changes
+
+* **ID:** f-20270101-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2027-01-01, session 13532595-037d-4bad-95c1-527abc5e2d3c, remote CI check before the push of f-20261230-76.
+* **CI run:** 53166670155 (e2e 3/5, first red run not determined, already red in 53153641333), 53158753206 (e2e 2/5, first red run 53155539740 at 69eec09c4)
+* **Repair owner:** 13532595-037d-4bad-95c1-527abc5e2d3c on tuxedo-atlas, 2027-01-01T16:49:46Z
+* **Where:** e2e/settings-responsive.spec.ts:320-328; e2e/new-game-to-database.spec.ts:285 (snapshot database-header-add-games-menu)
+* **Defect:** 4121dcbb4 moved the focus ring of the top-bar buttons outside their fill (`outline-offset: 0`) on purpose, but this test still expects `-2px`. 1976e6fc2 made the Player and Opponent labels visible above the game list and re-recorded 17 pictures, but not this one, whose page shows the same search bar.
+* **Failure scenario:** Every push to master has two red e2e jobs, so no push is installed and a new failure in those shards is easy to miss.
+* **Fix direction:** Expect the ring at offset 0. Re-record the one picture in the container after checking that only the search bar and what it pushes down have changed.
+* **Proof:** `pnpm test:e2e:container --project=settings-responsive --project=new-game-to-database` is green, then both CI jobs.
+* **Prior art:** f-20270101-06 and f-20261231-03 (handled) made the two changes.
