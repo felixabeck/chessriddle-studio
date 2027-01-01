@@ -32,6 +32,6 @@
 }
 
 .input:focus-visible + .track {
-  outline: 2px solid color-mix(in srgb, var(--cf-ring) 30%, transparent);
+  outline: 2px solid var(--cf-ring);
   outline-offset: 2px;
 }

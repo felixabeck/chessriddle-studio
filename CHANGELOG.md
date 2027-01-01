@@ -19,6 +19,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### Studio
 
 - Coloured words are easier to read in every theme, most of all in Dark and Dim: the rating buttons "Again", "Hard" and "Easy", the "To train" badge, "Delete" buttons, error messages and the other coloured buttons, badges and icons.
+- When you move through Studio with the Tab key, the ring around the current button, tab, switch, checkbox or slider is now easy to see in every theme.
 - About has a new button, "Open-source licenses". It shows the licence texts of all libraries in Studio. The same list is in the file `THIRD-PARTY-NOTICES.txt` of every installer.
 
 ## 1.22.0

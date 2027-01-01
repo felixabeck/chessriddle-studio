@@ -27,6 +27,7 @@ import {
     closeSelectedWorkspaceTab,
     expect,
     expectCurrentMoveFrameFits,
+    focusWithTab,
     narrowTrainingPanelBesideBoard,
     playOrientedBoardMove as playBoardMove,
     preserveStorageForReload,
@@ -3765,10 +3766,7 @@ test("the voice steps through the pieces and marks the one it reads", async ({
     // On a switch reached with Tab, Space is the switch's and not the voice's.
     const pieces = card.getByRole("switch", { name: t["Training.ShowPieces"] });
     await page.keyboard.press("Tab");
-    await pieces.focus();
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Tab");
-    await expect(pieces).toBeFocused();
+    await focusWithTab(page, pieces);
     await page.keyboard.press("Space");
     await expect(pieces).toBeChecked();
     await expect(pieces).toBeFocused();

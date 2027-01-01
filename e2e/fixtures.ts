@@ -551,6 +551,17 @@ export async function paintedText(locator: Locator) {
     });
 }
 
+/**
+ * Puts the keyboard on `control` with real key presses, as a keyboard user does: after a script
+ * focus alone WebKit does not match `:focus-visible`.
+ */
+export async function focusWithTab(page: Page, control: Locator) {
+    await control.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(control).toBeFocused();
+}
+
 /** Opens the app in this colour scheme. Call it before the first navigation. */
 export async function chooseColorScheme(page: Page, scheme: "light" | "dark" | "dim") {
     await page.addInitScript((name) => {

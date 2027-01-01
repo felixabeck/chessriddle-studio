@@ -653,10 +653,6 @@ export function createAppTheme({
                             "--cf-button-ghost-color": accent
                                 ? "color-mix(in srgb, var(--cf-foreground) 70%, transparent)"
                                 : text,
-                            "--cf-button-focus":
-                                props.variant === "filled"
-                                    ? tone
-                                    : `color-mix(in srgb, ${tone} 30%, transparent)`,
                             "--cf-button-shadow":
                                 color === "gold" ? "var(--cf-shadow-gold)" : "none",
                         },

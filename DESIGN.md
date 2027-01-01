@@ -123,8 +123,10 @@ and cards lg, and switches, segments and badges use full.
 | Accordion | Gold-tinted open header with a quiet ring; the open label is `--cf-foreground` so it reads at 4.5:1 on the 10% gold pill in Dim |
 | Tooltip, AppModal, Notification | Bordered card surface and appropriate elevation. A hint on an element is a `data-tooltip` attribute, which the one `TooltipHost` draws in the tooltip's look; never a `title` attribute or an SVG `<title>`, which the system draws in its own (`ui:boundary:check`). Where the hint says more than the element does, `aria-description` carries it too |
 
-Focus visibility is required. Buttons, checkbox/switch, segments, and text fields
-retain their distinct focus treatments. Respect reduced motion and hover capability.
+Focus visibility is required. A focus outline is `--cf-ring` at full strength whatever the
+control's own colour, so it reads at 3:1 on the page, cards, inset blocks and hovered buttons, but
+in dark and Dim not on the top bar's `--cf-bar-hover`. Buttons, checkbox/switch, segments, and text
+fields retain their distinct focus treatments. Respect reduced motion and hover capability.
 Icon-only actions go through `IconAction`, dialogs through `AppModal`.
 
 Mantine's built-in named palettes remain default except the explicitly warm `dark`

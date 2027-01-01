@@ -1,5 +1,5 @@
 import { test as plain } from "@playwright/test";
-import { assertNothingClipped, assertPageNotClipped, expect, test } from "./fixtures";
+import { assertNothingClipped, assertPageNotClipped, expect, focusWithTab, test } from "./fixtures";
 
 test("settings-responsive: preserves keyboard focus at narrow 200% font scale", async ({
     page,
@@ -225,10 +225,7 @@ test("settings search TextInput keeps Mantine outline-none on keyboard focus", a
     await page.goto("/settings");
     const search = page.getByPlaceholder("Search", { exact: true });
     await expect(search).toBeVisible();
-    await search.focus();
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Tab");
-    await expect(search).toBeFocused();
+    await focusWithTab(page, search);
     expect(await search.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
     // BASE (unlayered Mantine, measured 2026-11-07): Input .m_8fb7ebe7:focus
     // sets outline: none. Chromium still reports outline-width as the UA
@@ -240,10 +237,7 @@ test("row Feedback button keeps its 2px inset outline on keyboard focus", async 
     await page.goto("/settings");
     const feedback = page.getByRole("button", { name: "Feedback", exact: true });
     await expect(feedback).toBeVisible();
-    await feedback.focus();
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Tab");
-    await expect(feedback).toBeFocused();
+    await focusWithTab(page, feedback);
     expect(await feedback.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
     await expect(feedback).toHaveCSS("outline-width", "2px");
     await expect(feedback).toHaveCSS("outline-offset", "-2px");

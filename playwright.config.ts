@@ -411,6 +411,21 @@ export default defineConfig({
             },
         },
         {
+            name: "focus-ring",
+            testMatch: /focus-ring\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
+        {
+            // The desktop app renders in WebKitGTK; no screenshots here.
+            name: "focus-ring-webkit",
+            testMatch: /focus-ring\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1440, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "database-credit",
             testMatch: /database-credit\.spec\.ts/,
             grepInvert: /Library detail pane has no horizontal overflow/,
