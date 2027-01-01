@@ -62,7 +62,9 @@
 }
 
 .cross[data-colour="both"] {
-  color: var(--cf-destructive);
+  /* Fixed dark red matching the fixed board colours: 3.92:1 on #b58863 and 8.99:1 on #f0d9b5. */
+  color: #6e0808;
+  text-shadow: 0 0 2px #f0d9b5;
 }
 
 .material th,

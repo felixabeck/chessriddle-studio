@@ -804,6 +804,23 @@ describe("notation mark colours", () => {
         },
     );
 
+    test("the pattern editor's red cross reads at 3:1 or better on both fixed square colours", () => {
+        const css = readCss("src/components/databases/GamePatternEditor.module.css");
+        const hexProp = (selector: string, property: string) => {
+            const body = cssRuleBody(css, selector);
+            const match = body.match(
+                new RegExp("(?:^|[;\\s])" + property + ":\\s*(#[0-9a-f]{3,6})\\b", "i"),
+            );
+            if (!match) throw new Error(`missing fixed hex ${property} in ${selector}`);
+            return hex(match[1]);
+        };
+        const lightSquare = hexProp(".square", "background");
+        const darkSquare = hexProp(".square[data-dark]", "background");
+        const bothCross = hexProp('.cross[data-colour="both"]', "color");
+        expect(contrast(bothCross, lightSquare)).toBeGreaterThanOrEqual(3);
+        expect(contrast(bothCross, darkSquare)).toBeGreaterThanOrEqual(3);
+    });
+
     test("every hue a mark carries has a published text colour", () => {
         const hues = new Set(
             Object.values(ANNOTATION_INFO)

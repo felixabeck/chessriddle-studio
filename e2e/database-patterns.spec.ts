@@ -98,6 +98,7 @@ test("the custom pattern editor sends pawns, material, bishops and duration as a
     await dialog.getByText("No pawn", { exact: true }).click();
     await expect(dialog.getByRole("radio", { name: "No pawn", exact: true })).toBeChecked();
     await dialog.getByRole("button", { name: "c4: any", exact: true }).click();
+    await dialog.getByRole("button", { name: "c5: any", exact: true }).click();
     await dialog.getByRole("textbox", { name: "Holds for at least (moves)" }).fill("5");
     // The dialog is taller than the window, and how far the clicks above scrolled it varies.
     await dialog.evaluate((content) => {
