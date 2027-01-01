@@ -96,6 +96,11 @@ describe("i18n catalogue loading", () => {
         ["zh-Hans-TW", "zh-CN"],
         ["zh-TW", "zh-TW"],
         ["pt-BR", "pt-PT"],
+        ["nn", "nb-NO"],
+        ["nn-NO", "nb-NO"],
+        ["nn_NO", "nb-NO"],
+        ["no", "nb-NO"],
+        ["no-NO", "nb-NO"],
     ])("resolves %s to the language's chosen catalogue %s", (tag, expected) => {
         expect(resolveSupportedLocale(tag)).toBe(expected);
     });
@@ -113,6 +118,7 @@ describe("i18n catalogue loading", () => {
     test.each([
         ["en-AU", "en-US"],
         ["zh-HK", "zh-TW"],
+        ["nn-NO", "nb-NO"],
     ])(
         "first launch on an OS language of %s initializes i18next with %s",
         async (osLanguage, expected) => {

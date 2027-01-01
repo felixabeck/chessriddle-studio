@@ -380,6 +380,28 @@ test("the language select offers every supported language and loads the chosen o
     zh_CN: "简体中文",
     zh_TW: "繁體中文",
   });
+  expect(options.map((node) => node.textContent)).toEqual([
+    "Bahasa Indonesia",
+    "Deutsch",
+    "English (UK)",
+    "English (US)",
+    "Español",
+    "Français",
+    "Italiano",
+    "Nederlands",
+    "Norsk bokmål",
+    "Polski",
+    "Português",
+    "Türkçe",
+    "Беларуская",
+    "Русский",
+    "Українська",
+    "हिन्दी",
+    "한국어",
+    "日本語",
+    "简体中文",
+    "繁體中文",
+  ]);
   await act(async () => options.find((node) => node.textContent === "Nederlands")!.click());
   expect(changeLocale).toHaveBeenCalledWith("nl-NL");
 });

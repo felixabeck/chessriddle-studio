@@ -66,9 +66,14 @@ const variantDefaults: Readonly<Partial<Record<string, SupportedLocale>>> = {
     "zh-mo": "zh-TW",
 };
 
-/** Catalogue for any other tag of a language that ships more than one catalogue. */
+/**
+ * Catalogue for language subtags with multiple catalogues or related/macrolanguage codes
+ * that have no catalogue of their own (e.g. Norwegian `no`/`nn` -> `nb-NO`).
+ */
 const languageDefaults: Readonly<Partial<Record<string, SupportedLocale>>> = {
     en: fallbackLocale,
+    nn: "nb-NO",
+    no: "nb-NO",
     zh: "zh-CN",
 };
 

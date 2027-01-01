@@ -225,6 +225,31 @@ export async function loadPgnDirectoryStatus(fileWorkspace: FileWorkspaceHandle 
   return tauri.getFileFolderStatus(workspace);
 }
 
+const LANGUAGE_COLLATOR = new Intl.Collator("en", { sensitivity: "base" });
+
+const LANGUAGE_OPTIONS = [
+  { value: "be_BY", label: "Беларуская" },
+  { value: "id_ID", label: "Bahasa Indonesia" },
+  { value: "zh_CN", label: "简体中文" },
+  { value: "zh_TW", label: "繁體中文" },
+  { value: "nl_NL", label: "Nederlands" },
+  { value: "en_GB", label: "English (UK)" },
+  { value: "en_US", label: "English (US)" },
+  { value: "fr_FR", label: "Français" },
+  { value: "pl_PL", label: "Polski" },
+  { value: "nb_NO", label: "Norsk bokmål" },
+  { value: "pt_PT", label: "Português" },
+  { value: "ru_RU", label: "Русский" },
+  { value: "es_ES", label: "Español" },
+  { value: "it_IT", label: "Italiano" },
+  { value: "uk_UA", label: "Українська" },
+  { value: "tr_TR", label: "Türkçe" },
+  { value: "hi_IN", label: "हिन्दी" },
+  { value: "ko_KR", label: "한국어" },
+  { value: "ja_JP", label: "日本語" },
+  { value: "de_DE", label: "Deutsch" },
+].sort((a, b) => LANGUAGE_COLLATOR.compare(a.label, b.label));
+
 export default function Page() {
   const { t, i18n } = useTranslation();
   const { mutate: mutateCache } = useSWRConfig();
@@ -493,28 +518,7 @@ export default function Page() {
       language: () => (
         <SettingsSelect
           allowDeselect={false}
-          data={[
-            { value: "be_BY", label: "Беларуская" },
-            { value: "id_ID", label: "Bahasa Indonesia" },
-            { value: "zh_CN", label: "简体中文" },
-            { value: "zh_TW", label: "繁體中文" },
-            { value: "nl_NL", label: "Nederlands" },
-            { value: "en_GB", label: "English (UK)" },
-            { value: "en_US", label: "English (US)" },
-            { value: "fr_FR", label: "Français" },
-            { value: "pl_PL", label: "Polski" },
-            { value: "nb_NO", label: "Norsk bokmål" },
-            { value: "pt_PT", label: "Português" },
-            { value: "ru_RU", label: "Русский" },
-            { value: "es_ES", label: "Español" },
-            { value: "it_IT", label: "Italiano" },
-            { value: "uk_UA", label: "Українська" },
-            { value: "tr_TR", label: "Türkçe" },
-            { value: "hi_IN", label: "हिन्दी" },
-            { value: "ko_KR", label: "한국어" },
-            { value: "ja_JP", label: "日本語" },
-            { value: "de_DE", label: "Deutsch" },
-          ]}
+          data={LANGUAGE_OPTIONS}
           value={(i18n.resolvedLanguage || i18n.language || "en-US").replace("-", "_")}
           onChange={(val) => {
             void changeLocale(val?.replace("_", "-") || "en-US");
