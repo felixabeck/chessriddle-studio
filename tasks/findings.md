@@ -46231,3 +46231,20 @@ Fixed in 6403f4240. Added shared ratingTimeAxisProps(fontSize) in RatingsPanel.s
 * **Fix direction:** Expect the ring at offset 0. Re-record the one picture in the container after checking that only the search bar and what it pushes down have changed.
 * **Proof:** `pnpm test:e2e:container --project=settings-responsive --project=new-game-to-database` is green, then both CI jobs.
 * **Prior art:** f-20270101-06 and f-20261231-03 (handled) made the two changes.
+
+---
+
+## 2027-01-01 — filed through the inbox spool
+
+### The WebKit switch test sometimes finds the Progressive switch off after clicking it
+
+* **ID:** f-20270101-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 77281e83-df75-4828-a3c7-2cc479451816
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2027-01-01, drain session 77281e83-df75-4828-a3c7-2cc479451816, e2e run for f-20261230-76.
+* **Where:** `e2e/choice-controls.spec.ts:33` (last block, `progressive.click()`), project `choice-controls-webkit`
+* **Defect:** After `progressive.click()` the switch stays unchecked for the whole 8 s, so `toBeChecked` fails. Seen in the local container: 1 test in the full run, 2 of 3 in a rerun, 1 of 9 on the unchanged commit 4b41a6108 with `--repeat-each=3`, and 0 of 9 with the change for f-20261230-76. Light and dim were hit. The cause is not known: the click may be lost, or a later load of the puzzle settings may set the switch back.
+* **Failure scenario:** A push turns red in CI on a test that has nothing to do with its change. If the setting is set back by a late load, a player who clicks quickly loses the choice as well.
+* **Fix direction:** Find out first which of the two it is (trace: does the switch turn on and go off again?). A late load that overwrites the click is fixed in the puzzle settings. A lost click is fixed by waiting for the state that makes the panel ready. Do not add a retry or a longer timeout.
+* **Proof:** `pnpm test:e2e:container --project=choice-controls-webkit --repeat-each=10` is green, and the found cause is named.
+* **Prior art:** No entry found for this failure; the test came with 967f90b42.
