@@ -1,8 +1,8 @@
 ---
 id: library-and-files
 title: 檔案與棋庫
-summary: 設定工作區資料夾、建立與整理 PGN 檔案、開啟與儲存對局，以及管理垃圾桶。
-source: ea0025a9a75510d5
+summary: 設定工作區資料夾、建立與整理 PGN 檔案、開啟與儲存對局、管理垃圾桶，以及還原較早版本。
+source: dd7600c636782f06
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) 整合了您的工作區 PGN 檔案（對局、開局庫、賽事、謎題與其他檔案）以及棋局資料庫。
@@ -24,5 +24,7 @@ source: ea0025a9a75510d5
 - 使用應用程式選單中的 {{label:Board.Database.Save}}（或棋盤頂部列中的 {{label:Board.Action.More}} -> {{label:Board.Database.Save}}）將目前對局儲存至另一個棋庫檔案或資料庫中。
 
 將檔案移至 {{label:Files.Trash}} 不會立即永久刪除。您可以立即點擊通知中的 {{label:Common.Undo}}，或捲動至 [[page:library]] 中的 {{label:Files.Trash}} 區段來 {{label:Files.Restore}} 檔案、{{label:Files.DeletePermanently}} 或 {{label:Files.EmptyTrash}}。
+
+Studio 會保留您 PGN 檔案的較早版本。每小時首次變更前，系統會先將檔案按原樣存檔，並保留最新的 30 個版本。在 [[page:library]] 中選取檔案，然後選擇 {{label:Board.Action.More}} (⋯) -> {{label:VersionHistory.Open}}。{{label:VersionHistory.Restore}} 會將某個版本還原（開局庫會連同練習進度一併還原），並先儲存目前狀態。{{label:VersionHistory.RestoreAsCopy}} 會建立一個不含練習進度的獨立檔案。對於獨立資料庫（不含與 PGN 檔案連結的資料庫，後者的歷史紀錄隨該 PGN 檔案保留），在其 {{label:VersionHistory.Open}} 中開啟 {{label:VersionHistory.DatabaseSwitch}} 後，Studio 會保留最新的 5 個版本。檔案永久刪除後，其版本會顯示於 [[setting:version-history]]，在此還原已刪除的開局庫時，若練習進度仍在，也會一併帶回。
 
 連線您的 ChessRiddle 帳戶後，請在 [[page:library]] 中點擊 {{label:Library.Sync.Action}}，將選取的 PGN 檔案和棋局資料庫同步至您的 ChessRiddle 私人棋譜庫（最多 100 個檔案，每個檔案最大 5 MB、最多 40,000 步著法與 5,000 盤對局）。編輯、重新命名、取消選取與刪除會自動更新您在 ChessRiddle 上的檔案；已下載的對局紀錄仍保留於本機。關閉同步時，您可以選擇在 ChessRiddle 上保留或移除已同步的檔案。 若要在另一台電腦上使用這些檔案，請在那裡登入同一帳戶並開啟同步；其他裝置上的檔案會列在同步對話框中，{{label:Library.Sync.Remote.Get}}可將其下載。之後，一台裝置上的編輯會同步到其他裝置，Studio 每分鐘檢查一次 ChessRiddle。新名稱會顯示在 ChessRiddle 上，但不會顯示在您的其他電腦上。如果您在一台電腦上取消選取某個檔案、將其刪除或從 ChessRiddle 移除，其他電腦會保留各自的檔案並顯示「{{label:Library.Sync.File.RemovedElsewhere}}」。在那裡，{{label:Library.Sync.File.UploadAgain}}會將其放回 ChessRiddle，{{label:Files.MoveToTrash}}則會把 PGN 檔案也從那台電腦上移除。如果同一檔案在兩台裝置上都被變更，或者裝置和 ChessRiddle 上有名稱相同但內容不同的檔案，Studio 會詢問保留哪個版本：{{label:Library.Sync.Conflict.UseWebsite}}、{{label:Library.Sync.Conflict.KeepMine}}或{{label:Library.Sync.Conflict.KeepBoth}}。如果您選擇了另一個資料庫資料夾，而已同步的資料庫不在其中，資料庫同步會暫停，Studio 會詢問如何處理它們在 ChessRiddle 上的副本：{{label:Library.Sync.DatabaseFolder.Keep}}或{{label:Library.Sync.DatabaseFolder.Remove}}。網站本身仍為唯讀。

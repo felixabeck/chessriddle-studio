@@ -2,7 +2,7 @@
 id: settings
 title: Overzicht van de instellingen
 summary: Vind en doorzoek instellingen voor Bord, Analyse en notatie, Repertoiretraining, AI, Algemeen, Geluid, Sneltoetsen, Bestanden en mappen, en Geavanceerd.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Open [[page:settings]] ({{label:SideBar.Settings}}) via het applicatiemenu (of druk op macOS op Cmd+,). Gebruik de balk {{label:Common.Search}} bovenaan [[page:settings]] om alle instellingen op titel, beschrijving, groep of trefwoord te filteren, en druk op Escape om de zoekopdracht te wissen.
@@ -19,5 +19,5 @@ App:
 - [[settings-category:general]] ({{label:Settings.General}}): taal, thema, lettergrootte en invoervoorkeuren, met [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (op Windows en Linux) en [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): volume en geluidsset voor zetten, met [[setting:volume]] en [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): wijzig sneltoetsen, reset ze met {{label:Common.Reset}} en bekijk de toetsen voor de muis onder {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): stel de opslagmappen in met [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] en [[setting:puzzles-directory]]. [[setting:version-history]] staat daar ook.
+- [[settings-category:directories]] ({{label:Settings.Directories}}): stel de opslagmappen in met [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] en [[setting:puzzles-directory]]. Onder [[setting:version-history]] kun je zien hoeveel ruimte opgeslagen versies innemen, versies van niet meer bestaande bestanden herstellen of verwijderen, of alle versies verwijderen.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): hulpmiddelen voor onderhoud, met [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] en [[setting:open-logs]].

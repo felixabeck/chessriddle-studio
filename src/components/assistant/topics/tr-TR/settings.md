@@ -2,7 +2,7 @@
 id: settings
 title: Ayarlara genel bakış
 summary: Ayarları Tahta, Analiz ve notasyon, Repertuvar çalışması, YZ, Genel, Ses, Kısayollar, Dosyalar ve klasörler ile Gelişmiş arasında bulun ve arayın.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 [[page:settings]] ({{label:SideBar.Settings}}) sayfasını uygulama menüsünden açın (macOS'ta Cmd+,). Tüm ayarları başlık, açıklama, grup veya anahtar sözcüğe göre süzmek için [[page:settings]] üstündeki {{label:Common.Search}} çubuğunu kullanın ve aramayı temizlemek için Escape'e basın.
@@ -19,5 +19,5 @@ Uygulama:
 - [[settings-category:general]] ({{label:Settings.General}}): dil, tema, yazı tipi boyutu ve giriş tercihleri; [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (Windows ve Linux'ta) ve [[setting:spell-check]] ile.
 - [[settings-category:sound]] ({{label:Settings.Sound}}): hamle ses düzeyi ve ses paketi; [[setting:volume]] ve [[setting:sound-collection]] ile.
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): klavye kısayollarını özelleştirin, {{label:Common.Reset}} ile varsayılanlara döndürün ve {{label:Settings.Drawing}} fare değiştiricilerine bakın.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): depolama klasörlerini [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] ve [[setting:puzzles-directory]] ile yapılandırın. [[setting:version-history]] da oradadır.
+- [[settings-category:directories]] ({{label:Settings.Directories}}): depolama klasörlerini [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] ve [[setting:puzzles-directory]] ile yapılandırın. [[setting:version-history]] altında kayıtlı sürümlerin ne kadar yer kapladığını görebilir, artık var olmayan dosyaların sürümlerini geri yükleyebilir veya silebilir ya da tüm sürümleri silebilirsiniz.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): bakım araçları; [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] ve [[setting:open-logs]] dahil.

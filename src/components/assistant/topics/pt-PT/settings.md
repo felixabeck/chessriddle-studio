@@ -2,7 +2,7 @@
 id: settings
 title: Visão geral das definições
 summary: Encontre e pesquise definições em Tabuleiro, Análise e notação, Treino de repertório, IA, Geral, Som, Atalhos, Ficheiros e pastas, e Avançado.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Abra [[page:settings]] ({{label:SideBar.Settings}}) no menu da aplicação (ou prima Cmd+, no macOS). Utilize a barra {{label:Common.Search}} no topo de [[page:settings]] para filtrar todas as definições por título, descrição, grupo ou palavra-chave, e prima Escape para limpar a pesquisa.
@@ -19,5 +19,5 @@ App:
 - [[settings-category:general]] ({{label:Settings.General}}): idioma, tema, tamanho da letra e preferências de introdução através de [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (no Windows e Linux) e [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): volume do áudio dos lances e pacote de sons através de [[setting:volume]] e [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): personalize os atalhos de teclado, reponha-os com {{label:Common.Reset}} e consulte os modificadores do rato de {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): configure as pastas de armazenamento através de [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] e [[setting:puzzles-directory]]. [[setting:version-history]] também está aí.
+- [[settings-category:directories]] ({{label:Settings.Directories}}): configure as pastas de armazenamento através de [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] e [[setting:puzzles-directory]]. Em [[setting:version-history]] pode ver quanto espaço ocupam as versões guardadas, restaurar ou eliminar versões de ficheiros que já não existem ou eliminar todas as versões.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): ferramentas de manutenção, incluindo [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] e [[setting:open-logs]].

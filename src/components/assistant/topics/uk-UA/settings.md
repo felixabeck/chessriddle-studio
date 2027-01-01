@@ -2,7 +2,7 @@
 id: settings
 title: Огляд налаштувань
 summary: Шукайте налаштування в розділах Дошка, Аналіз і нотація, Тренування репертуару, ШІ, Загальні, Звук, Сполучення клавіш, Файли та папки й Додатково.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Відкрийте [[page:settings]] ({{label:SideBar.Settings}}) з меню програми (або натисніть Cmd+, у macOS). Скористайтеся рядком {{label:Common.Search}} угорі [[page:settings]], щоб фільтрувати всі налаштування за назвою, описом, групою чи ключовим словом, і натисніть Escape, щоб очистити пошук.
@@ -19,5 +19,5 @@ source: 2e9b7c7e50266c18
 - [[settings-category:general]] ({{label:Settings.General}}): мова, тема, розмір шрифту та введення через [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (у Windows і Linux) і [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): гучність звуків ходів і набір звуків через [[setting:volume]] і [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): налаштуйте сполучення клавіш, скиньте їх за допомогою {{label:Common.Reset}} і перегляньте модифікатори миші {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): налаштуйте папки зберігання через [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] і [[setting:puzzles-directory]]. Там також є [[setting:version-history]].
+- [[settings-category:directories]] ({{label:Settings.Directories}}): налаштуйте папки зберігання через [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] і [[setting:puzzles-directory]]. У [[setting:version-history]] можна переглянути, скільки місця займають збережені версії, відновити або видалити версії файлів, яких більше немає, або видалити всі версії.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): службові інструменти, зокрема [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] і [[setting:open-logs]].

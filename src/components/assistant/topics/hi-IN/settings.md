@@ -2,7 +2,7 @@
 id: settings
 title: सेटिंग्स का सारांश
 summary: बोर्ड, विश्लेषण और नोटेशन, रेपर्टोयर का अभ्यास, AI, सामान्य, ध्वनि, शॉर्टकट, फ़ाइलें और फ़ोल्डर, और उन्नत में सेटिंग्स खोजें।
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 [[page:settings]] ({{label:SideBar.Settings}}) को ऐप के मेनू से खोलें (या macOS पर Cmd+, दबाएँ)। शीर्षक, विवरण, समूह या कीवर्ड के अनुसार सभी सेटिंग्स फ़िल्टर करने के लिए [[page:settings]] के ऊपर {{label:Common.Search}} पट्टी का उपयोग करें, और खोज मिटाने के लिए Escape दबाएँ।
@@ -19,5 +19,5 @@ source: 2e9b7c7e50266c18
 - [[settings-category:general]] ({{label:Settings.General}}): भाषा, थीम, अक्षरों का आकार और इनपुट की पसंद; इसके लिए [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (Windows और Linux पर) और [[setting:spell-check]] हैं।
 - [[settings-category:sound]] ({{label:Settings.Sound}}): चालों की आवाज़ का स्तर और ध्वनि पैक; इसके लिए [[setting:volume]] और [[setting:sound-collection]] हैं।
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): कीबोर्ड शॉर्टकट बदलें, उन्हें {{label:Common.Reset}} से वापस लाएँ, और {{label:Settings.Drawing}} में माउस के साथ दबाई जाने वाली कुंजियाँ देखें।
-- [[settings-category:directories]] ({{label:Settings.Directories}}): सहेजने के फ़ोल्डर तय करें; इसके लिए [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] और [[setting:puzzles-directory]] हैं। [[setting:version-history]] भी वहीं है।
+- [[settings-category:directories]] ({{label:Settings.Directories}}): सहेजने के फ़ोल्डर तय करें; इसके लिए [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] और [[setting:puzzles-directory]] हैं। [[setting:version-history]] के अंतर्गत आप देख सकते हैं कि सहेजे गए संस्करण कितनी जगह ले रहे हैं, अब मौजूद न रहने वाली फ़ाइलों के संस्करण बहाल या हटा सकते हैं, या सभी संस्करण हटा सकते हैं।
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): रखरखाव के साधन, जिनमें [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] और [[setting:open-logs]] शामिल हैं।

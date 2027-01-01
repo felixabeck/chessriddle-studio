@@ -2,7 +2,7 @@
 id: settings
 title: Einstellungsübersicht
 summary: Einstellungen in Brett, Analyse & Notation, Repertoiretraining, KI, Allgemein, Ton, Tastenkürzel, Dateien & Ordner und Erweitert finden und durchsuchen.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Öffne [[page:settings]] ({{label:SideBar.Settings}}) über das Anwendungsmenü (oder drücke unter macOS Cmd+,). Nutze die Leiste {{label:Common.Search}} oben in [[page:settings]], um alle Einstellungen nach Titel, Beschreibung, Gruppe oder Stichwort zu filtern, und drücke Escape, um die Suche zu leeren.
@@ -19,5 +19,5 @@ App:
 - [[settings-category:general]] ({{label:Settings.General}}): Sprache, Thema, Schriftgröße und Eingabeeinstellungen über [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (unter Windows und Linux) und [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): Lautstärke der Zuggeräusche und Soundpaket über [[setting:volume]] und [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): Tastenkürzel anpassen, mit {{label:Common.Reset}} zurücksetzen und die Maus-Modifikatoren für {{label:Settings.Drawing}} einsehen.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): Speicherordner einrichten über [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] und [[setting:puzzles-directory]]. Auch [[setting:version-history]] steht dort.
+- [[settings-category:directories]] ({{label:Settings.Directories}}): Speicherordner einrichten über [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] und [[setting:puzzles-directory]]. Unter [[setting:version-history]] siehst du, wie viel Speicherplatz gespeicherte Versionen belegen, kannst Versionen nicht mehr vorhandener Dateien wiederherstellen oder löschen oder alle Versionen löschen.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): Wartungswerkzeuge einschließlich [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] und [[setting:open-logs]].

@@ -2,7 +2,7 @@
 id: settings
 title: Ringkasan pengaturan
 summary: Temukan dan cari pengaturan di Papan, Analisis & notasi, Latihan repertoar, AI, Umum, Suara, Pintasan, Berkas & folder, dan Lanjutan.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Buka [[page:settings]] ({{label:SideBar.Settings}}) dari menu aplikasi (atau tekan Cmd+, di macOS). Gunakan bilah {{label:Common.Search}} di bagian atas [[page:settings]] untuk memfilter semua pengaturan menurut judul, deskripsi, grup, atau kata kunci, dan tekan Escape untuk mengosongkan pencarian.
@@ -19,5 +19,5 @@ Aplikasi:
 - [[settings-category:general]] ({{label:Settings.General}}): bahasa, tema, ukuran huruf, dan preferensi masukan lewat [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (di Windows dan Linux), dan [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): volume suara langkah dan paket suara lewat [[setting:volume]] dan [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): sesuaikan pintasan papan ketik, kembalikan dengan {{label:Common.Reset}}, dan lihat tombol pengubah tetikus di {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): atur folder penyimpanan lewat [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]], dan [[setting:puzzles-directory]]. [[setting:version-history]] juga ada di sana.
+- [[settings-category:directories]] ({{label:Settings.Directories}}): atur folder penyimpanan lewat [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]], dan [[setting:puzzles-directory]]. Di [[setting:version-history]], Anda dapat melihat berapa ruang yang dipakai versi tersimpan, memulihkan atau menghapus versi dari berkas yang sudah tidak ada, atau menghapus semua versi.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): alat pemeliharaan, termasuk [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]], dan [[setting:open-logs]].

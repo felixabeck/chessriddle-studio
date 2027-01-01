@@ -2,7 +2,7 @@
 id: settings
 title: Panoramica delle impostazioni
 summary: Trova e cerca le impostazioni in Scacchiera, Analisi e notazione, Allenamento del repertorio, IA, Generale, Suono, Scorciatoie, File e cartelle e Avanzate.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Apri [[page:settings]] ({{label:SideBar.Settings}}) dal menu dell'applicazione (o premi Cmd+, su macOS). Usa la barra {{label:Common.Search}} in alto in [[page:settings]] per filtrare tutte le impostazioni per titolo, descrizione, gruppo o parola chiave, e premi Escape per svuotare la ricerca.
@@ -19,5 +19,5 @@ App:
 - [[settings-category:general]] ({{label:Settings.General}}): lingua, tema, dimensione del carattere e preferenze di input tramite [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (su Windows e Linux) e [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): volume audio delle mosse e pacchetto sonoro tramite [[setting:volume]] e [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): personalizza le scorciatoie da tastiera, ripristinale con {{label:Common.Reset}} e consulta i modificatori del mouse di {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): configura le cartelle di archiviazione tramite [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] e [[setting:puzzles-directory]]. Anche [[setting:version-history]] si trova qui.
+- [[settings-category:directories]] ({{label:Settings.Directories}}): configura le cartelle di archiviazione tramite [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] e [[setting:puzzles-directory]]. In [[setting:version-history]] puoi vedere quanto spazio occupano le versioni salvate, ripristinare o eliminare le versioni di file che non esistono più, oppure eliminare tutte le versioni.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): strumenti di manutenzione tra cui [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] e [[setting:open-logs]].

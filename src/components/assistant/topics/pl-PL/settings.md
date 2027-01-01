@@ -2,7 +2,7 @@
 id: settings
 title: Przegląd ustawień
 summary: Znajdź i przeszukaj ustawienia w Szachownicy, Analizie i notacji, Treningu repertuaru, SI, Ogólnych, Dźwięku, Skrótach, Plikach i folderach oraz Zaawansowanych.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Otwórz [[page:settings]] ({{label:SideBar.Settings}}) z menu aplikacji (lub naciśnij Cmd+, na macOS). Użyj paska {{label:Common.Search}} u góry [[page:settings]], aby filtrować wszystkie ustawienia według tytułu, opisu, grupy lub słowa kluczowego, i naciśnij Escape, aby wyczyścić wyszukiwanie.
@@ -19,5 +19,5 @@ Aplikacja:
 - [[settings-category:general]] ({{label:Settings.General}}): język, motyw, rozmiar czcionki i preferencje wprowadzania przez [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (w Windows i Linux) i [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): głośność dźwięków ruchów i pakiet dźwięków przez [[setting:volume]] i [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): dostosuj skróty klawiszowe, przywróć je za pomocą {{label:Common.Reset}} i zobacz modyfikatory myszy {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): skonfiguruj foldery przechowywania przez [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] i [[setting:puzzles-directory]]. Jest tam też [[setting:version-history]].
+- [[settings-category:directories]] ({{label:Settings.Directories}}): skonfiguruj foldery przechowywania przez [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] i [[setting:puzzles-directory]]. W [[setting:version-history]] możesz sprawdzić, ile miejsca zajmują zapisane wersje, przywrócić lub usunąć wersje plików, które już nie istnieją, albo usunąć wszystkie wersje.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): narzędzia konserwacyjne, w tym [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] i [[setting:open-logs]].

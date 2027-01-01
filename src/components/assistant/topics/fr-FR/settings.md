@@ -2,7 +2,7 @@
 id: settings
 title: Aperçu des paramètres
 summary: Trouver et rechercher les paramètres dans Échiquier, Analyse et notation, Entraînement du répertoire, IA, Général, Son, Raccourcis, Fichiers et dossiers, et Avancé.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Ouvrez [[page:settings]] ({{label:SideBar.Settings}}) depuis le menu de l’application (ou appuyez sur Cmd+, sous macOS). Utilisez la barre {{label:Common.Search}} en haut de [[page:settings]] pour filtrer tous les paramètres par titre, description, groupe ou mot-clé, et appuyez sur Échap pour vider la recherche.
@@ -19,5 +19,5 @@ App :
 - [[settings-category:general]] ({{label:Settings.General}}) : langue, thème, taille de police et préférences de saisie via [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (sous Windows et Linux) et [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}) : volume audio des coups et pack sonore via [[setting:volume]] et [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}) : personnaliser les raccourcis clavier, les réinitialiser avec {{label:Common.Reset}}, et consulter les modificateurs de souris de {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}) : configurer les dossiers de stockage via [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] et [[setting:puzzles-directory]]. [[setting:version-history]] s’y trouve aussi.
+- [[settings-category:directories]] ({{label:Settings.Directories}}) : configurer les dossiers de stockage via [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] et [[setting:puzzles-directory]]. Sous [[setting:version-history]], vous pouvez voir l’espace occupé par les versions enregistrées, restaurer ou supprimer les versions de fichiers qui n’existent plus, ou supprimer toutes les versions.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}) : outils de maintenance dont [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] et [[setting:open-logs]].

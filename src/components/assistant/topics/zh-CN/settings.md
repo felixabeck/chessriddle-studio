@@ -2,7 +2,7 @@
 id: settings
 title: 设置概览
 summary: 在棋盘、分析与记谱、开局库训练、AI、通用、声音、快捷键、文件和文件夹以及高级中查找并搜索设置。
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 从应用程序菜单打开 [[page:settings]] ({{label:SideBar.Settings}})（在 macOS 上按 Cmd+,）。使用 [[page:settings]] 顶部的 {{label:Common.Search}} 栏按标题、描述、分组或关键词筛选所有设置，按 Escape 清空搜索。
@@ -19,5 +19,5 @@ source: 2e9b7c7e50266c18
 - [[settings-category:general]] ({{label:Settings.General}})：语言、主题、字号和输入偏好，通过 [[setting:language]]、[[setting:theme]]、[[setting:font-size]]、{{label:Settings.Appearance.TitleBar}}（Windows 和 Linux）和 [[setting:spell-check]]。
 - [[settings-category:sound]] ({{label:Settings.Sound}})：走子音效音量和音效包，通过 [[setting:volume]] 和 [[setting:sound-collection]]。
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}})：自定义键盘快捷键，用 {{label:Common.Reset}} 重置，并查看 {{label:Settings.Drawing}} 的鼠标修饰键。
-- [[settings-category:directories]] ({{label:Settings.Directories}})：通过 [[setting:files-directory]]、[[setting:databases-directory]]、[[setting:engines-directory]] 和 [[setting:puzzles-directory]] 配置存储文件夹。[[setting:version-history]] 也在这里。
+- [[settings-category:directories]] ({{label:Settings.Directories}})：通过 [[setting:files-directory]]、[[setting:databases-directory]]、[[setting:engines-directory]] 和 [[setting:puzzles-directory]] 配置存储文件夹。在 [[setting:version-history]] 中，您可以查看已保存版本占用的空间、恢复或删除已不存在的文件的版本，或删除所有版本。
 - [[settings-category:advanced]] ({{label:Settings.Advanced}})：维护工具，包括 [[setting:restore-open-tabs]]、[[setting:reload]]、[[setting:clear-saved-data]] 和 [[setting:open-logs]]。

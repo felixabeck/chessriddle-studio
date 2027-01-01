@@ -2,7 +2,7 @@
 id: settings
 title: Oversikt over innstillinger
 summary: Finn og søk i innstillinger for Brett, Analyse og notasjon, Repertoartrening, KI, Generelt, Lyd, Snarveier, Filer og mapper og Avansert.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Åpne [[page:settings]] ({{label:SideBar.Settings}}) fra programmenyen (eller trykk Cmd+, på macOS). Bruk feltet {{label:Common.Search}} øverst i [[page:settings]] for å filtrere alle innstillinger etter tittel, beskrivelse, gruppe eller nøkkelord, og trykk Escape for å tømme søket.
@@ -19,5 +19,5 @@ App:
 - [[settings-category:general]] ({{label:Settings.General}}): språk, tema, skriftstørrelse og inndata via [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (på Windows og Linux) og [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): volum for trekklyder og lydpakke via [[setting:volume]] og [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): tilpass tastatursnarveier, tilbakestill dem med {{label:Common.Reset}}, og se musemodifikatorene for {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): konfigurer lagringsmapper via [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] og [[setting:puzzles-directory]]. [[setting:version-history]] finnes også der.
+- [[settings-category:directories]] ({{label:Settings.Directories}}): konfigurer lagringsmapper via [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] og [[setting:puzzles-directory]]. Under [[setting:version-history]] kan du se hvor mye plass lagrede versjoner tar, gjenopprette eller slette versjoner av filer som ikke lenger finnes, eller slette alle versjoner.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): vedlikeholdsverktøy inkludert [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] og [[setting:open-logs]].

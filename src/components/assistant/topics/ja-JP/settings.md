@@ -2,7 +2,7 @@
 id: settings
 title: 設定の概要
 summary: 盤、分析と棋譜、レパートリーの練習、AI、一般、サウンド、ショートカット、ファイルとフォルダー、詳細の各設定を探して検索します。
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 [[page:settings]]（{{label:SideBar.Settings}}）は、アプリケーションメニューから開きます（macOS では Cmd+, でも開けます）。[[page:settings]] の上部にある「{{label:Common.Search}}」バーで、すべての設定をタイトル、説明、グループ、キーワードで絞り込めます。Escape を押すと検索が消えます。
@@ -19,5 +19,5 @@ source: 2e9b7c7e50266c18
 - [[settings-category:general]]（{{label:Settings.General}}）: 言語、テーマ、文字サイズ、入力の設定です。[[setting:language]]、[[setting:theme]]、[[setting:font-size]]、「{{label:Settings.Appearance.TitleBar}}」（Windows と Linux）、[[setting:spell-check]] があります。
 - [[settings-category:sound]]（{{label:Settings.Sound}}）: 指し手の音量と音の種類を、[[setting:volume]] と [[setting:sound-collection]] で設定します。
 - [[settings-category:keybinds]]（{{label:Settings.Keybinds}}）: キーボードショートカットを変更し、「{{label:Common.Reset}}」で元に戻し、「{{label:Settings.Drawing}}」でマウスと組み合わせる修飾キーを確認します。
-- [[settings-category:directories]]（{{label:Settings.Directories}}）: 保存先のフォルダーを、[[setting:files-directory]]、[[setting:databases-directory]]、[[setting:engines-directory]]、[[setting:puzzles-directory]] で設定します。[[setting:version-history]] もここにあります。
+- [[settings-category:directories]]（{{label:Settings.Directories}}）: 保存先のフォルダーを、[[setting:files-directory]]、[[setting:databases-directory]]、[[setting:engines-directory]]、[[setting:puzzles-directory]] で設定します。[[setting:version-history]] では、保存されたバージョンの使用容量の確認、存在しなくなったファイルのバージョンの復元や削除、またはすべてのバージョンの削除ができます。
 - [[settings-category:advanced]]（{{label:Settings.Advanced}}）: [[setting:restore-open-tabs]]、[[setting:reload]]、[[setting:clear-saved-data]]、[[setting:open-logs]] などのメンテナンス機能です。

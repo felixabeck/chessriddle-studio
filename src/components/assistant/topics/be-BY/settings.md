@@ -2,7 +2,7 @@
 id: settings
 title: Агляд налад
 summary: Шукайце налады ў раздзелах Дошка, Аналіз і натацыя, Трэніроўка рэпертуару, ШІ, Агульныя, Гук, Спалучэнні клавіш, Файлы і папкі і Дадаткова.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Адкрыйце [[page:settings]] ({{label:SideBar.Settings}}) з меню праграмы (або націсніце Cmd+, у macOS). Скарыстайцеся радком {{label:Common.Search}} уверсе [[page:settings]], каб фільтраваць усе налады па назве, апісанні, групе ці ключавым слове, і націсніце Escape, каб ачысціць пошук.
@@ -19,5 +19,5 @@ source: 2e9b7c7e50266c18
 - [[settings-category:general]] ({{label:Settings.General}}): мова, тэма, памер шрыфту і ўвод праз [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (у Windows і Linux) і [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): гучнасць гукаў хадоў і набор гукаў праз [[setting:volume]] і [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): наладзьце спалучэнні клавіш, скіньце іх з дапамогай {{label:Common.Reset}} і паглядзіце мадыфікатары мышы {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): наладзьце папкі захоўвання праз [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] і [[setting:puzzles-directory]]. Там таксама ёсць [[setting:version-history]].
+- [[settings-category:directories]] ({{label:Settings.Directories}}): наладзьце папкі захоўвання праз [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] і [[setting:puzzles-directory]]. У [[setting:version-history]] можна паглядзець, колькі месца займаюць захаваныя версіі, аднавіць або выдаліць версіі файлаў, якіх ужо няма, або выдаліць усе версіі.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): службовыя інструменты, уключаючы [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] і [[setting:open-logs]].

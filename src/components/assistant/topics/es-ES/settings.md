@@ -2,7 +2,7 @@
 id: settings
 title: Resumen de ajustes
 summary: Busca ajustes en Tablero, Análisis y notación, Entrenamiento de repertorio, IA, General, Sonido, Atajos, Archivos y carpetas, y Avanzado.
-source: 2e9b7c7e50266c18
+source: 302a9abd213fd561
 ---
 
 Abre [[page:settings]] ({{label:SideBar.Settings}}) desde el menú de la aplicación (o pulsa Cmd+, en macOS). Usa la barra {{label:Common.Search}} en la parte superior de [[page:settings]] para filtrar todos los ajustes por título, descripción, grupo o palabra clave, y pulsa Escape para borrar la búsqueda.
@@ -19,5 +19,5 @@ App:
 - [[settings-category:general]] ({{label:Settings.General}}): idioma, tema, tamaño de fuente y preferencias de entrada mediante [[setting:language]], [[setting:theme]], [[setting:font-size]], {{label:Settings.Appearance.TitleBar}} (en Windows y Linux) y [[setting:spell-check]].
 - [[settings-category:sound]] ({{label:Settings.Sound}}): volumen del audio de las jugadas y paquete de sonido mediante [[setting:volume]] y [[setting:sound-collection]].
 - [[settings-category:keybinds]] ({{label:Settings.Keybinds}}): personaliza los atajos de teclado, restablécelos con {{label:Common.Reset}} y consulta los modificadores del ratón de {{label:Settings.Drawing}}.
-- [[settings-category:directories]] ({{label:Settings.Directories}}): configura las carpetas de almacenamiento mediante [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] y [[setting:puzzles-directory]]. [[setting:version-history]] también está ahí.
+- [[settings-category:directories]] ({{label:Settings.Directories}}): configura las carpetas de almacenamiento mediante [[setting:files-directory]], [[setting:databases-directory]], [[setting:engines-directory]] y [[setting:puzzles-directory]]. En [[setting:version-history]] puedes ver cuánto espacio ocupan las versiones guardadas, restaurar o eliminar versiones de archivos que ya no existen o eliminar todas las versiones.
 - [[settings-category:advanced]] ({{label:Settings.Advanced}}): herramientas de mantenimiento, incluidas [[setting:restore-open-tabs]], [[setting:reload]], [[setting:clear-saved-data]] y [[setting:open-logs]].

@@ -602,6 +602,63 @@ describe("help topics", () => {
         expect(topic).toContain("The PGN file stays the original");
     });
 
+    test("the Guide explains version history for PGN files, standalone databases, and deleted files in every language (f-20261230-71)", () => {
+        const englishLib = englishTopicSources["./topics/library-and-files.md"];
+        const parsedEnglishLib = parseHelpTopic(englishLib, "./topics/library-and-files.md");
+        expect(parsedEnglishLib.summary).toContain("restore earlier versions");
+
+        for (const sentence of [
+            "Before the first change in each hour it saves the file as it was, and it keeps the newest 30 versions.",
+            "{{label:VersionHistory.Restore}} puts a version back, for a repertoire with its practice progress, and saves the current state first.",
+            "{{label:VersionHistory.RestoreAsCopy}} makes a separate file without practice progress.",
+            "For a standalone database (not one linked to a PGN file, whose history stays with the PGN file), turn on {{label:VersionHistory.DatabaseSwitch}} in its {{label:VersionHistory.Open}}; Studio then keeps the newest 5.",
+            "Once a file is deleted permanently, its versions appear under [[setting:version-history]], where restoring a deleted repertoire brings back its practice progress if it is still stored.",
+        ]) {
+            expect(englishLib).toContain(sentence);
+        }
+
+        const englishSettings = englishTopicSources["./topics/settings.md"];
+        expect(englishSettings).toContain(
+            "Under [[setting:version-history]], you can see how much space saved versions take, restore or delete versions of files that no longer exist, or delete all versions.",
+        );
+
+        const requiredVersionHistoryLabels = [
+            "VersionHistory.Open",
+            "VersionHistory.Restore",
+            "VersionHistory.RestoreAsCopy",
+            "VersionHistory.DatabaseSwitch",
+        ];
+
+        for (const locale of ["en-US", ...REQUIRED_TRANSLATED_LOCALES]) {
+            const libSource =
+                locale === "en-US"
+                    ? englishLib
+                    : localizedTopicSources[`./topics/${locale}/library-and-files.md`];
+            const vhParagraph = libSource
+                .split("\n\n")
+                .find((paragraph) => paragraph.includes("{{label:VersionHistory.Open}}"));
+            expect({ locale, hasParagraph: vhParagraph !== undefined }).toEqual({
+                locale,
+                hasParagraph: true,
+            });
+            const paragraph = vhParagraph ?? "";
+            const labels = extractLabelRefs(paragraph);
+            expect({ locale, labels }).toEqual({
+                locale,
+                labels: expect.arrayContaining(requiredVersionHistoryLabels),
+            });
+            expect(`${locale}: ${paragraph}`).toContain("[[setting:version-history]]");
+            expect(`${locale}: ${paragraph}`).toMatch(/\b30\b/);
+            expect(`${locale}: ${paragraph}`).toMatch(/\b5\b/);
+
+            const settingsSource =
+                locale === "en-US"
+                    ? englishSettings
+                    : localizedTopicSources[`./topics/${locale}/settings.md`];
+            expect(`${locale}: ${settingsSource}`).toContain("[[setting:version-history]]");
+        }
+    });
+
     test("the Guide says how database folders work and where downloads go", () => {
         // The translations carry the same labels (checked below), so they say it too.
         const topic = englishTopicSources["./topics/library-and-files.md"];
