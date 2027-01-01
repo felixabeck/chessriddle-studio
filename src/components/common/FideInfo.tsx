@@ -99,7 +99,7 @@ function useFederation(code: string | null | undefined) {
   return { name, Flag };
 }
 
-function PlayerHeader({ player, name }: { player: RatedPlayer; name: string }) {
+function PlayerHeader({ player, linkedFor }: { player: RatedPlayer; linkedFor?: string }) {
   const { t } = useTranslation();
   const { name: federation, Flag } = useFederation(player.federation);
   return (
@@ -123,9 +123,9 @@ function PlayerHeader({ player, name }: { player: RatedPlayer; name: string }) {
             {t("Databases.FIDE.Born", { year: player.birthYear })}
           </Text>
         )}
-        {player.name !== name && (
+        {linkedFor !== undefined && player.name !== linkedFor && (
           <Text c="dimmed" fz="xs">
-            {t("Databases.FIDE.LinkedFor", { name })}
+            {t("Databases.FIDE.LinkedFor", { name: linkedFor })}
           </Text>
         )}
       </Stack>
@@ -190,18 +190,20 @@ function RatingHistorySection({ system, id }: { system: RatingSystem; id: string
   );
 }
 
-function LinkedPlayer({
+function PlayerRecord({
   system,
   id,
-  name,
+  linkedFor,
   onChange,
   onUnlink,
   gameAction,
 }: {
   system: RatingSystem;
   id: string;
-  name: string;
-  onChange: () => void;
+  /** The name this record belongs to; absent for a record looked up by its ID alone. */
+  linkedFor?: string;
+  /** Absent where the search field is shown anyway. */
+  onChange?: () => void;
   /** Absent for a record the games name, which the user did not link. */
   onUnlink?: () => void;
   /** Game mode: offered once the record has loaded, for the record's own name. */
@@ -220,10 +222,10 @@ function LinkedPlayer({
         </Center>
       ) : player ? (
         <>
-          <PlayerHeader player={player} name={name} />
+          <PlayerHeader player={player} linkedFor={linkedFor} />
           <Divider />
           <CurrentRatings system={system} player={player} />
-          <RatingHistorySection system={system} id={id} />
+          <RatingHistorySection system={system} id={player.id} />
         </>
       ) : (
         <Group gap="xs" data-rating-player-error>
@@ -235,11 +237,13 @@ function LinkedPlayer({
       )}
       <Group justify="flex-end" gap="xs">
         {gameAction && player && (
-          <UseForGameButton action={gameAction} player={{ id, name: player.name }} />
+          <UseForGameButton action={gameAction} player={{ id: player.id, name: player.name }} />
         )}
-        <Button variant="default" size="xs" onClick={onChange}>
-          {t("Databases.FIDE.Change")}
-        </Button>
+        {onChange && (
+          <Button variant="default" size="xs" onClick={onChange}>
+            {t("Databases.FIDE.Change")}
+          </Button>
+        )}
         {onUnlink && (
           <Button variant="subtle" color="danger" size="xs" onClick={onUnlink}>
             {t("Databases.FIDE.Unlink")}
@@ -247,6 +251,17 @@ function LinkedPlayer({
         )}
       </Group>
     </Stack>
+  );
+}
+
+function CancelRow({ onCancel }: { onCancel: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Group justify="flex-end">
+      <Button variant="default" size="xs" onClick={onCancel}>
+        {t("Common.Cancel")}
+      </Button>
+    </Group>
   );
 }
 
@@ -266,12 +281,10 @@ function CandidateList({
   system,
   name,
   choice,
-  onCancel,
 }: {
   system: RatingSystem;
   name: string;
   choice: CandidateChoice;
-  onCancel?: () => void;
 }) {
   const { t } = useTranslation();
   const { data: candidates, error, isLoading, mutate } = useRatingCandidates(system, name);
@@ -352,25 +365,24 @@ function CandidateList({
           </Stack>
         </>
       )}
-      {onCancel && (
-        <Group justify="flex-end">
-          <Button variant="default" size="xs" onClick={onCancel}>
-            {t("Common.Cancel")}
-          </Button>
-        </Group>
-      )}
     </Stack>
   );
+}
+
+/** What to look up for this text: nothing for a placeholder such as "?", which names nobody. */
+function lookupText(text: string): string {
+  return /[\p{L}\p{N}]/u.test(text) ? text.trim() : "";
 }
 
 type PendingChoice = ChosenPlayer & { failure?: unknown };
 
 /**
  * The dialog's body in game mode, mounted only while the dialog is open, so closing it by any
- * route drops a choice whose rating is still loading. The user can search under a corrected name;
- * choosing a player loads their rating history, links the player's own spelling to their ID,
- * hands the name and the rating at the game's date to the game, and closes. A failed history is
- * shown with Retry and "Use without rating"; nothing is written until the user picks one.
+ * route drops a choice whose rating is still loading. The user can search under a corrected name,
+ * or type an ID, which loads that record; an empty field shows no result. Choosing a player loads
+ * their rating history, links the player's own spelling to their ID, hands the name and the rating
+ * at the game's date to the game, and closes. A failed history is shown with Retry and "Use
+ * without rating"; nothing is written until the user picks one.
  */
 function GamePicker({
   system,
@@ -387,7 +399,7 @@ function GamePicker({
   const store = useStore();
   const loadHistory = useLoadRatingHistory();
   const linkedId = useLinkedRatingId(system, name);
-  const initialQuery = name.trim() === "?" ? "" : name.trim();
+  const initialQuery = lookupText(name);
   const [draft, setDraft] = useState(initialQuery);
   const [query, setQuery] = useState(initialQuery);
   const [choosing, setChoosing] = useState(false);
@@ -447,7 +459,7 @@ function GamePicker({
   function search() {
     dropPending();
     setChoosing(true);
-    setQuery(draft.trim());
+    setQuery(lookupText(draft));
   }
 
   const failed = pending?.failure !== undefined ? pending : null;
@@ -459,10 +471,10 @@ function GamePicker({
   return (
     <Stack gap="md" data-fide-game-picker>
       {linkedId !== undefined && !choosing ? (
-        <LinkedPlayer
+        <PlayerRecord
           system={system}
           id={linkedId}
-          name={name}
+          linkedFor={name}
           onChange={() => {
             dropPending();
             setChoosing(true);
@@ -501,19 +513,19 @@ function GamePicker({
               {t("Common.Search")}
             </Button>
           </Group>
-          <CandidateList
-            system={system}
-            name={query}
-            choice={{ game: action }}
-            onCancel={
-              linkedId !== undefined
-                ? () => {
-                    dropPending();
-                    setChoosing(false);
-                  }
-                : undefined
-            }
-          />
+          {system.isValidId(query) ? (
+            <PlayerRecord system={system} id={query} gameAction={action} />
+          ) : (
+            query !== "" && <CandidateList system={system} name={query} choice={{ game: action }} />
+          )}
+          {linkedId !== undefined && (
+            <CancelRow
+              onCancel={() => {
+                dropPending();
+                setChoosing(false);
+              }}
+            />
+          )}
         </>
       )}
       {failed && (
@@ -595,10 +607,10 @@ function FideInfo({
       {!opened ? null : game ? (
         <GamePicker system={system} name={name} game={game} onClose={() => setOpened(false)} />
       ) : shownId ? (
-        <LinkedPlayer
+        <PlayerRecord
           system={system}
           id={shownId}
-          name={name}
+          linkedFor={name}
           onChange={() => setChoosing(true)}
           onUnlink={
             linkedId === undefined
@@ -607,18 +619,20 @@ function FideInfo({
           }
         />
       ) : (
-        <CandidateList
-          system={system}
-          name={name}
-          choice={{
-            link: {
-              linkedId,
-              canPick: (candidate) => withRatingId(links, name, system.id, candidate.id).ok,
-              onPick: pick,
-            },
-          }}
-          onCancel={recordId ? () => setChoosing(false) : undefined}
-        />
+        <Stack gap="sm">
+          <CandidateList
+            system={system}
+            name={name}
+            choice={{
+              link: {
+                linkedId,
+                canPick: (candidate) => withRatingId(links, name, system.id, candidate.id).ok,
+                onPick: pick,
+              },
+            }}
+          />
+          {recordId && <CancelRow onCancel={() => setChoosing(false)} />}
+        </Stack>
       )}
     </AppModal>
   );

@@ -299,9 +299,14 @@ test("the record the games name opens without a link: Change links another playe
     gamesId: "1",
   });
   await vi.waitFor(() => expect(modalText()).toContain("Record 1"));
+  expect(modalText()).toContain("Databases.FIDE.LinkedFor");
   expect(store.get(links.playerRatingLinksAtom)).toEqual([]);
   expect(button("Databases.FIDE.Unlink")).toBeUndefined();
 
+  await click(button("Databases.FIDE.Change"));
+  await vi.waitFor(() => expect(modalText()).toContain("Magnus Other"));
+  await click(button("Common.Cancel"));
+  await vi.waitFor(() => expect(modalText()).toContain("Record 1"));
   await click(button("Databases.FIDE.Change"));
   await vi.waitFor(() => expect(modalText()).toContain("Magnus Other"));
   await click(button("Databases.FIDE.ThisIsThePlayer"));
@@ -789,8 +794,77 @@ test.each([
   },
 );
 
-test("the placeholder name starts with an empty search field and no request", async () => {
+test.each(["?", "--"])(
+  "the placeholder %s is no name: no result line and no request",
+  async (name) => {
+    const { FideInfo, SWRConfig } = await importFideInfo();
+
+    await renderFideInfo(FideInfo, SWRConfig, {
+      opened: true,
+      setOpened: vi.fn(),
+      name,
+      game: gameTarget(),
+    });
+
+    expect(searchField().value).toBe("");
+    // Without a linked record there is nothing to go back to.
+    expect(button("Common.Cancel")).toBeUndefined();
+    // A name nobody has shows the result line in this same dialog; an empty field again shows none.
+    expect(modalText()).not.toContain("Databases.FIDE.PlayerNotFound");
+    expect(modalText()).not.toContain("Common.Loading");
+    mocks.searchFidePlayers.mockResolvedValue([]);
+    await typeAndSearch("Nobody");
+    await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.PlayerNotFound"));
+    await typeAndSearch(` ${name} `);
+    expect(modalText()).not.toContain("Databases.FIDE.PlayerNotFound");
+    expect(modalText()).not.toContain("Common.Loading");
+    await typeAndSearch("Nobody");
+    await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.PlayerNotFound"));
+    await typeAndSearch("  ");
+    expect(modalText()).not.toContain("Databases.FIDE.PlayerNotFound");
+    expect(modalText()).not.toContain("Common.Loading");
+    expect(mocks.searchFidePlayers).toHaveBeenCalledExactlyOnceWith("Nobody");
+    expect(mocks.getFidePlayerById).not.toHaveBeenCalled();
+  },
+);
+
+test("a typed FIDE ID shows that record and uses it for the game", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  mocks.getFidePlayerById.mockResolvedValue(CARLSEN);
+  mocks.getFideRatingHistory.mockResolvedValue(MARCH_HISTORY);
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "?",
+    game,
+  });
+  // FIDE prints no leading zero; the record's own ID is the one to keep.
+  await typeAndSearch("01503014");
+
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  expect(mocks.getFidePlayerById).toHaveBeenCalledExactlyOnceWith("01503014");
+  expect(mocks.searchFidePlayers).not.toHaveBeenCalled();
+  expect(modalText()).toContain("Carlsen, Magnus");
+  // Nothing is linked yet, and the search field is there to change the player.
+  expect(modalText()).not.toContain("Databases.FIDE.LinkedFor");
+  expect(button("Databases.FIDE.Change")).toBeUndefined();
+  expect(button("Databases.FIDE.Unlink")).toBeUndefined();
+
+  await click(useButton(1503014));
+  await vi.waitFor(() =>
+    expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating: 2840 }),
+  );
+  // The history on show is the one the choice uses.
+  expect(mocks.getFideRatingHistory).toHaveBeenCalledExactlyOnceWith("1503014");
+  const stored = store.get(links.playerRatingLinksAtom);
+  expect(links.linkedRatingId(stored, "Carlsen, Magnus", "fide")).toBe("1503014");
+});
+
+test("an unknown FIDE ID shows the record's error with Retry, not a missing name", async () => {
   const { FideInfo, SWRConfig } = await importFideInfo();
+  mocks.getFidePlayerById.mockRejectedValue(new Error("404"));
 
   await renderFideInfo(FideInfo, SWRConfig, {
     opened: true,
@@ -798,11 +872,48 @@ test("the placeholder name starts with an empty search field and no request", as
     name: "?",
     game: gameTarget(),
   });
+  await typeAndSearch("999");
 
-  await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.PlayerNotFound"));
-  expect(searchField().value).toBe("");
+  await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.PlayerError"));
+  expect(modalText()).not.toContain("Databases.FIDE.PlayerNotFound");
   expect(mocks.searchFidePlayers).not.toHaveBeenCalled();
+
+  mocks.getFidePlayerById.mockResolvedValue(player("Found, Later", 999));
+  await click(button("Common.Retry"));
+  await vi.waitFor(() => expect(useButton(999)).toBeDefined());
 });
+
+test.each([
+  ["", 0],
+  ["1500000", 1],
+])(
+  "after Change on a linked record, Cancel returns from the search for '%s'",
+  async (query, records) => {
+    const { FideInfo, SWRConfig, links } = await importFideInfo();
+    linkPlayer(links, "Carlsen", "1503014");
+    mocks.getFidePlayerById.mockImplementation(async (id: string) =>
+      id === "1503014" ? CARLSEN : player("Carlsen, Henrik", Number(id)),
+    );
+    mocks.searchFidePlayers.mockResolvedValue([]);
+
+    await renderFideInfo(FideInfo, SWRConfig, {
+      opened: true,
+      setOpened: vi.fn(),
+      name: "Carlsen",
+      game: gameTarget(),
+    });
+    await click(button("Databases.FIDE.Change"));
+    await typeAndSearch(query);
+    await vi.waitFor(() =>
+      expect(container.querySelectorAll("[data-use-for-game]")).toHaveLength(records),
+    );
+    expect(modalText()).not.toContain("Databases.FIDE.PlayerNotFound");
+
+    await click(button("Common.Cancel"));
+    await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+    expect(container.querySelector("[data-fide-game-picker] input")).toBeNull();
+  },
+);
 
 test("a failed search in game mode offers Retry for the submitted query", async () => {
   const { FideInfo, SWRConfig } = await importFideInfo();
@@ -1031,6 +1142,7 @@ test("a linked name offers its record for the game only once the record has load
 
   await act(async () => resolvePlayer(CARLSEN));
   await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  expect(modalText()).toContain("Databases.FIDE.LinkedFor");
   await click(useButton(1503014));
   // The record's own spelling, not the name written in the game.
   await vi.waitFor(() =>
