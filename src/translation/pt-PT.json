@@ -2851,6 +2851,7 @@
     "Engines.Add.FromFile": "Adicionar motor a partir de ficheiro…",
     "Engines.Add.ImageFile": "Ficheiro de imagem",
     "Engines.Add.ImageFile.Desc": "Clique para selecionar o ficheiro de imagem (recomendado: 60 × 60)",
+    "Engines.Add.ImageFile.Selected": "Imagem selecionada",
     "Engines.Add.Name": "Nome",
     "Engines.Add.Name.Autodetect": "Autodetetar",
     "Engines.Add.Own": "O seu próprio motor",

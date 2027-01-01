@@ -1,4 +1,5 @@
 import { Checkbox, Group, Stack, Text } from "@mantine/core";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { hasCastlingRight, withCastlingRight } from "@/utils/book";
 
@@ -20,6 +21,7 @@ export function CastlingRightsControl({
   onlyPossible?: boolean;
 }) {
   const { t } = useTranslation();
+  const nameId = useId();
   const box = (color: "w" | "b", side: "k" | "q", label: string) => (
     <Checkbox
       label={label}
@@ -45,8 +47,10 @@ export function CastlingRightsControl({
   return (
     <Group align="flex-start">
       {sides.map(([color, name]) => (
-        <Stack key={color}>
-          <Text size="sm">{name}</Text>
+        <Stack key={color} role="group" aria-labelledby={`${nameId}-${color}`}>
+          <Text size="sm" id={`${nameId}-${color}`}>
+            {name}
+          </Text>
           {shown(color, "k") && box(color, "k", "O-O")}
           {shown(color, "q") && box(color, "q", "O-O-O")}
         </Stack>

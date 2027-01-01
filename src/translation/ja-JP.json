@@ -2619,6 +2619,7 @@
     "Engines.Add.FromFile": "ファイルからエンジンを追加…",
     "Engines.Add.ImageFile": "画像ファイル",
     "Engines.Add.ImageFile.Desc": "クリックして画像ファイルを選択（推奨サイズ：60x60）",
+    "Engines.Add.ImageFile.Selected": "画像を選択済み",
     "Engines.Add.Name": "名前",
     "Engines.Add.Name.Autodetect": "自動検出",
     "Engines.Add.Own": "自分のエンジン",

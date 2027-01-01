@@ -1,5 +1,6 @@
-import { Divider, FileInput, Textarea } from "@mantine/core";
+import { Divider, Textarea } from "@mantine/core";
 import { useTranslation } from "react-i18next";
+import FileInput from "@/components/common/FileInput";
 import type { FileMetadata } from "@/components/files/file";
 import { runUnlessCancelled } from "@/components/files/notifyError";
 import { pickPgnFile } from "@/utils/files";
@@ -30,19 +31,12 @@ export function PgnSourceControl({
         label={t("Common.PGNFile")}
         description={t("Import.PGN.ClickToSelect")}
         onClick={() => {
-          if (disabled) return;
           void runUnlessCancelled(t("Common.Error"), async () => {
             const selected = await pickPgnFile();
             onFileChange(selected);
           });
         }}
-        value={file ? new File([new Blob()], file.name) : null}
-        onChange={(e) => {
-          if (disabled) return;
-          if (e === null) {
-            onFileChange(null);
-          }
-        }}
+        filename={file?.name ?? null}
         disabled={disabled || pgn !== ""}
       />
       <Divider pt="xs" label={t("Import.Or")} labelPosition="center" />

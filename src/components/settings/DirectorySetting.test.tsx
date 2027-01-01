@@ -8,7 +8,7 @@ vi.mock("@mantine/core", () => ({
   Input: ({ children, component: Component = "div", classNames: _classNames, ...props }: any) => (
     <Component {...props}>{children}</Component>
   ),
-  Text: ({ children }: any) => <span>{children}</span>,
+  Text: ({ children, id }: any) => <span id={id}>{children}</span>,
 }));
 vi.mock("../common/IconAction", () => ({
   IconAction: ({
@@ -76,6 +76,27 @@ test.each([null, ""])("offers directory selection for value %s", async (value) =
     root.render(<DirectorySetting value={value} issueWorkspace={vi.fn()} onSelect={vi.fn()} />),
   );
   expect(host.textContent).toContain("Settings.Directories.Select");
+});
+
+test("the picker is named by its action and the directory it holds", async () => {
+  const show = (value: string | null | undefined) =>
+    act(async () =>
+      root.render(<DirectorySetting value={value} issueWorkspace={vi.fn()} onSelect={vi.fn()} />),
+    );
+  await show("MyPGN");
+  const button = host.querySelector("button")!;
+  const [action, content] = button
+    .getAttribute("aria-labelledby")!
+    .split(" ")
+    .map((id) => document.getElementById(id)!);
+  expect(action).toBe(button);
+  expect(button.getAttribute("aria-label")).toBe("Settings.Directories.Select");
+  expect(content!.textContent).toBe("MyPGN");
+  await show(undefined);
+  expect(button.getAttribute("aria-labelledby")).toBe(`${button.id} ${content!.id}`);
+  expect(content!.textContent).toBe("Common.Loading");
+  await show(null);
+  expect(button.hasAttribute("aria-labelledby")).toBe(false);
 });
 
 beforeEach(() => {

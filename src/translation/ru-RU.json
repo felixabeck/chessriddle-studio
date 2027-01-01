@@ -2967,6 +2967,7 @@
     "Engines.Add.FromFile": "Добавить движок из файла…",
     "Engines.Add.ImageFile": "Файл изображения",
     "Engines.Add.ImageFile.Desc": "Нажмите для выбора файла изображения (рекомендуется: 60x60)",
+    "Engines.Add.ImageFile.Selected": "Изображение выбрано",
     "Engines.Add.Name": "Имя",
     "Engines.Add.Name.Autodetect": "Автоопределение",
     "Engines.Add.Own": "Свой движок",

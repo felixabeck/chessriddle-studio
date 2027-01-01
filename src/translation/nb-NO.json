@@ -2735,6 +2735,7 @@
     "Engines.Add.FromFile": "Legg til motor fra fil…",
     "Engines.Add.ImageFile": "Bildefil",
     "Engines.Add.ImageFile.Desc": "Klikk for å velge bildefilen (anbefalt størrelse: 60x60)",
+    "Engines.Add.ImageFile.Selected": "Bilde valgt",
     "Engines.Add.Name": "Navn",
     "Engines.Add.Name.Autodetect": "Automatisk",
     "Engines.Add.Own": "Din egen motor",

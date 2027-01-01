@@ -10,8 +10,8 @@ const ELO_MARKS = [1000, 2000, ELO_FILTER_MAX].map((value) => ({
 export interface EloRangeSliderProps {
   value: [number, number] | null | undefined;
   onCommit: (value: [number, number]) => void;
-  thumbFromLabel?: string;
-  thumbToLabel?: string;
+  thumbFromLabel: string;
+  thumbToLabel: string;
 }
 
 /** Shared Elo range slider that keeps drag state local until release. */

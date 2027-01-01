@@ -138,6 +138,7 @@ test("create repertoire from pasted multi-game PGN as Black keeps both own repli
 test("Import dialog Save to collection as Repertoire sets chosen colour without preflighting game 0", async ({
     page,
     mockScenario,
+    capture,
     assertAccessible,
     assertNoHorizontalOverflow,
 }) => {
@@ -206,7 +207,9 @@ test("Import dialog Save to collection as Repertoire sets chosen colour without 
     await page.goto("/");
     await page.getByRole("button", { name: "Import", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Import Game" });
-    await dialog.getByRole("button", { name: /^PGN file/ }).click();
+    await dialog.getByRole("button", { name: "PGN file", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: /^PGN file French & Sicilian/ })).toBeVisible();
+    await capture("import-chosen-file");
     await dialog.getByRole("checkbox", { name: "Save to collection", exact: true }).check();
     await dialog.getByText("Repertoire", { exact: true }).click();
     await dialog.getByText("BLACK", { exact: true }).click();

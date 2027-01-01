@@ -2967,6 +2967,7 @@
     "Engines.Add.FromFile": "Dodaj silnik z pliku…",
     "Engines.Add.ImageFile": "Plik graficzny",
     "Engines.Add.ImageFile.Desc": "Kliknij, aby wybrać plik graficzny (zalecany rozmiar: 60x60)",
+    "Engines.Add.ImageFile.Selected": "Wybrano obraz",
     "Engines.Add.Name": "Nazwa",
     "Engines.Add.Name.Autodetect": "Autodetekcja",
     "Engines.Add.Own": "Własny silnik",

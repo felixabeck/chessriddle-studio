@@ -3,6 +3,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FileMetadata } from "@/components/files/file";
+import { labelledByText } from "@/tests/accessibleText";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { PgnSourceControl } from "./PgnSourceControl";
 
@@ -60,7 +61,7 @@ function ControlledPgnSource({
   );
 }
 
-test("real Mantine FileInput and Textarea mutually disable and clearing via picker null re-enables textarea", async () => {
+test("the real FileInput and Textarea mutually disable and clearing via picker null re-enables textarea", async () => {
   const sampleFile: FileMetadata = {
     type: "file",
     name: "sicilian.pgn",
@@ -80,7 +81,7 @@ test("real Mantine FileInput and Textarea mutually disable and clearing via pick
     );
   });
 
-  const fileButton = () => host.querySelector<HTMLButtonElement>("button.mantine-FileInput-input")!;
+  const fileButton = () => host.querySelector<HTMLButtonElement>("button")!;
   const textarea = () => host.querySelector<HTMLTextAreaElement>("textarea")!;
 
   expect(fileButton().disabled).toBe(false);
@@ -92,7 +93,7 @@ test("real Mantine FileInput and Textarea mutually disable and clearing via pick
   });
   await vi.waitFor(() => expect(textarea().disabled).toBe(true));
   expect(onFileChange).toHaveBeenLastCalledWith(sampleFile);
-  expect(fileButton().textContent).toContain("sicilian.pgn");
+  expect(labelledByText(fileButton())).toBe("Common.PGNFile sicilian.pgn");
 
   // Re-clicking the file input when pickPgnFile resolves to null clears the file and re-enables textarea.
   await act(async () => {

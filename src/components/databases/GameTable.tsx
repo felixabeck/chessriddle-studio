@@ -387,16 +387,31 @@ function GameTable() {
             )}
             <Collapse in={openedSettings} mx={10}>
               <Stack mt="md">
+                {/* Both headings read ELO; range1 follows the player and range2 the opponent. */}
                 <Group grow>
-                  <InputWrapper label="ELO">
+                  <InputWrapper
+                    label="ELO"
+                    labelElement="div"
+                    role="group"
+                    aria-label={t("Board.Database.Local.Player")}
+                  >
                     <EloRangeSlider
+                      thumbFromLabel={t("Board.Database.Local.Elo.Min")}
+                      thumbToLabel={t("Board.Database.Local.Elo.Max")}
                       value={query.range1}
                       onCommit={(value) => setQuery({ ...query, range1: value })}
                     />
                   </InputWrapper>
 
-                  <InputWrapper label="ELO">
+                  <InputWrapper
+                    label="ELO"
+                    labelElement="div"
+                    role="group"
+                    aria-label={t("Board.Database.Local.Opponent")}
+                  >
                     <EloRangeSlider
+                      thumbFromLabel={t("Board.Database.Local.Elo.Min")}
+                      thumbToLabel={t("Board.Database.Local.Elo.Max")}
                       value={query.range2}
                       onCommit={(value) => setQuery({ ...query, range2: value })}
                     />

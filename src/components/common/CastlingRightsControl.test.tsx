@@ -2,6 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { labelledByText } from "@/tests/accessibleText";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { CastlingRightsControl } from "./CastlingRightsControl";
 
@@ -73,5 +74,17 @@ describe("the castling rights control", () => {
     act(() => whiteKingside!.click());
     act(() => whiteQueenside!.click());
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("each side's boxes are in a group named after the side", () => {
+    show("r3k2r/8/8/8/8/8/8/R3K2R w - - 0 1", vi.fn());
+    const groups = [...host.querySelectorAll('[role="group"]')].map((group) => ({
+      name: labelledByText(group),
+      boxes: [...group.querySelectorAll("label")].map((label) => label.textContent),
+    }));
+    expect(groups).toEqual([
+      { name: "Fen.White", boxes: ["O-O", "O-O-O"] },
+      { name: "Fen.Black", boxes: ["O-O", "O-O-O"] },
+    ]);
   });
 });

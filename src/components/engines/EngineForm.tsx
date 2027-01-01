@@ -1,5 +1,5 @@
 import { tauri } from "@/platform/tauri";
-import { Button, Input, Text, TextInput } from "@mantine/core";
+import { Button, TextInput } from "@mantine/core";
 import type { UseFormReturnType } from "@mantine/form";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -115,31 +115,24 @@ export default function EngineForm({
         disabled={busy}
       />
 
-      <Input.Wrapper
+      <FileInput
         label={t("Engines.Add.ImageFile")}
         description={t("Engines.Add.ImageFile.Desc")}
-      >
-        <Input
-          component="button"
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            void runOwned(async (owner, draft) => {
-              await draft.issue(
-                "image",
-                () => tauri.issueEngineImage(),
-                (imageHandle, isCurrent) => {
-                  if (owner.active && isCurrent()) form.setFieldValue("imageHandle", imageHandle);
-                },
-              );
-            });
-          }}
-        >
-          <Text lineClamp={1} c={form.values.imageHandle ? undefined : "dimmed"}>
-            {form.values.imageHandle ? t("Engines.Add.ImageFile") : t("Common.Select")}
-          </Text>
-        </Input>
-      </Input.Wrapper>
+        filename={form.values.imageHandle ? t("Engines.Add.ImageFile.Selected") : null}
+        placeholder={t("Common.Select")}
+        disabled={busy}
+        onClick={() => {
+          void runOwned(async (owner, draft) => {
+            await draft.issue(
+              "image",
+              () => tauri.issueEngineImage(),
+              (imageHandle, isCurrent) => {
+                if (owner.active && isCurrent()) form.setFieldValue("imageHandle", imageHandle);
+              },
+            );
+          });
+        }}
+      />
 
       <Button fullWidth mt="xl" type="submit" disabled={busy}>
         {submitLabel}

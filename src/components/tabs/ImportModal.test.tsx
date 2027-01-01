@@ -191,6 +191,9 @@ vi.mock("../common/GenericCard", () => ({
     </button>
   ),
 }));
+vi.mock("@/components/common/FileInput", async () => ({
+  default: (await import("@/tests/fileInput")).ChooseFileButton,
+}));
 vi.mock("@mantine/core", () => ({
   Button: ({
     children,
@@ -219,11 +222,6 @@ vi.mock("@mantine/core", () => ({
     <input type="checkbox" data-testid="save-to-collection" checked={checked} onChange={onChange} />
   ),
   Divider: () => <hr />,
-  FileInput: ({ onClick }: { onClick: () => void }) => (
-    <button type="button" data-testid="choose-file" onClick={onClick}>
-      Choose file
-    </button>
-  ),
   Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   SegmentedControl: ({
     disabled,

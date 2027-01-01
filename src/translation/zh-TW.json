@@ -2619,6 +2619,7 @@
     "Engines.Add.FromFile": "從檔案新增引擎…",
     "Engines.Add.ImageFile": "圖片檔案",
     "Engines.Add.ImageFile.Desc": "點擊以選取圖片檔案 (建議尺寸: 60x60)",
+    "Engines.Add.ImageFile.Selected": "已選擇圖片",
     "Engines.Add.Name": "名稱",
     "Engines.Add.Name.Autodetect": "自動偵測",
     "Engines.Add.Own": "你自己的引擎",

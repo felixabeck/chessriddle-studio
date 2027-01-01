@@ -2619,6 +2619,7 @@
     "Engines.Add.FromFile": "파일에서 엔진 추가…",
     "Engines.Add.ImageFile": "이미지 파일",
     "Engines.Add.ImageFile.Desc": "클릭하여 이미지 파일 선택 (권장 크기: 60x60)",
+    "Engines.Add.ImageFile.Selected": "이미지 선택됨",
     "Engines.Add.Name": "이름",
     "Engines.Add.Name.Autodetect": "자동 감지",
     "Engines.Add.Own": "내 엔진",

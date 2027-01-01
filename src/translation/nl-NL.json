@@ -2735,6 +2735,7 @@
     "Engines.Add.FromFile": "Engine uit bestand toevoegen…",
     "Engines.Add.ImageFile": "Afbeeldingsbestand",
     "Engines.Add.ImageFile.Desc": "Klik om het afbeeldingsbestand te selecteren (aanbevolen grootte: 60x60)",
+    "Engines.Add.ImageFile.Selected": "Afbeelding geselecteerd",
     "Engines.Add.Name": "Naam",
     "Engines.Add.Name.Autodetect": "Automatisch herkennen",
     "Engines.Add.Own": "Je eigen engine",

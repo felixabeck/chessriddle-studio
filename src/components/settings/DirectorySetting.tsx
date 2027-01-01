@@ -1,6 +1,7 @@
 import { Button, Input, Text } from "@mantine/core";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { Folder } from "lucide-react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "../common/IconAction";
 import classes from "./DirectorySetting.module.css";
@@ -62,13 +63,19 @@ export function DirectorySetting({
       }
     });
 
+  const buttonId = useId();
+  const contentId = useId();
+  const content = pending || restore.pending || value === undefined ? t("Common.Loading") : value;
   const busy = disabled || pending || restore.pending;
 
   const picker = (
     <Input
       component="button"
       type="button"
+      id={buttonId}
       aria-label={t("Settings.Directories.Select")}
+      // The button's own label first, then the directory it holds.
+      aria-labelledby={content ? `${buttonId} ${contentId}` : undefined}
       aria-busy={pending || restore.pending || undefined}
       onClick={() => void chooseDirectory()}
       disabled={busy}
@@ -76,10 +83,8 @@ export function DirectorySetting({
       miw={0}
       classNames={{ wrapper: classes.wrapper, input: classes.input }}
     >
-      <Text className={classes.label}>
-        {pending || restore.pending || value === undefined
-          ? t("Common.Loading")
-          : value || t("Settings.Directories.Select")}
+      <Text className={classes.label} id={contentId}>
+        {content || t("Settings.Directories.Select")}
       </Text>
     </Input>
   );

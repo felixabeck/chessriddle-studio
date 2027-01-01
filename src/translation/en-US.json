@@ -2735,6 +2735,7 @@
     "Engines.Add.FromFile": "Add engine from file…",
     "Engines.Add.ImageFile": "Image file",
     "Engines.Add.ImageFile.Desc": "Click to select the image file (recommended size: 60x60)",
+    "Engines.Add.ImageFile.Selected": "Image selected",
     "Engines.Add.Name": "Name",
     "Engines.Add.Name.Autodetect": "Autodetect",
     "Engines.Add.Own": "Your own engine",

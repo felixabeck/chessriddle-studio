@@ -2619,6 +2619,7 @@
     "Engines.Add.FromFile": "Tambah mesin dari berkas…",
     "Engines.Add.ImageFile": "Berkas gambar",
     "Engines.Add.ImageFile.Desc": "Klik untuk memilih berkas gambar (ukuran yang disarankan: 60x60)",
+    "Engines.Add.ImageFile.Selected": "Gambar dipilih",
     "Engines.Add.Name": "Nama",
     "Engines.Add.Name.Autodetect": "Deteksi otomatis",
     "Engines.Add.Own": "Mesin Anda sendiri",

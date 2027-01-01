@@ -410,6 +410,23 @@ test("the Games searches distinguish the player and opponent", async () => {
   expect(host.querySelector('input[placeholder="Board.Database.Local.Opponent"]')).not.toBeNull();
 });
 
+test("each Elo slider of the filter names its player and its two handles", async () => {
+  await render();
+  const names = ["Player", "Opponent"].map((who) =>
+    [
+      ...rangeSliderThumbs(
+        host.querySelector(`[role="group"][aria-label="Board.Database.Local.${who}"]`)!,
+      ),
+    ].map((thumb) => thumb.getAttribute("aria-label")),
+  );
+  const handles = ["Board.Database.Local.Elo.Min", "Board.Database.Local.Elo.Max"];
+  expect(names).toEqual([handles, handles]);
+  // The heading is no label: no field of its own exists for it to point to.
+  expect([...host.querySelectorAll("label")].map((label) => label.textContent)).not.toContain(
+    "ELO",
+  );
+});
+
 test.each([
   ["C:\\secret\\path diag", "Databases.LoadError.Title"],
   ["Cancellation", "Databases.Game.NoGamesFound"],
@@ -1231,27 +1248,26 @@ test.each(["button", "double-click", "Enter"])(
 );
 
 test.each([
-  { sliderIndex: 0, field: "range1" as const, otherField: "range2" as const },
-  { sliderIndex: 1, field: "range2" as const, otherField: "range1" as const },
+  { who: "Player", field: "range1" as const, otherField: "range2" as const },
+  { who: "Opponent", field: "range2" as const, otherField: "range1" as const },
 ])(
-  "dragging ELO slider $sliderIndex updates thumb live and commits $field on release",
-  async ({ sliderIndex, field, otherField }) => {
+  "dragging the ELO slider of the $who updates thumb live and commits $field on release",
+  async ({ who, field, otherField }) => {
     await render();
     await act(async () => {
       host.querySelector<HTMLButtonElement>('[aria-label="Common.MoreOptions"]')!.click();
     });
 
-    const sliders = host.querySelectorAll<HTMLElement>(".mantine-RangeSlider-root");
-    expect(sliders).toHaveLength(2);
+    const slider = host.querySelector<HTMLElement>(
+      `[role="group"][aria-label="Board.Database.Local.${who}"] .mantine-RangeSlider-root`,
+    )!;
 
     await dragRangeSlider(
-      sliders[sliderIndex],
+      slider,
       { from: 290, to: 200 },
       {
         beforeRelease: () => {
-          expect(rangeSliderThumbs(sliders[sliderIndex])[1].getAttribute("aria-valuenow")).toBe(
-            "2000",
-          );
+          expect(rangeSliderThumbs(slider)[1].getAttribute("aria-valuenow")).toBe("2000");
           expect(viewStore.getState().games.query[field]).toEqual([0, ELO_FILTER_MAX]);
         },
       },

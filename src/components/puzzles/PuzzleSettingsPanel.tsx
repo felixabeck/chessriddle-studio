@@ -10,6 +10,7 @@ import {
 } from "@mantine/core";
 import { TriangleAlert } from "lucide-react";
 import { useAtom } from "jotai";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import {
   hidePuzzleRatingAtom,
@@ -46,6 +47,7 @@ function PuzzleSettingsPanel({
   onTrackTimeDisabled: () => void;
 }) {
   const { t } = useTranslation();
+  const ratingRangeId = useId();
   const [ratingRange, setRatingRange] = useAtom(puzzleRatingRangeAtom);
   const [progressive, setProgressive] = useAtom(progressivePuzzlesAtom);
   const [hideRating, setHideRating] = useAtom(hidePuzzleRatingAtom);
@@ -67,11 +69,13 @@ function PuzzleSettingsPanel({
                 {t("Puzzle.DatabaseOutdatedDesc")}
               </Alert>
             )}
-            <div>
-              <Text size="sm" fw={500} mb={4}>
+            <div role="group" aria-labelledby={ratingRangeId}>
+              <Text size="sm" fw={500} mb={4} id={ratingRangeId}>
                 {t("Puzzle.RatingRange")}
               </Text>
               <RangeSlider
+                thumbFromLabel={t("Common.From")}
+                thumbToLabel={t("Common.To")}
                 min={PUZZLE_RATING_CHOICE.min}
                 my="md"
                 max={PUZZLE_RATING_CHOICE.max}

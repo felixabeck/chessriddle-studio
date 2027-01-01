@@ -4524,6 +4524,11 @@ test("database-files: games list All mode loads chunks on scroll, keeps footer w
 
     // Filter matching zero rows: footer stays mounted in All mode.
     await tablePane.getByRole("button", { name: "More options", exact: true }).click();
+    for (const who of ["Player", "Opponent"]) {
+        const elo = tablePane.getByRole("group", { name: who, exact: true });
+        for (const handle of ["Minimum Elo", "Maximum Elo"])
+            await expect(elo.getByRole("slider", { name: handle, exact: true })).toBeVisible();
+    }
     await tablePane.getByRole("textbox", { name: "Result", exact: true }).click();
     await page.getByRole("option", { name: "Black wins", exact: true }).click();
     await expect(tablePane.getByText("No games found", { exact: true })).toBeVisible();

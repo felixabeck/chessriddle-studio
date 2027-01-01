@@ -2967,6 +2967,7 @@
     "Engines.Add.FromFile": "Дадаць рухавік з файла…",
     "Engines.Add.ImageFile": "Файл выявы",
     "Engines.Add.ImageFile.Desc": "Націсніце для выбару файла выявы (рэкамендуецца: 60x60)",
+    "Engines.Add.ImageFile.Selected": "Выява выбрана",
     "Engines.Add.Name": "Імя",
     "Engines.Add.Name.Autodetect": "Аўтавызначэнне",
     "Engines.Add.Own": "Уласны рухавік",

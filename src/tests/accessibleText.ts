@@ -11,3 +11,12 @@ export function accessibleText(node: Element | null | undefined): string {
     }
     return text;
 }
+
+/** The text of each element `aria-labelledby` points to; an `aria-label` on one of them is not read. */
+export function labelledByText(element: Element): string {
+    return (element.getAttribute("aria-labelledby") ?? "")
+        .split(" ")
+        .map((id) => accessibleText(document.getElementById(id)))
+        .join(" ")
+        .trim();
+}

@@ -105,6 +105,9 @@ vi.mock("react-i18next", async () => {
 vi.mock("../common/AppModal", async () => ({
   default: (await import("@/tests/appModal")).PendingAppModal,
 }));
+vi.mock("@/components/common/FileInput", async () => ({
+  default: (await import("@/tests/fileInput")).ChooseFileButton,
+}));
 vi.mock("@mantine/core", () => ({
   Button: ({
     loading,
@@ -114,11 +117,6 @@ vi.mock("@mantine/core", () => ({
     <button {...props} disabled={props.disabled || loading} aria-busy={loading} />
   ),
   Divider: () => <hr />,
-  FileInput: ({ onClick, disabled }: { onClick?: () => void; disabled?: boolean }) => (
-    <button type="button" data-testid="choose-file" disabled={disabled} onClick={onClick}>
-      Choose file
-    </button>
-  ),
   SegmentedControl: ({
     disabled,
     value,

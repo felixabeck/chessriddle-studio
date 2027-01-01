@@ -2967,6 +2967,7 @@
     "Engines.Add.FromFile": "Додати рушій з файлу…",
     "Engines.Add.ImageFile": "Файл зображення",
     "Engines.Add.ImageFile.Desc": "Натисніть для вибору файлу зображення (рекомендовано: 60x60)",
+    "Engines.Add.ImageFile.Selected": "Зображення вибрано",
     "Engines.Add.Name": "Ім'я",
     "Engines.Add.Name.Autodetect": "Автовизначення",
     "Engines.Add.Own": "Власний рушій",

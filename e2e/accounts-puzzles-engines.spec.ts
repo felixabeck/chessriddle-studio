@@ -61,16 +61,17 @@ test("settings directories hydrate and retain selected workspace names", async (
     await mockScenario({ commands });
     await page.goto("/settings");
     await page.getByRole("tab", { name: "Files & folders", exact: true }).click();
-    const buttons = page.getByRole("button", { name: "Select directory", exact: true });
+    const picker = (directory: string) =>
+        page.getByRole("button", { name: `Select directory ${directory}`, exact: true });
     for (const { current, selected } of workspaces) {
-        await expect(buttons.filter({ hasText: current })).toBeVisible();
-        await buttons.filter({ hasText: current }).click();
-        await expect(buttons.filter({ hasText: selected })).toBeVisible();
+        await expect(picker(current)).toBeVisible();
+        await picker(current).click();
+        await expect(picker(selected)).toBeVisible();
     }
     await page.getByRole("tab", { name: "Board", exact: true }).click();
     await page.getByRole("tab", { name: "Files & folders", exact: true }).click();
     for (const { selected } of workspaces) {
-        await expect(buttons.filter({ hasText: selected })).toBeVisible();
+        await expect(picker(selected)).toBeVisible();
     }
     await assertAccessible();
     await assertNoHorizontalOverflow();
@@ -4023,6 +4024,9 @@ test("accounts-puzzles-engines: local engine validation is visible before any na
     await page.getByRole("button", { name: "Add New", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add Engine", exact: true });
     await dialog.getByRole("button", { name: "Add engine from file…", exact: true }).click();
+    await expect(
+        dialog.getByRole("button", { name: "Image file Select", exact: true }),
+    ).toBeVisible();
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
     await expect(dialog.getByText("Name is required", { exact: true })).toBeVisible();
     await expect(dialog.getByText("Path is required", { exact: true })).toBeVisible();

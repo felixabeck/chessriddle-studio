@@ -64,6 +64,9 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
 vi.mock("@/components/common/AppModal", async () => ({
   default: (await import("@/tests/appModal")).PendingAppModal,
 }));
+vi.mock("@/components/common/FileInput", async () => ({
+  default: (await import("@/tests/fileInput")).ChooseFileButton,
+}));
 vi.mock("@mantine/core", () => ({
   Button: ({
     children,
@@ -81,11 +84,6 @@ vi.mock("@mantine/core", () => ({
     </button>
   ),
   Divider: () => <hr />,
-  FileInput: ({ onClick, disabled }: { onClick?: () => void; disabled?: boolean }) => (
-    <button type="button" data-testid="choose-file" disabled={disabled} onClick={onClick}>
-      Choose file
-    </button>
-  ),
   Stack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Text: ({ children, role }: { children: React.ReactNode; role?: string }) => (
     <span role={role}>{children}</span>

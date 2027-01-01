@@ -857,10 +857,10 @@ test("board-keyboard: a finger selects a palette piece and drags it onto the boa
 });
 
 for (const fixture of [
-    { name: "white-outer", fen: "4k3/8/8/8/8/8/8/3K1R1R w K - 17 23", checkbox: 0 },
-    { name: "white-inner", fen: "4k3/8/8/8/8/8/8/3K1R1R w F - 17 23", checkbox: 0 },
-    { name: "black-outer", fen: "3k1r1r/8/8/8/8/8/8/4K3 b k - 17 23", checkbox: 1 },
-    { name: "black-inner", fen: "3k1r1r/8/8/8/8/8/8/4K3 b f - 17 23", checkbox: 1 },
+    { name: "white-outer", fen: "4k3/8/8/8/8/8/8/3K1R1R w K - 17 23", side: "White" },
+    { name: "white-inner", fen: "4k3/8/8/8/8/8/8/3K1R1R w F - 17 23", side: "White" },
+    { name: "black-outer", fen: "3k1r1r/8/8/8/8/8/8/4K3 b k - 17 23", side: "Black" },
+    { name: "black-inner", fen: "3k1r1r/8/8/8/8/8/8/4K3 b f - 17 23", side: "Black" },
 ]) {
     test(`board-keyboard: editor castling preserves the existing ${fixture.name} rook right`, async ({
         page,
@@ -873,7 +873,9 @@ for (const fixture of [
             fixture.fen,
         );
         await expect(
-            editor.getByRole("checkbox", { name: "O-O", exact: true }).nth(fixture.checkbox),
+            editor
+                .getByRole("group", { name: fixture.side, exact: true })
+                .getByRole("checkbox", { name: "O-O", exact: true }),
         ).toBeChecked();
         await expectEditorRoot(page, fixture.fen);
         await capture(`board-editor-castling-${fixture.name}`);

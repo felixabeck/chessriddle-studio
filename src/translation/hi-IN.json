@@ -2735,6 +2735,7 @@
     "Engines.Add.FromFile": "फ़ाइल से इंजन जोड़ें…",
     "Engines.Add.ImageFile": "चित्र फ़ाइल",
     "Engines.Add.ImageFile.Desc": "चित्र फ़ाइल चुनने के लिए क्लिक करें (सुझाया गया आकार: 60x60)",
+    "Engines.Add.ImageFile.Selected": "चित्र चुना गया",
     "Engines.Add.Name": "नाम",
     "Engines.Add.Name.Autodetect": "स्वतः पहचानें",
     "Engines.Add.Own": "आपका अपना इंजन",

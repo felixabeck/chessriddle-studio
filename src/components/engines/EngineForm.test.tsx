@@ -59,17 +59,21 @@ vi.mock("../common/FileInput", () => ({
   default: ({
     onClick,
     label,
+    filename,
+    placeholder,
     error,
     disabled,
   }: {
     onClick: () => void;
     label?: string;
+    filename: string | null;
+    placeholder?: string;
     error?: React.ReactNode;
     disabled?: boolean;
   }) => (
     <>
       <button type="button" onClick={onClick} disabled={disabled}>
-        {label}
+        {label} {filename || placeholder}
       </button>
       {error && <span role="alert">{error}</span>}
     </>
@@ -488,7 +492,9 @@ test("real owner receipts keep a refused form open and adopt its image only on s
       />,
     ),
   );
-  await act(async () => host.querySelectorAll<HTMLButtonElement>("button")[1].click());
+  const imageField = host.querySelectorAll<HTMLButtonElement>("button")[1];
+  expect(imageField.textContent).toBe("Engines.Add.ImageFile Engines.Add.ImageFile.Selected");
+  await act(async () => imageField.click());
   mocks.reconcileEngineAttachments.mockRejectedValueOnce(new Error("prepare refused"));
   await act(async () => submit(values));
   expect(saved).not.toHaveBeenCalled();
