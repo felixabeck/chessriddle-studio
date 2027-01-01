@@ -45033,7 +45033,7 @@ Proof: 259 related test files (8741 tests); the two menu tests fail when only `k
 
 ### One click on the Reset icon deletes all of a player's own shortcuts without asking
 
-* **ID:** f-20261230-78 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-78 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/settings/SettingsPage.tsx:1282-1284; the same rule already followed: src/components/settings/VersionHistorySetting.tsx:234-250, src/components/panels/practice/PracticePanel.tsx:907-931
@@ -45042,6 +45042,10 @@ Proof: 259 related test files (8741 tests); the two menu tests fail when only `k
 * **Fix direction:** Open the existing ConfirmModal when at least one shortcut differs from its default: title "Reset all shortcuts?", text "All shortcuts go back to their defaults. Your own shortcuts are lost.", button Reset. If nothing differs, disable the icon. Give the icon the label "Reset all shortcuts". New texts in all 20 catalogues.
 * **Proof:** Settings test: with a changed shortcut the click opens the question, Cancel keeps the keymap, Reset restores the defaults; with the default keymap the icon is off. Seen in WebKit on the built interface: one click, no dialog, the stored keymap was gone.
 * **Prior art:** No decision or entry found. f-20261215-07 mentions in passing that this Reset drops every other own shortcut.
+* **Handled:** 2027-01-01, commit "fix(settings): ask before resetting all shortcuts". `ResetShortcutsAction` opens the existing ConfirmModal before it resets the keymap. The icon is called "Reset all shortcuts" and is off while `hasOwnShortcuts` finds no action with other keys than its default; the same keys in another order count as the default. Texts in all 20 catalogues.
+* **Difference from the fix direction:** The confirm button says "Reset all shortcuts" instead of "Reset", as "Delete all versions" does in Version history, because some catalogues translate Reset with another verb than the question.
+* **Closing proof:** `src/components/settings/ResetShortcutsAction.test.tsx` (question, Cancel, reset, icon off) and a case in `e2e/settings-responsive.spec.ts` at 320 px and 200% font.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"8b21e22444e1abdabbd04b4f8211aecbfd7318d789cee3279fb66fe5e0dbfd0c","header_sha256":"e84c1ac996b3a541256e216e40a58e389ebf50da691d5275c064721f052d4c20","header_status":"handled","input_sha256":"e40a102294203be49cbef38e7859c3bde9880b3670420c1952a3cb9ae410e58c","kind":"mutation-receipt","operation":"7c19d51d653865241279f0f604aba7428d589467176cdeef950590afd148eaec","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-78"],"target":"f-20261230-78","v":1} -->
 
 ### A deleted repertoire restored from Settings comes back as an ordinary game file without its practice tab
 
