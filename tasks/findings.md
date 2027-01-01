@@ -46129,7 +46129,7 @@ Updated `docs/localization.md` in 1dded2201b: scoped product-name exemptions to 
 
 ### The browser test for removing imported model games clicks Delete while the dialog is still sliding in, so e2e (4/5) is red
 
-* **ID:** f-20270101-09 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270101-09 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 1360df02-9846-4024-8829-369422b85816
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2027-01-01, drain session on f-20261230-70, from the trace of the red job.
@@ -46141,3 +46141,8 @@ Updated `docs/localization.md` in 1dded2201b: scoped product-name exemptions to 
 * **Fix direction:** Wait until the dialog has arrived before clicking in it, with one helper in `e2e/fixtures.ts`.
 * **Proof:** The test repeated in the container.
 * **Prior art:** f-20261227-01 was the same race in the puzzle settings.
+* **Handled:** 2027-01-01, Claude Code (Opus 5.6), commit "test(e2e): draw a dialog in its place from the first frame".
+  * The shared page fixture already gave dialogs a zero transition time (f-20261121-02, c42aaaf1e). Mantine still draws the frames before the transition at `translateY(-30px)`, and Playwright aimed there. The fixture now also fixes the dialog at `translateY(0)`, the value Mantine ends on, so every dialog click in the suite is covered.
+  * **Proof:** a disposable probe that delayed every animation frame by 700 ms: the button's box moved from y 884 to 914 without the change and stayed put with it. Full container run: 1512 passed, no screenshot changed. The original race did not reproduce locally (20 of 20 green before the change).
+  * **Rejected:** a wait before the click in single tests, as in f-20261121-02, because it leaves every other dialog click exposed; keeping the probe as a permanent test of the test setup.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"683bae556472dea65e3f17cecf7019c19195e447f16120f0df40061c516935a5","header_sha256":"a8158758c6e18b97c9ca1e8bf5dc533d49edb7684401b6f492a265e9251a33b1","header_status":"handled","input_sha256":"7ce11a671048617aab8f69f77a7e1f02d2df549146d90fffd80e2f320b5ccc80","kind":"mutation-receipt","operation":"af11b548ed4302de8e5f8ad0514bcd7ebfc1b1b5e2029e01e9646193fecfa360","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-09"],"target":"f-20270101-09","v":1} -->
