@@ -59,6 +59,10 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
   deleteDbGame: vi.fn(),
   getGamePosition: vi.fn(),
+  getPlayer: vi.fn<
+    (_file: unknown, id: number) => Promise<{ id: number; name: string; elo: number } | null>
+  >(async () => null),
+  translate: (key: string, options?: any) => options?.defaultValue ?? key,
   nativeWarn: vi.fn(async () => {}),
   deletedGameId: undefined as number | undefined,
   queryError: undefined as Error | AppError | undefined,
@@ -104,13 +108,14 @@ vi.mock("@/platform/tauri", async (original) => {
       inferGameOrientation: vi.fn(async () => null),
       deleteDbGame: mocks.deleteDbGame,
       getGamePosition: mocks.getGamePosition,
+      getPlayer: mocks.getPlayer,
     },
   };
 });
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("react-i18next", async (original) => ({
   ...(await original<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: (key: string, options?: any) => options?.defaultValue ?? key }),
+  useTranslation: () => ({ t: mocks.translate }),
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
 vi.mock("@/i18n", async (original) => ({
@@ -141,9 +146,6 @@ vi.mock("./useGamePatternIndex", () => ({
     mocks.patternStored = onStored;
     return { state: mocks.patternState, cancel: mocks.cancelPatterns };
   },
-}));
-vi.mock("./PlayerSearchInput", () => ({
-  PlayerSearchInput: ({ label }: { label: string }) => <input placeholder={label} />,
 }));
 vi.mock("./SideInput", () => ({ SideInput: () => null }));
 vi.mock("./TournamentSearchInput", () => ({
@@ -404,10 +406,33 @@ test("Search by position opens a board with this database pinned and its search 
   expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
 });
 
-test("the Games searches distinguish the player and opponent", async () => {
+test("the Games searches keep visible labels for player and opponent after players are chosen", async () => {
+  mocks.getPlayer.mockImplementation(async (_file: unknown, id: number) =>
+    id === 1
+      ? { id: 1, name: "Carlsen, Magnus", elo: 2850 }
+      : id === 2
+        ? { id: 2, name: "Caruana, Fabiano", elo: 2800 }
+        : null,
+  );
+  viewStore
+    .getState()
+    .setGamesQuery({ ...viewStore.getState().games.query, player1: 1, player2: 2 });
   await render();
-  expect(host.querySelector('input[placeholder="Board.Database.Local.Player"]')).not.toBeNull();
-  expect(host.querySelector('input[placeholder="Board.Database.Local.Opponent"]')).not.toBeNull();
+  await vi.waitFor(() => {
+    const labels = [...host.querySelectorAll<HTMLLabelElement>("label")];
+    const playerLabel = labels.find((node) => node.textContent === "Board.Database.Local.Player");
+    const opponentLabel = labels.find(
+      (node) => node.textContent === "Board.Database.Local.Opponent",
+    );
+    expect(playerLabel).toBeDefined();
+    expect(opponentLabel).toBeDefined();
+    const playerInput = document.getElementById(playerLabel!.htmlFor) as HTMLInputElement | null;
+    const opponentInput = document.getElementById(
+      opponentLabel!.htmlFor,
+    ) as HTMLInputElement | null;
+    expect(playerInput?.value).toBe("Carlsen, Magnus");
+    expect(opponentInput?.value).toBe("Caruana, Fabiano");
+  });
 });
 
 test("each Elo slider of the filter names its player and its two handles", async () => {
@@ -1312,9 +1337,10 @@ test("F2 opens Edit game data for a selected local game, ignores linked games, f
 
   // Select local game -> F2 while typing in a filter input does nothing
   await act(async () => row(0).click());
-  const filterInput = host.querySelector<HTMLInputElement>(
-    'input[placeholder="Board.Database.Local.Player"]',
+  const playerLabel = [...host.querySelectorAll<HTMLLabelElement>("label")].find(
+    (node) => node.textContent === "Board.Database.Local.Player",
   )!;
+  const filterInput = (document.getElementById(playerLabel.htmlFor) as HTMLInputElement)!;
   filterInput.focus();
   await act(async () => {
     filterInput.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));

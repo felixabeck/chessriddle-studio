@@ -313,235 +313,244 @@ function GameTable() {
   return (
     <GridLayout
       search={
-        <Flex style={{ gap: 20 }} className={layoutClasses.searchRow}>
-          <Box
-            style={{ flexGrow: 1 }}
-            className={`${layoutClasses.searchFields} ${sideInputClasses.fields}`}
-          >
-            <Group grow>
-              <PlayerSearchInput
-                value={query?.player1 ?? undefined}
-                setValue={(value) => setQuery({ ...query, player1: value })}
-                rightSection={
-                  <SideInput
-                    sides={query.sides!}
-                    setSides={(value) => setQuery({ ...query, sides: value })}
-                    role="player"
-                  />
-                }
-                label={t("Board.Database.Local.Player")}
-                file={file}
-              />
-              <PlayerSearchInput
-                value={query?.player2 ?? undefined}
-                setValue={(value) => setQuery({ ...query, player2: value })}
-                rightSection={
-                  <SideInput
-                    sides={query.sides!}
-                    setSides={(value) => setQuery({ ...query, sides: value })}
-                    role="opponent"
-                  />
-                }
-                label={t("Board.Database.Local.Opponent")}
-                file={file}
-              />
-            </Group>
-            <GamePatternChips
-              active={activePresets}
-              customActive={query.customPattern != null}
-              onRemove={(preset) =>
-                setQuery({
-                  ...query,
-                  patterns: activePresets.filter((entry) => entry !== preset),
-                })
-              }
-              onRemoveCustom={() => setQuery({ ...query, customPattern: undefined })}
-            />
-            {patternIndex.state.kind === "running" && (
-              <Group gap="xs" mt="xs" wrap="nowrap" aria-live="polite">
-                <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-                  {t("Databases.Patterns.Indexing")}
-                </Text>
-                <Progress
-                  size="sm"
-                  style={{ flex: 1 }}
-                  // Full and animated until the run reports its first figure.
-                  value={patternIndex.state.progress || 100}
-                  animated={!patternIndex.state.progress}
-                  aria-label={t("Databases.Patterns.Indexing")}
-                />
-                <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  loading={patternIndex.state.cancelPending}
-                  onClick={patternIndex.cancel}
-                >
-                  {t("Common.Cancel")}
-                </Button>
-              </Group>
-            )}
-            {patternIndex.state.kind === "failed" && (
-              <Text size="xs" c="danger" mt="xs">
-                {t("Databases.Patterns.IndexFailed")}
-              </Text>
-            )}
-            <Collapse in={openedSettings} mx={10}>
-              <Stack mt="md">
-                {/* Both headings read ELO; range1 follows the player and range2 the opponent. */}
-                <Group grow>
-                  <InputWrapper
-                    label="ELO"
-                    labelElement="div"
-                    role="group"
-                    aria-label={t("Board.Database.Local.Player")}
-                  >
-                    <EloRangeSlider
-                      thumbFromLabel={t("Board.Database.Local.Elo.Min")}
-                      thumbToLabel={t("Board.Database.Local.Elo.Max")}
-                      value={query.range1}
-                      onCommit={(value) => setQuery({ ...query, range1: value })}
-                    />
-                  </InputWrapper>
-
-                  <InputWrapper
-                    label="ELO"
-                    labelElement="div"
-                    role="group"
-                    aria-label={t("Board.Database.Local.Opponent")}
-                  >
-                    <EloRangeSlider
-                      thumbFromLabel={t("Board.Database.Local.Elo.Min")}
-                      thumbToLabel={t("Board.Database.Local.Elo.Max")}
-                      value={query.range2}
-                      onCommit={(value) => setQuery({ ...query, range2: value })}
-                    />
-                  </InputWrapper>
-                </Group>
-                <Select
-                  label={t("Board.Database.Local.Result")}
-                  value={query.outcome}
-                  onChange={(value) =>
-                    setQuery({
-                      ...query,
-                      outcome: (value as Outcome | null) ?? undefined,
-                    })
-                  }
-                  clearable
-                  placeholder={t("Common.PickValue")}
-                  data={[
-                    { label: t("Board.Analysis.Tablebase.WhiteWins"), value: "1-0" },
-                    { label: t("Board.Analysis.Tablebase.BlackWins"), value: "0-1" },
-                    { label: t("Board.Analysis.Tablebase.Draw"), value: "1/2-1/2" },
-                  ]}
-                />
-                <TournamentSearchInput
-                  value={query.tournamentId ?? undefined}
-                  setValue={(value) => setQuery({ ...query, tournamentId: value })}
-                  file={file}
-                />
-                <Group grow>
-                  <TextFilterInput
-                    label={t("Databases.Game.CommentContains")}
-                    value={query.comment}
-                    onCommit={(comment) => setQuery({ ...query, comment })}
-                  />
-                  <TextFilterInput
-                    label={t("Databases.Game.Annotator")}
-                    value={query.annotator}
-                    onCommit={(annotator) => setQuery({ ...query, annotator })}
-                    // The native filter splits the name at spaces and commas.
-                    isFilter={(text) => /[^\s,]/.test(text)}
-                  />
-                </Group>
-                <Group>
-                  <TextInput
-                    label={t("Databases.Patterns.EcoFrom")}
-                    maxLength={3}
-                    w="7rem"
-                    value={ecoFromDraft}
-                    onChange={(event) => setEcoFromDraft(event.currentTarget.value)}
-                    onBlur={commitEco}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") commitEco();
-                    }}
-                  />
-                  <TextInput
-                    label={t("Databases.Patterns.EcoTo")}
-                    maxLength={3}
-                    w="7rem"
-                    value={ecoToDraft}
-                    onChange={(event) => setEcoToDraft(event.currentTarget.value)}
-                    onBlur={commitEco}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") commitEco();
-                    }}
-                  />
-                </Group>
-                <Group>
-                  <PgnDateFilterInput
-                    label={t("Common.From")}
-                    placeholder={t("Common.StartDate")}
-                    value={query.startDate}
-                    onChange={(startDate) => setQuery({ ...query, startDate })}
-                  />
-                  <PgnDateFilterInput
-                    label={t("Common.To")}
-                    placeholder={t("Common.EndDate")}
-                    value={query.endDate}
-                    onChange={(endDate) => setQuery({ ...query, endDate })}
-                  />
-                </Group>
-              </Stack>
-            </Collapse>
-          </Box>
-          <Group gap={4} wrap="nowrap" align="flex-start" style={{ flexGrow: 0 }}>
-            <GamePatternMenu
-              active={activePresets}
-              customActive={query.customPattern != null}
-              onToggle={(preset) =>
-                setQuery({
-                  ...query,
-                  patterns: activePresets.includes(preset)
-                    ? activePresets.filter((entry) => entry !== preset)
-                    : [...activePresets, preset],
-                })
-              }
-              onCustom={() => setPatternEditorOpen(true)}
-            />
-            <GamePatternEditor
-              opened={patternEditorOpen}
-              value={query.customPattern}
-              onApply={(pattern) => setQuery({ ...query, customPattern: pattern })}
-              onClear={() => setQuery({ ...query, customPattern: undefined })}
-              onClose={() => setPatternEditorOpen(false)}
-            />
-            <IconAction
-              label={t("Databases.Game.SearchByPosition")}
-              pending={positionSearch.pending}
-              onClick={() =>
-                void positionSearch.open(
-                  file,
-                  databaseTitle || t("Databases.Game.SearchByPosition"),
-                )
-              }
+        <>
+          <Flex style={{ gap: 20 }} className={layoutClasses.searchRow}>
+            <Box
+              style={{ flexGrow: 1 }}
+              className={`${layoutClasses.searchFields} ${sideInputClasses.fields}`}
             >
-              <ScanSearch size="1rem" />
-            </IconAction>
-            <Indicator disabled={!hiddenFilterSet} size={8} offset={4}>
-              <IconAction
-                label={
-                  hiddenFilterSet
-                    ? t("Databases.Game.MoreOptionsFiltersSet")
-                    : t("Common.MoreOptions")
+              <Group grow>
+                <PlayerSearchInput
+                  value={query?.player1 ?? undefined}
+                  setValue={(value) => setQuery({ ...query, player1: value })}
+                  rightSection={
+                    <SideInput
+                      sides={query.sides!}
+                      setSides={(value) => setQuery({ ...query, sides: value })}
+                      role="player"
+                    />
+                  }
+                  label={t("Board.Database.Local.Player")}
+                  file={file}
+                  isField
+                />
+                <PlayerSearchInput
+                  value={query?.player2 ?? undefined}
+                  setValue={(value) => setQuery({ ...query, player2: value })}
+                  rightSection={
+                    <SideInput
+                      sides={query.sides!}
+                      setSides={(value) => setQuery({ ...query, sides: value })}
+                      role="opponent"
+                    />
+                  }
+                  label={t("Board.Database.Local.Opponent")}
+                  file={file}
+                  isField
+                />
+              </Group>
+            </Box>
+            <Group
+              gap={4}
+              wrap="nowrap"
+              align="center"
+              style={{ flexGrow: 0, alignSelf: "flex-end", height: "2.25rem" }}
+            >
+              <GamePatternMenu
+                active={activePresets}
+                customActive={query.customPattern != null}
+                onToggle={(preset) =>
+                  setQuery({
+                    ...query,
+                    patterns: activePresets.includes(preset)
+                      ? activePresets.filter((entry) => entry !== preset)
+                      : [...activePresets, preset],
+                  })
                 }
-                pressed={openedSettings}
-                onClick={() => toggleOpenedSettings()}
+                onCustom={() => setPatternEditorOpen(true)}
+              />
+              <GamePatternEditor
+                opened={patternEditorOpen}
+                value={query.customPattern}
+                onApply={(pattern) => setQuery({ ...query, customPattern: pattern })}
+                onClear={() => setQuery({ ...query, customPattern: undefined })}
+                onClose={() => setPatternEditorOpen(false)}
+              />
+              <IconAction
+                label={t("Databases.Game.SearchByPosition")}
+                pending={positionSearch.pending}
+                onClick={() =>
+                  void positionSearch.open(
+                    file,
+                    databaseTitle || t("Databases.Game.SearchByPosition"),
+                  )
+                }
               >
-                <EllipsisVertical size="1rem" />
+                <ScanSearch size="1rem" />
               </IconAction>
-            </Indicator>
-          </Group>
-        </Flex>
+              <Indicator disabled={!hiddenFilterSet} size={8} offset={4}>
+                <IconAction
+                  label={
+                    hiddenFilterSet
+                      ? t("Databases.Game.MoreOptionsFiltersSet")
+                      : t("Common.MoreOptions")
+                  }
+                  pressed={openedSettings}
+                  onClick={() => toggleOpenedSettings()}
+                >
+                  <EllipsisVertical size="1rem" />
+                </IconAction>
+              </Indicator>
+            </Group>
+          </Flex>
+          <GamePatternChips
+            active={activePresets}
+            customActive={query.customPattern != null}
+            onRemove={(preset) =>
+              setQuery({
+                ...query,
+                patterns: activePresets.filter((entry) => entry !== preset),
+              })
+            }
+            onRemoveCustom={() => setQuery({ ...query, customPattern: undefined })}
+          />
+          {patternIndex.state.kind === "running" && (
+            <Group gap="xs" mt="xs" wrap="nowrap" aria-live="polite">
+              <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
+                {t("Databases.Patterns.Indexing")}
+              </Text>
+              <Progress
+                size="sm"
+                style={{ flex: 1 }}
+                // Full and animated until the run reports its first figure.
+                value={patternIndex.state.progress || 100}
+                animated={!patternIndex.state.progress}
+                aria-label={t("Databases.Patterns.Indexing")}
+              />
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                loading={patternIndex.state.cancelPending}
+                onClick={patternIndex.cancel}
+              >
+                {t("Common.Cancel")}
+              </Button>
+            </Group>
+          )}
+          {patternIndex.state.kind === "failed" && (
+            <Text size="xs" c="danger" mt="xs">
+              {t("Databases.Patterns.IndexFailed")}
+            </Text>
+          )}
+          <Collapse in={openedSettings} mx={10}>
+            <Stack mt="md">
+              {/* Both headings read ELO; range1 follows the player and range2 the opponent. */}
+              <Group grow>
+                <InputWrapper
+                  label="ELO"
+                  labelElement="div"
+                  role="group"
+                  aria-label={t("Board.Database.Local.Player")}
+                >
+                  <EloRangeSlider
+                    thumbFromLabel={t("Board.Database.Local.Elo.Min")}
+                    thumbToLabel={t("Board.Database.Local.Elo.Max")}
+                    value={query.range1}
+                    onCommit={(value) => setQuery({ ...query, range1: value })}
+                  />
+                </InputWrapper>
+
+                <InputWrapper
+                  label="ELO"
+                  labelElement="div"
+                  role="group"
+                  aria-label={t("Board.Database.Local.Opponent")}
+                >
+                  <EloRangeSlider
+                    thumbFromLabel={t("Board.Database.Local.Elo.Min")}
+                    thumbToLabel={t("Board.Database.Local.Elo.Max")}
+                    value={query.range2}
+                    onCommit={(value) => setQuery({ ...query, range2: value })}
+                  />
+                </InputWrapper>
+              </Group>
+              <Select
+                label={t("Board.Database.Local.Result")}
+                value={query.outcome}
+                onChange={(value) =>
+                  setQuery({
+                    ...query,
+                    outcome: (value as Outcome | null) ?? undefined,
+                  })
+                }
+                clearable
+                placeholder={t("Common.PickValue")}
+                data={[
+                  { label: t("Board.Analysis.Tablebase.WhiteWins"), value: "1-0" },
+                  { label: t("Board.Analysis.Tablebase.BlackWins"), value: "0-1" },
+                  { label: t("Board.Analysis.Tablebase.Draw"), value: "1/2-1/2" },
+                ]}
+              />
+              <TournamentSearchInput
+                value={query.tournamentId ?? undefined}
+                setValue={(value) => setQuery({ ...query, tournamentId: value })}
+                file={file}
+              />
+              <Group grow>
+                <TextFilterInput
+                  label={t("Databases.Game.CommentContains")}
+                  value={query.comment}
+                  onCommit={(comment) => setQuery({ ...query, comment })}
+                />
+                <TextFilterInput
+                  label={t("Databases.Game.Annotator")}
+                  value={query.annotator}
+                  onCommit={(annotator) => setQuery({ ...query, annotator })}
+                  // The native filter splits the name at spaces and commas.
+                  isFilter={(text) => /[^\s,]/.test(text)}
+                />
+              </Group>
+              <Group>
+                <TextInput
+                  label={t("Databases.Patterns.EcoFrom")}
+                  maxLength={3}
+                  w="7rem"
+                  value={ecoFromDraft}
+                  onChange={(event) => setEcoFromDraft(event.currentTarget.value)}
+                  onBlur={commitEco}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") commitEco();
+                  }}
+                />
+                <TextInput
+                  label={t("Databases.Patterns.EcoTo")}
+                  maxLength={3}
+                  w="7rem"
+                  value={ecoToDraft}
+                  onChange={(event) => setEcoToDraft(event.currentTarget.value)}
+                  onBlur={commitEco}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") commitEco();
+                  }}
+                />
+              </Group>
+              <Group>
+                <PgnDateFilterInput
+                  label={t("Common.From")}
+                  placeholder={t("Common.StartDate")}
+                  value={query.startDate}
+                  onChange={(startDate) => setQuery({ ...query, startDate })}
+                />
+                <PgnDateFilterInput
+                  label={t("Common.To")}
+                  placeholder={t("Common.EndDate")}
+                  value={query.endDate}
+                  onChange={(endDate) => setQuery({ ...query, endDate })}
+                />
+              </Group>
+            </Stack>
+          </Collapse>
+        </>
       }
       table={
         <>

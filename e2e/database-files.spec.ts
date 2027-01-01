@@ -3057,18 +3057,32 @@ test.describe("database-files: labelled colour filters", () => {
                 "font-size",
                 surface.scale === "200" ? "32px" : "16px",
             );
-            const player = page.getByPlaceholder("Spieler", { exact: true });
-            const opponent = page.getByPlaceholder("Gegner", { exact: true });
+            const player = page.getByRole("textbox", { name: "Spieler", exact: true });
+            const opponent = page.getByRole("textbox", { name: "Gegner", exact: true });
             await expect(player).toBeVisible();
             await expect(opponent).toBeVisible();
+            await expect(page.locator("label", { hasText: /^Spieler$/ })).toBeVisible();
+            await expect(page.locator("label", { hasText: /^Gegner$/ })).toBeVisible();
             const playerBox = (await player.boundingBox())!;
             const opponentBox = (await opponent.boundingBox())!;
+            const moreOptions = page.getByRole("button", { name: "Weitere Optionen", exact: true });
+            const moreBox = (await moreOptions.boundingBox())!;
             if (surface.name === "desktop") {
                 expect(playerBox.y, "Usable fields retain one row").toBe(opponentBox.y);
+                const inputCenter = playerBox.y + playerBox.height / 2;
+                const buttonCenter = moreBox.y + moreBox.height / 2;
+                expect(
+                    Math.abs(buttonCenter - inputCenter),
+                    "Search action buttons centre vertically on the inputs",
+                ).toBeLessThanOrEqual(2);
             } else {
                 expect(opponentBox.y, "Narrow search rows stack the fields").toBeGreaterThanOrEqual(
                     playerBox.y + playerBox.height,
                 );
+                expect(
+                    moreBox.y,
+                    "Compact search action buttons wrap below the Opponent input",
+                ).toBeGreaterThanOrEqual(opponentBox.y + opponentBox.height);
             }
 
             const assertTypingSpace = async () => {

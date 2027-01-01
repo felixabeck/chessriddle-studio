@@ -60,7 +60,7 @@ export function PlayerSearchInput({
   setValue: (val: number | undefined) => void;
   /** The chosen player's name, `null` while the text names none. */
   onNameChange?: (name: string | null) => void;
-  /** A field of a dialog: `label` stands above it, where it stays once the field is filled. */
+  /** `label` stands above the field, where it stays once a player is chosen. */
   isField?: boolean;
   /** The dialog opens with the cursor in this field. */
   takesFocus?: boolean;
