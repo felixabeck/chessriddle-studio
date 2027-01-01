@@ -1199,6 +1199,22 @@ test("accounts-puzzles-engines: home summary retains mixed-case owner games afte
     await capture("home-summary-exact-player-account-selected");
 });
 
+/** The date slider's ends stand under the ends of the Ratings tab's curve. */
+async function expectSliderUnderCurve(ratings: Locator) {
+    const plot = (await ratings.locator(".recharts-cartesian-grid").boundingBox())!;
+    const ends = await ratings.getByRole("slider").evaluateAll((thumbs) =>
+        thumbs.map((thumb) => {
+            const box = thumb.getBoundingClientRect();
+            return box.x + box.width / 2;
+        }),
+    );
+    expect(Math.abs(ends[0] - plot.x)).toBeLessThan(1.5);
+    expect(Math.abs(ends[1] - (plot.x + plot.width))).toBeLessThan(1.5);
+}
+
+const yAxisLabels = (panel: Locator) =>
+    panel.locator(".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value");
+
 /** Alex's own card: three Lichess games, and a link to the FIDE record with its rating history. */
 async function openHomeLinkedToFide(
     page: Page,
@@ -1281,15 +1297,7 @@ test("accounts-puzzles-engines: home Ratings offers the linked FIDE history as a
     await assertNoHorizontalOverflow();
     await expect(ratings).toHaveScreenshot("home-ratings-fide-website.png");
     // The slider's ends lie under the curve's here too, where nothing pads the chart.
-    const plot = (await ratings.locator(".recharts-cartesian-grid").boundingBox())!;
-    const ends = await ratings.getByRole("slider").evaluateAll((thumbs) =>
-        thumbs.map((thumb) => {
-            const box = thumb.getBoundingClientRect();
-            return box.x + box.width / 2;
-        }),
-    );
-    expect(Math.abs(ends[0] - plot.x)).toBeLessThan(1.5);
-    expect(Math.abs(ends[1] - (plot.x + plot.width))).toBeLessThan(1.5);
+    await expectSliderUnderCurve(ratings);
 
     await ratings.getByRole("textbox", { name: "Website", exact: true }).click();
     await page.getByRole("option", { name: "Lichess", exact: true }).click();
@@ -1400,11 +1408,9 @@ test("accounts-puzzles-engines: the own games and rating charts show their axis 
         },
     });
     await page.goto("/accounts");
-    const expectWholeLabels = async (tab: "Overview" | "Ratings") => {
+    const expectUncutLabels = async (tab: "Overview" | "Ratings") => {
         const panel = page.getByRole("tabpanel", { name: tab, exact: true });
-        const labels = panel.locator(
-            ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
-        );
+        const labels = yAxisLabels(panel);
         await expect(labels.filter({ hasText: /^\d{4}$/ }).first()).toBeVisible();
         const cut = () =>
             labels.evaluateAll((texts) =>
@@ -1419,13 +1425,29 @@ test("accounts-puzzles-engines: the own games and rating charts show their axis 
         await expect.poll(cut).toEqual([]);
         await assertNoHorizontalOverflow();
     };
-    await expectWholeLabels("Overview");
+    await expectUncutLabels("Overview");
     await page.getByRole("tab", { name: "Ratings", exact: true }).click();
     // The tab starts on the time control with the most rated games.
     await expect(page.getByRole("textbox", { name: "Time control", exact: true })).toHaveValue(
         "Blitz",
     );
-    await expectWholeLabels("Ratings");
+    await expectUncutLabels("Ratings");
+    await expectSliderUnderCurve(page.getByRole("tabpanel", { name: "Ratings", exact: true }));
+});
+
+test("accounts-puzzles-engines: the own games chart counts a few games in whole numbers", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.clock.setFixedTime(new Date("2024-12-09T12:00:00Z"));
+    await page.setViewportSize({ width: 1440, height: 1600 });
+    // Three games in the only bar: a quarter of the axis would be 0.75 games.
+    await openHomeLinkedToFide(page, mockScenario);
+    const labels = yAxisLabels(page.getByRole("tabpanel", { name: "Overview", exact: true }));
+    await expect(labels.first()).toHaveText("0");
+    const texts = await labels.allTextContents();
+    expect(texts.length).toBeGreaterThan(2);
+    expect(texts.filter((text) => !/^\d+$/.test(text))).toEqual([]);
 });
 
 for (const corner of [
