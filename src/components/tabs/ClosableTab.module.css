@@ -50,6 +50,12 @@
   outline-offset: -2px;
 }
 
+/* Put the bar's --cf-surface-inset backing under the ring on an inactive hovered tab so all four
+ * sides stay >= 3:1 without clipping at the tab-strip edges. */
+.item:not(.selected) .main:focus-visible {
+  background: var(--cf-surface-inset);
+}
+
 .close {
   box-sizing: border-box;
   flex: none;
@@ -92,4 +98,11 @@
 .overflowing:not(.selected):hover .close,
 .overflowing:not(.selected):focus-within .close {
   opacity: 0.8;
+}
+
+/* Give the focused × button a --cf-surface-inset backing at full opacity (outranking the hover
+ * and base opacity rules) so the ring drawn inside the button stays >= 3:1 in every state. */
+.item .close:focus-visible {
+  background: var(--cf-surface-inset);
+  opacity: 1;
 }

@@ -125,7 +125,10 @@ and cards lg, and switches, segments and badges use full.
 
 Focus visibility is required. A focus outline is `--cf-ring` at full strength whatever the
 control's own colour, so it reads at 3:1 on the page, cards, inset blocks and hovered buttons, but
-in dark and Dim not on the top bar's `--cf-bar-hover`. Buttons, checkbox/switch, segments, and text
+in dark and Dim not on the top bar's `--cf-bar-hover`: a top-bar control that takes that fill
+either draws its ring outside the fill on `--cf-surface-inset` (`.barAction`) or puts a
+`--cf-surface-inset` backing under the ring drawn inside it (`.pinned`, `.main`, and `.close` at
+full opacity). Buttons, checkbox/switch, segments, and text
 fields retain their distinct focus treatments. Respect reduced motion and hover capability.
 Icon-only actions go through `IconAction`, dialogs through `AppModal`.
 

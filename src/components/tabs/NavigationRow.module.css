@@ -91,6 +91,11 @@
   outline-offset: -2px;
 }
 
+/* Put the bar's --cf-surface-inset backing under the inset ring when a hovered link has focus. */
+.pinned:not(.current):focus-visible {
+  background: var(--cf-surface-inset);
+}
+
 .current {
   background: var(--cf-background);
   color: var(--cf-foreground);
@@ -292,8 +297,9 @@
 }
 
 .barAction:focus-visible {
+  /* Drawn outside the fill on the --cf-surface-inset bar (2px fits in the 2.5px room inside .scrollGroup). */
   outline: 2px solid var(--cf-ring);
-  outline-offset: -2px;
+  outline-offset: 0;
 }
 
 .windowControls {
