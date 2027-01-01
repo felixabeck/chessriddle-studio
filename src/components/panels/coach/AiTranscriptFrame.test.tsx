@@ -101,7 +101,7 @@ function render(
           <AiTranscriptFrame
             conversationId={`c${conversation}`}
             isEmpty={lines.length === 0}
-            emptyText="empty"
+            emptyContent="empty"
             newestMessageId={newestMessageId}
             asked={asked}
             reading={reading}

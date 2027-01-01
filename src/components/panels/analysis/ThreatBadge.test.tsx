@@ -17,7 +17,7 @@ afterEach(async () => {
   root = host = undefined;
 });
 
-async function renderBadge(locale: "en-US" | "de-DE", compact: boolean) {
+async function renderBadge(locale: "en-US" | "de-DE") {
   installMatchMediaStub();
   const i18n = await catalogueI18n(locale);
   host = document.createElement("div");
@@ -27,7 +27,7 @@ async function renderBadge(locale: "en-US" | "de-DE", compact: boolean) {
     root!.render(
       <MantineProvider env="test">
         <I18nextProvider i18n={i18n}>
-          <ThreatBadge compact={compact} />
+          <ThreatBadge />
         </I18nextProvider>
       </MantineProvider>,
     ),
@@ -56,19 +56,11 @@ test.each([
 ] as const)(
   "%s badge names the mode and explains its evaluations on hover",
   async (locale, label, hint) => {
-    const badge = await renderBadge(locale, false);
+    const badge = await renderBadge(locale);
     expect(badge.textContent).toBe(label);
     expect(await hoverTooltip(badge)).toContain(hint);
   },
 );
-
-test("compact badge is an icon named by the mode with the same explanation", async () => {
-  const badge = await renderBadge("en-US", true);
-  expect(badge.getAttribute("role")).toBe("img");
-  expect(badge.getAttribute("aria-label")).toBe("Threat");
-  expect(badge.textContent).toBe("");
-  expect(await hoverTooltip(badge)).toContain("not the evaluation of the position");
-});
 
 test("every shipped catalogue translates both threat-mode strings", () => {
   const missing = shippedCatalogues().flatMap(({ locale, translation }) =>

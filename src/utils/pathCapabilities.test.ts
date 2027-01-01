@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { FileWorkspaceHandle, PathRef } from "@/bindings";
 import {
-    capabilityDisplayName,
     capabilityKey,
     databaseHandleSchema,
     fileWorkspaceHandleSchema,
@@ -22,11 +21,6 @@ describe("opaque capability projections", () => {
         expect(capabilityKey(pathRef("direct"))).toBe("direct");
         expect(capabilityKey(fileHandle("nested"))).toBe("nested");
         expect(fileWorkspaceKey(fileHandle("workspace"))).toBe("workspace");
-    });
-
-    test("keeps a trimmed display label and falls back only for whitespace", () => {
-        expect(capabilityDisplayName("  My games  ", "Fallback")).toBe("My games");
-        expect(capabilityDisplayName("   ", "Fallback")).toBe("Fallback");
     });
 });
 

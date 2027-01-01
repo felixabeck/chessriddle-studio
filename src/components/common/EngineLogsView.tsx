@@ -23,13 +23,6 @@ import { IconAction } from "./IconAction";
 
 export type LogsFilter = "all" | "gui" | "engine";
 
-export function truncatedLogCount(logs: EngineLog[]) {
-  return logs.reduce(
-    (count, log) => (log.type === "truncated" ? count + Number(log.value.droppedEntries) : count),
-    0,
-  );
-}
-
 function csvField(value: string): string {
   return `"${value.replaceAll('"', '""')}"`;
 }

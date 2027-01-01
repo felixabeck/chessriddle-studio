@@ -206,7 +206,6 @@ class BeforeUpdate extends Component<{ onBeforeUpdate: () => void; children: Rea
 export function AiTranscriptFrame({
   conversationId,
   isEmpty,
-  emptyText,
   emptyContent,
   asked,
   newestMessageId,
@@ -216,8 +215,7 @@ export function AiTranscriptFrame({
   /** The conversation shown: its reading position is kept for the window's lifetime. */
   conversationId: string;
   isEmpty: boolean;
-  emptyText?: string;
-  /** Optional custom empty-state content; defaults to `emptyText`. */
+  /** Optional custom empty-state content. */
   emptyContent?: ReactNode;
   /** When the newest running or waiting question was asked (`nextAsked`): a new one is shown. */
   asked: number | undefined;
@@ -414,11 +412,7 @@ export function AiTranscriptFrame({
     <ScrollArea ref={frame} className={classes.transcript} viewportRef={viewport}>
       <BeforeUpdate onBeforeUpdate={takeScrollBeforeUpdate}>
         {isEmpty ? (
-          (emptyContent ?? (
-            <Text className={classes.empty} c="dimmed">
-              {emptyText}
-            </Text>
-          ))
+          emptyContent
         ) : (
           <div
             ref={messages}

@@ -3,18 +3,8 @@ import i18n from "@/i18n";
 import equal from "fast-deep-equal";
 import { atom, type WritableAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
-import type {
-    AsyncStorage,
-    AsyncStringStorage,
-    SyncStorage,
-    SyncStringStorage,
-} from "jotai/vanilla/utils/atomWithStorage";
+import type { SyncStorage, SyncStringStorage } from "jotai/vanilla/utils/atomWithStorage";
 import { z } from "zod";
-import {
-    decodeCompressedOrJson,
-    deserializeStorageValue,
-    serializeStorageValue,
-} from "./store/debouncedStorage";
 import { reportPersistError } from "./persistError";
 import { storageErrorCause } from "./storageError";
 
@@ -224,46 +214,6 @@ export function createPreferenceStorage<Value>(
         schemaForDefault(initialValue) as z.ZodType<Value, z.ZodTypeDef, unknown>,
         storage,
     );
-}
-
-export function createAsyncZodStorage<Input, Output>(
-    schema: z.ZodType<Output, z.ZodTypeDef, Input>,
-    storage: AsyncStringStorage,
-): AsyncStorage<Output> {
-    return {
-        async getItem(key, initialValue) {
-            try {
-                const storedValue = await storage.getItem(key);
-                if (storedValue === null) {
-                    return initialValue;
-                }
-                const rawValue = decodeCompressedOrJson(storedValue);
-                if (rawValue === null) {
-                    throw new Error("unreadable persisted value");
-                }
-                const isLegacy = deserializeStorageValue(storedValue) === null;
-                const res = schema.safeParse(rawValue);
-                if (res.success) {
-                    if (isLegacy || !equal(rawValue, res.data)) {
-                        await this.setItem(key, res.data);
-                    }
-                    return res.data;
-                }
-                warn(`Invalid persisted value for ${key}`);
-                await this.setItem(key, initialValue);
-                return initialValue;
-            } catch {
-                warn(`Unable to read persisted value for ${key}`);
-                return initialValue;
-            }
-        },
-        async setItem(key, value) {
-            await storage.setItem(key, serializeStorageValue(value));
-        },
-        async removeItem(key) {
-            storage.removeItem(key);
-        },
-    };
 }
 
 const MAX_NOTICE_CONNECTIONS = 64;

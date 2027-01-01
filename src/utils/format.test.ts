@@ -14,7 +14,6 @@ import {
     formatReviewInterval,
     formatThemeLabel,
     formatTime,
-    getInitials,
     numberMoves,
     roundKeepSum,
 } from "./format";
@@ -176,17 +175,11 @@ describe("formatThemeLabel", () => {
     });
 });
 
-describe("capitalize and getInitials", () => {
+describe("capitalize", () => {
     test("capitalize uppercases only the first character", () => {
         expect(capitalize("knight")).toBe("Knight");
         expect(capitalize("eN")).toBe("EN");
         expect(capitalize("")).toBe("");
-    });
-
-    test("getInitials takes the first letter of every space-separated name", () => {
-        expect(getInitials("stockfish")).toBe("S");
-        expect(getInitials("magnus carlsen")).toBe("MC");
-        expect(getInitials("Jan-Krzysztof duda")).toBe("JD");
     });
 });
 

@@ -28,11 +28,6 @@ export function capabilityKey(handle: PathRef | NestedCapabilityHandle): string 
     return typeof handle.id === "string" ? handle.id : pathRefKey(handle.id);
 }
 
-/** Renderer fallback only; display metadata remains separate from an opaque capability. */
-export function capabilityDisplayName(displayName: string, fallback: string): string {
-    return displayName.trim() || fallback;
-}
-
 // Stryker disable all: Vitest proves these exported schemas directly, but the runner cannot
 // activate mutants created during ESM module initialization.
 export const pathRefSchema = z.object({ id: z.string().min(1) });
