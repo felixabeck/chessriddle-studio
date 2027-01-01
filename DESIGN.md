@@ -192,101 +192,82 @@ on a button, an info alert) are not identities and follow the table below.
 
 Every migrated icon imports from `lucide-react`, pinned exactly to `1.61.0`, the
 ChessRiddle version. The navigation row uses monochrome catalogue `ui` identities. The
-following table records the implemented mapping. Reference paths are relative to
-`chess-tactics-app/frontend/`. A source reference identifies the matched artwork
-and meaning. Entries marked closest by meaning have no exact reference slot.
+following table records the implemented mapping for action and utility slots (feature
+and section identities live in `src/components/common/iconCatalog.ts`).
 
-| ChessRiddle Studio slot | Lucide export | ChessRiddle web source or fallback |
-| --- | --- | --- |
-| Board, play and game tabs | `ChessKnight` | `shared/icon-catalog.json:664` |
-| Account and human opponent | `User` | `shared/icon-catalog.json:655` |
-| Library tab in the navigation row | `Library` | `shared/icon-catalog.json:790` |
-| Engines page item, local engine portraits and computer opponent | `Brain` | `web/src/components/analysis/EnginePanel.tsx:272` |
-| Settings and engine configuration | `Settings` | `shared/icon-catalog.json:793` |
-| Privacy category | `Shield` | `shared/icon-catalog.json:676` |
-| Puzzle tabs and puzzle file icon | `Puzzle` | `shared/icon-catalog.json:757` |
-| Endgames tab (the endgame trainer; its New Tab action shows the ⏳ emoji, ChessRiddle's `motif.endgame`) | `ChessKing` | Closest by meaning |
-| Tournament | `Trophy` | `shared/icon-catalog.json:721` |
-| Engine rating and engine download size | `Gauge`, `HardDriveDownload` | Closest by meaning |
-| Information and help | `Info` | `shared/icon-catalog.json:697` |
-| Analysis tabs and actions | `ScanSearch` | `web/src/components/analysis/AnalyzePuzzleButton.tsx:60` |
-| First, previous, next, last move | `ChevronFirst`, `ChevronLeft`, `ChevronRight`, `ChevronLast` | `web/src/components/analysis/ControlButtons.tsx:39`, `web/src/components/analysis/ControlButtons.tsx:48`, `web/src/components/analysis/ControlButtons.tsx:57`, `web/src/components/analysis/ControlButtons.tsx:66` |
-| Start and pause one or all engines | `Play`, `Pause` | `web/src/components/puzzle/MoveAnnouncerControls.tsx:149`, `web/src/components/puzzle/MoveAnnouncerControls.tsx:149` |
-| Delete move, game, file, database or account | `Trash2` | `web/src/components/puzzle/DeleteMoveAffordance.tsx:30` |
-| Line section in a repertoire | `SeparatorHorizontal` | Closest by meaning |
-| Close tab, cancel and clear session | `X` | `web/src/components/ui/Modal.tsx:188` |
-| Copy and copy confirmation | `Copy`, `Check` | `web/src/components/entityEditor/EntityEditorHeader.tsx:161`, `web/src/components/puzzle/MoveInputPanel.tsx:261` |
-| Challenge results: correct, incorrect and incomplete | `CircleCheckBig`, `CircleX`, `CircleEllipsis` | `web/src/components/puzzle/PuzzleFeedbackCard.tsx:61` |
-| Show and hide notation | `Eye`, `EyeOff` | `web/src/components/ui/PasswordField.tsx:57`, `web/src/components/ui/PasswordField.tsx:57` |
-| Search inputs | `Search` | `web/src/components/ui/SearchInput.tsx:60` |
-| Expand analysis or repertoire line | `ChevronDown` | `web/src/components/analysis/EngineAnalysisLines.tsx:188` |
-| Collapse repertoire line | `ChevronRight` | `web/src/components/analysis/VariationMoveList.tsx:142` |
-| Collapse all headings of a repertoire notation, or all side lines of any other; expand all side lines | `ChevronsDownUp`, `ChevronsUpDown` | Closest by meaning |
-| Lines from here (Repertoire panel) | `ListTree` | Closest by meaning |
-| Several replies (Repertoire panel) and confirming an entry | `GitFork`, `Check` | Closest by meaning; `Check` as in copy confirmation |
-| Promote variation or mainline | `ArrowUpRight` | `web/src/components/analysis/VariationMoveList.tsx:394` |
-| Back from database | `ArrowLeft` | `web/src/components/entityEditor/EntityEditorHeader.tsx:113` |
-| Next and previous database record, return to practice position | `ArrowRight`, `ArrowLeft` | `web/src/components/puzzle/ReviewActionDock.tsx:22`, `web/src/components/entityEditor/EntityEditorHeader.tsx:113` |
-| Rename and edit metadata | `Pencil` | `web/src/components/profile/ProfileHeader.tsx:71` |
-| Repertoire file and review | `BookBookmark` | Closest by meaning (ChessRiddle's `BookOpen` is homework) |
-| Coach (the AI chat) | `MessagesSquare` | Closest by meaning |
-| Start a new Coach conversation | `MessageSquarePlus` | Closest by meaning |
-| Insert a Coach line as a variation | `ListPlus` | Closest by meaning |
-| Upload engine portrait | `ImagePlus` | `web/src/components/feedback/FeedbackModal.tsx:396` |
-| Refresh account or engine logs | `RefreshCw` | `web/src/components/settings/AccountSettings.tsx:291` |
-| Reset keybindings or reload file | `RotateCcw` | `web/src/components/settings/SettingsSidebar.tsx:97` |
-| Error alerts | `AlertCircle` | `web/src/components/entityEditor/EntityAutosaveStatus.tsx:32` |
-| Authenticated account status | `CircleCheckBig` | Closest by meaning, reference success status uses the same icon in `web/src/components/history/AttemptHistoryItem.tsx:59` |
-| More actions | `Ellipsis` | `web/src/components/profile/ProfileActionsMenu.tsx:71` |
-| Engine drag and resize handles | `GripVertical` | `web/src/components/entityEditor/SortableReorderList.tsx:20` |
-| Application menu button (beside the ChessRiddle logo) and the all-tabs list | `ChevronDown` | Closest by meaning |
-| Application menu items (new tab, open file, save, save to database, accounts, engines, settings, View, Help, fullscreen, guide, ask the Coach, send feedback, about, exit) | `Plus`, `FolderOpen`, `Save`, `Database`, `User`, `Brain`, `Settings`, `AppWindow`, `CircleQuestionMark`, `Maximize`, `Info`, `MessagesSquare`, `MessageSquarePlus`, `Castle`, `LogOut` | Reuses each action's slot icon in this table; the View and Help submenus `AppWindow` and `CircleQuestionMark` closest by meaning, with `ChevronRight` at the right; About `Castle` and Fullscreen `Maximize` closest by meaning, Exit `LogOut` is `shared/icon-catalog.json:711` (`signOut`) |
-| Guide page tab and Guide menu item | `Info` | `shared/icon-catalog.json:714` (`guide`) |
-| Send feedback (Feedback button at the right end of the navigation row, and its menu entry) | `MessageSquarePlus` | `web/src/components/feedback/FeedbackButton.tsx:47` (`UI_ICONS.feedback`) |
-| Add an account | `UserPlus` | `shared/icon-catalog.json:700` |
-| Download account games | `Download` | `web/src/components/legal/WithdrawalFormLink.tsx:1` |
-| Practice streak | `Flame` | `shared/icon-catalog.json:763` |
-| Captured pawn and knight | `ChessPawn`, `ChessKnight` | `shared/icon-catalog.json:691`, `shared/icon-catalog.json:664` |
-| Take back a move and leave practice line | `Undo2` | Closest by meaning |
-| Swap players | `ArrowRightLeft` | Closest by meaning |
-| Join transposition and show variations | `Merge`, `Split` | Closest by meaning |
-| Show and hide comments | `MessageSquare`, `MessageSquareOff` | Closest by meaning |
-| Normal and table notation | `List`, `TableProperties` | Closest by meaning |
-| Annotate panel | `NotebookPen` | Closest by meaning |
-| Practice target and due badge | `Target` | Closest by meaning |
-| Threats | `Crosshair` | Closest by meaning |
-| Repertoire practice tab | `Dumbbell` | `shared/icon-catalog.json` `ui.training` |
-| Game Info tab | `Tags` | Closest by meaning (`Info` is the Guide) |
-| Pin and unpin engine | `Pin`, `PinOff` | Closest by meaning |
-| Stop engine | `Square` | Closest by meaning |
-| Generic engine selector | `ChevronsUpDown` | Closest by meaning |
-| Board snapshot | `Camera` | Closest by meaning, reference capture uses the same icon in `web/src/components/feedback/FeedbackModal.tsx:4` |
-| Disable position editing | `PencilOff` | Closest by meaning |
-| Erase drawings, save file and flip board | `Eraser`, `Save`, `ArrowUpDown` | Closest by meaning |
-| File, PGN and game report | `File`, `FileText` | Closest by meaning |
-| Export engine logs or a Library file | `FileOutput` | Closest by meaning |
-| Import notes into the notebook | `FileInput` | Closest by meaning, the counterpart of `FileOutput` |
-| Paste text into a notes import | `ClipboardPaste` | Closest by meaning |
-| Directory, open directory and move file | `Folder`, `FolderOpen`, `FolderSymlink` | Closest by meaning |
-| Database and empty database list | `Database`, `DatabaseX` | Closest by meaning |
-| External FIDE profile | `ExternalLink` | `web/src/components/puzzle/SourceGameLink.tsx:17` |
-| Advanced filters and log filter | `EllipsisVertical`, `ListFilter` | Closest by meaning |
-| Pattern filters of the game list (structures, endgames, game events, castling) | `Shapes` | Closest by meaning |
-| Empty engine logs | `Terminal` | Closest by meaning |
-| Repertoire start and Anarchy category | `Flag` | Closest by meaning |
-| Automatic, dark, dim and light theme | `Monitor`, `Moon`, `SunDim`, `Sun` | Closest by meaning |
-| Recent file time | `Clock` | Closest by meaning |
-| Account statistic increase and decrease | `ArrowUpRight`, `ArrowDownRight` | Closest by meaning |
-| Warning alert | `TriangleAlert` | Closest by meaning |
-| Expand and collapse a variation | `Plus`, `Minus` | Closest by meaning, numeric stepping uses the same icons in `web/src/components/entityEditor/EntityNumericStepper.tsx:4` |
-| Add game, tab, database or engine | `Plus` | Closest by meaning |
-| Ultra-bullet, bullet, blitz, rapid, classical and correspondence | `ChevronsRight`, `ChevronRight`, `Zap`, `Hourglass`, `Clock4`, `Send` | Closest by meaning for time controls (`Flame` is the streak) |
+| ChessRiddle Studio slot | Lucide export |
+| --- | --- |
+| Engine configuration and settings button | `Settings` |
+| Engine rating and engine download size | `Gauge`, `HardDriveDownload` |
+| Information and help | `Info` |
+| Analysis actions | `ScanSearch` |
+| First, previous, next, last move | `ChevronFirst`, `ChevronLeft`, `ChevronRight`, `ChevronLast` |
+| Start and pause one or all engines | `Play`, `Pause` |
+| Delete move, game, file, database or account | `Trash2` |
+| Line section in a repertoire | `SeparatorHorizontal` |
+| Close tab, cancel and clear session | `X` |
+| Copy and copy confirmation | `Copy`, `Check` |
+| Challenge results: correct, incorrect and incomplete | `CircleCheckBig`, `CircleX`, `CircleEllipsis` |
+| Show and hide notation | `Eye`, `EyeOff` |
+| Search inputs | `Search` |
+| Expand analysis or repertoire line | `ChevronDown` |
+| Collapse repertoire line | `ChevronRight` |
+| Collapse all headings of a repertoire notation, or all side lines of any other; expand all side lines | `ChevronsDownUp`, `ChevronsUpDown` |
+| Lines from here (Repertoire panel) | `ListTree` |
+| Confirming an entry (Repertoire panel) | `Check` |
+| Promote variation or mainline | `ArrowUpRight` |
+| Back from database | `ArrowLeft` |
+| Next and previous database record, return to practice position | `ArrowRight`, `ArrowLeft` |
+| Rename and edit metadata | `Pencil` |
+| Start a new Coach conversation | `MessageSquarePlus` |
+| Insert a Coach line as a variation | `ListPlus` |
+| Upload engine portrait | `ImagePlus` |
+| Refresh account or engine logs | `RefreshCw` |
+| Reset keybindings or reload file | `RotateCcw` |
+| Error alerts | `AlertCircle` |
+| Authenticated account status | `CircleCheckBig` |
+| More actions | `Ellipsis` |
+| Engine drag and resize handles | `GripVertical` |
+| Application menu button (beside the ChessRiddle logo) and the all-tabs list | `ChevronDown` |
+| Application menu items (new tab, open file, save, save to database, View, Help, submenu chevron, fullscreen, about, exit) | `Plus`, `FolderOpen`, `Save`, `Database`, `AppWindow`, `CircleQuestionMark`, `ChevronRight`, `Maximize`, `Castle`, `LogOut` |
+| Add an account | `UserPlus` |
+| Download account games | `Download` |
+| Take back a move and leave practice line | `Undo2` |
+| Swap players | `ArrowRightLeft` |
+| Join transposition and show variations | `Merge`, `Split` |
+| Show comments | `MessageSquare` |
+| Normal and table notation | `List`, `TableProperties` |
+| Annotate panel | `NotebookPen` |
+| Practice target and due badge | `Target` |
+| Threats | `Crosshair` |
+| Stop engine | `Square` |
+| Generic engine selector | `ChevronsUpDown` |
+| Board snapshot | `Camera` |
+| Disable position editing | `PencilOff` |
+| Erase drawings, save file and flip board | `Eraser`, `Save`, `ArrowUpDown` |
+| File, PGN and game report | `File`, `FileText` |
+| Export engine logs or a Library file | `FileOutput` |
+| Import notes into the notebook | `FileInput` |
+| Paste text into a notes import | `ClipboardPaste` |
+| Directory, open directory and move file | `Folder`, `FolderOpen`, `FolderSymlink` |
+| Empty database list | `DatabaseX` |
+| External FIDE profile | `ExternalLink` |
+| Advanced filters and log filter | `EllipsisVertical`, `ListFilter` |
+| Pattern filters of the game list (structures, endgames, game events, castling) | `Shapes` |
+| Empty engine logs | `Terminal` |
+| Repertoire start and Anarchy category | `Flag` |
+| Automatic, dark, dim and light theme | `Monitor`, `Moon`, `SunDim`, `Sun` |
+| Recent file time | `Clock` |
+| Account statistic increase and decrease | `ArrowUpRight`, `ArrowDownRight` |
+| Warning alert | `TriangleAlert` |
+| Expand a variation | `Plus` |
+| Add game, tab, database or engine | `Plus` |
 
 Existing rendered sizes are retained for this import and JSX migration, including
 compact 12–14px slots. This follows Phase 2's explicit
 size-preservation constraint. ChessRiddle's reference uses 16px inline controls
-(`web/src/app/globals.css:1077`) and 20px medium/large icon buttons
-(`web/src/components/ui/IconButton.tsx:10`). Lucide's default stroke width is 2,
+(`chess-tactics-app/frontend/web/src/app/globals.css`) and 20px medium/large icon buttons
+(`chess-tactics-app/frontend/web/src/components/ui/IconButton.tsx`). Lucide's default stroke width is 2,
 and explicit Tabler stroke props are replaced with `strokeWidth={2}`. Sizes can
 be reconciled separately when layout changes are authorised.
 

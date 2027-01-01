@@ -21,9 +21,7 @@ type ChangeValence = "better" | "worse" | "neutral";
  * or red on the arrow for better or worse. A change that rounds to zero at the shown precision is
  * neutral and takes a dash. The spoken and hover text names direction and judgement in words.
  *
- * The dash is drawn in CSS. lucide's `Minus` is otherwise used only by the board route; importing
- * it here moves it into a chunk both routes load, which put the board route 51 bytes over its
- * transfer budget (measured 2026-11-28: 620,051 of 620,000 gzip bytes).
+ * The dash is drawn in CSS: a plain horizontal stroke needs no icon.
  */
 export function ChangeMark({
   delta,
