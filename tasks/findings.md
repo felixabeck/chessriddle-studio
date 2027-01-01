@@ -45312,7 +45312,7 @@ Fixed in f87bc26a9: zh-TW now calls Studio's Library 妫嬪韩 everywhere (璩囨枡搴
 
 ### Two sentences built around a link are broken in many languages, and one sends the player to a "Users" page that does not exist
 
-* **ID:** f-20261230-97 路 **Status:** open 路 **Area:** i18n 路 **Root:** - 路 **Entry:** inline 路 **Blocked:** none
+* **ID:** f-20261230-97 路 **Status:** handled 路 **Area:** i18n 路 **Root:** - 路 **Entry:** inline 路 **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/panels/database/ExplorerBody.tsx:155-161; src/components/panels/database/NoDatabaseWarning.tsx:9-17; src/components/common/GameInfo.tsx:192-226; src/components/panels/database/ExplorerHeader.tsx:407 (second use of Board.Database.SelectReference); src/translation/en-US.json:280, :3036, :3143
@@ -45321,6 +45321,9 @@ Fixed in f87bc26a9: zh-TW now calls Studio's Library 妫嬪韩 everywhere (璩囨枡搴
 * **Fix direction:** (1) and (2): one key per sentence with a link tag through Trans, as src/components/panels/analysis/ReportModal.tsx:431 does; in (1) name the page with the word of SideBar.Accounts. (3): make it a label that needs no case, "Opening for: White", as Turkish, Hindi and Japanese already have it; the same text is the aria-label of the choice. Delete Board.Database.ExplorerAuthRequired1 and 2, Board.Database.NoReference2 and 3 and Home.Accounts.Users in all catalogues; keep Board.Database.SelectReference, the placeholder of the source choice. src/components/panels/database/DatabasePanel.test.tsx looks for Board.Database.NoReference1, which stays.
 * **Proof:** The three texts read as whole sentences in Italian, French, Russian and Turkish; the link opens Accounts; a search for the deleted keys is empty and pnpm i18n:check is green.
 * **Prior art:** None by mechanism.
+
+Fixed in 3f39b7ad8. Replaced the split link sentences in ExplorerBody.tsx and NoDatabaseWarning.tsx with single <Trans t={t} ...> keys (Board.Database.ExplorerAuthRequired using each locale's SideBar.Accounts word inside <accountsLink>, and Board.Database.NoReferenceAction using <libraryLink>), updated GameInfo.OpeningFor to a colon-terminated case-neutral label across all 20 locales, deleted the 5 obsolete keys (Board.Database.ExplorerAuthRequired1/2, Board.Database.NoReference2/3, Home.Accounts.Users) while keeping Board.Database.NoReference1 and Board.Database.SelectReference, updated DatabasePanel.test.tsx, and added real-component + live-locale-switch tests in src/translation/linkSentences.test.tsx. Rebased onto origin/master 04e108a20; the translation and component patches are identical to dbd7eb723. Re-verified: vitest linkSentences + DatabasePanel 227/227, pnpm i18n:check passed for 20 locales, pnpm checks:pre-review passed.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"cf77d6b2f25e736379c0a44b6f3553efb2f8af65e867d83dc135e495666d8001","header_sha256":"a3edbe1cad7f88e4787dfbde1ee64d897def66513685b2e39f594cef95039508","header_status":"handled","input_sha256":"ac707c260b976cbf2c9f89aee29c28998afbb4085227626ad455db318981e35e","kind":"mutation-receipt","operation":"c4f147a36876647850b25bc6bd712c7a46c0292d38f502fc011f4c01c611b7e7","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-97"],"target":"f-20261230-97","v":1} -->
 
 ### Failures are shown in English in every language: "I/O failure" in notices, the book reader and save dialogs, and the refused merge of two players
 
