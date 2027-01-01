@@ -45536,7 +45536,7 @@ Fixed in f87bc26a9: zh-TW now calls Studio's Library 妫嬪韩 everywhere (璩囨枡搴
 
 ### The localization document leaves out two speech lists a new language needs and gives wrong advice on texts equal to English
 
-* **ID:** f-20261230-115 路 **Status:** open 路 **Area:** docs-agent-config 路 **Root:** - 路 **Entry:** inline 路 **Blocked:** none
+* **ID:** f-20261230-115 路 **Status:** handled 路 **Area:** docs-agent-config 路 **Root:** - 路 **Entry:** inline 路 **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** docs/localization.md:5, :16 and :19
@@ -45545,6 +45545,9 @@ Fixed in f87bc26a9: zh-TW now calls Studio's Library 妫嬪韩 everywhere (璩囨枡搴
 * **Fix direction:** Line 16, last sentence: "A text equal to the English one fails `pnpm i18n:check`: reword it, or, when the word really is the same, add it to `sameAsEnglish` in `scripts/i18n-completeness.mjs`." Line 19, add: "For reading Coach answers aloud, add the language to `src-tauri/src/speech/language.rs` and its words to `src/utils/coach/answerSpeech.ts`." Line 5: say that product names are exempt only in the files listed in `productIdentitySources` in `scripts/check-untranslated-jsx.mjs`.
 * **Proof:** The document names src-tauri/src/speech/language.rs, src/utils/coach/answerSpeech.ts and sameAsEnglish, and a search for the Dutch and Ukrainian codes outside catalogues, topics and tests finds no other list a new language needs. Read from source.
 * **Prior art:** None for these points.
+
+Updated `docs/localization.md` in 1dded2201b: scoped product-name exemptions to `productIdentitySources` in `scripts/check-untranslated-jsx.mjs`, documented `sameAsEnglish` (`<locale>:<key>`) and `untranslatedTechnicalTerm` in `scripts/i18n-completeness.mjs` under step 2, and added unconditional step 6 for Coach answer speech (`LANGUAGES` in `src-tauri/src/speech/language.rs`, Piper voice registration via `engines/speech/catalog/sources.tsv` and `docs/catalog-databases.md`, and `ABBREVIATIONS`/`TIME_WORDS`/`COACH_VOCABULARIES` in `src/utils/coach/answerSpeech.ts`). Proof: verified all referenced paths, symbols and headings against live source; ripgrep search for Dutch/Ukrainian codes (`nl-NL`, `uk-UA`, `nl_NL`, `uk_UA`, `Nld`, `Ukr`, bare `nl`/`uk` keys/strings) across `src/`, `src-tauri/`, `scripts/`, `engines/` and `i18next.config.ts` confirmed no other Studio language list is missing (only `WEBSITE_LANGUAGES` in `src-tauri/src/chessriddle_training/explanation.rs`, which mirrors website explanation languages); `pnpm checks:pre-review` and all four Claude Code pre-commit lenses approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d7388326cceb1a09fb87dbccea1fa6bf6fc8766c9a81fa42bd3be751762a8d64","header_sha256":"00cce64b6a2ebaf9243604798bd5fe197d91f06c4b7fa7632599f1dbc0c00ade","header_status":"handled","input_sha256":"64143f66413c046da4214fce23d33bb36dadbc52c7ab05eab22756fdc43ebace","kind":"mutation-receipt","operation":"df22c8cd4f806b78f5a7c8dacc35677e33165d9623660aa54742c1eb0e7a855e","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-115"],"target":"f-20261230-115","v":1} -->
 
 ### Dialogs that the board or the app opens for a panel in the second window appear in the main window
 
