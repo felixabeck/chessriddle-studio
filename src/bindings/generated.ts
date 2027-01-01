@@ -5077,7 +5077,7 @@ export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; mess
  */
 playersFacedEachOther?: boolean | null; 
 /**
- * A file or folder is not there, and `message` is only the label of an I/O error.
+ * The I/O error says that the file or folder is not there.
  */
 missingEntry?: boolean | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
