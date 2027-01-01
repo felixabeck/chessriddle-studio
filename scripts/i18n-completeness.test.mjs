@@ -93,4 +93,22 @@ describe("i18n completeness gate", () => {
       "pl-PL:Files.Remove_chapter_few: missing translation",
     ]);
   });
+
+  test("fails when zh-TW contains Simplified-only characters, including Big5-present ones", () => {
+    const catalogues = completeCatalogues();
+    catalogues["zh-TW"].translation["Common.Cancel"] = "恢复网络确认于气氛惊喜干扰着法开局库";
+    catalogues["zh-CN"].translation["Common.Cancel"] = "恢复网络确认于气氛惊喜干扰着法开局库";
+
+    expect(checkCatalogues(catalogues)).toEqual([
+      "zh-TW:Common.Cancel: simplified Chinese character(s) (复网络确认于气惊扰着开库)",
+    ]);
+  });
+
+  test("accepts Traditional Chinese characters in zh-TW, including valid shared characters", () => {
+    const catalogues = completeCatalogues();
+    catalogues["zh-TW"].translation["Common.Cancel"] =
+      "后翼占比了結干擾厘兵限制意志宿舍風采人云亦云茶几范氏拮据批准沉默";
+
+    expect(checkCatalogues(catalogues)).toEqual([]);
+  });
 });
