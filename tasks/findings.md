@@ -46039,7 +46039,7 @@ Fixed in 1976e6fc2: passed isField to both PlayerSearchInput fields in GameTable
 
 ### After a dependency patch is swapped, vitest can load the old and the new package side by side
 
-* **ID:** f-20270101-01 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270101-01 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 8b6d4e3d-5472-49e5-aa28-9263c241bed8
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-31, drain session for f-20261230-36
@@ -46049,6 +46049,9 @@ Fixed in 1976e6fc2: passed isField to both PlayerSearchInput fields in GameTable
 * **Not reproduced:** A green run on the old patch followed by the change to the new one (what a pull does) stayed green, 345 tests. Why that order differs was not found out.
 * **Fix direction:** Add the text of `pnpm-lock.yaml` to the cache key, as tsconfig already is, with a test beside "Vitest cache key includes config-level transform inputs" in `scripts/vite-worker-budget.test.mjs`. Repeat the revert above to prove it.
 * **Prior art:** f-20261220-05 (handled) repaired another stale entry of the same cache, for `import.meta.glob`.
+
+Fixed in b6610b1da (vite.config.ts) by exporting readLockfileText(rootDir) (preferring node_modules/.pnpm/lock.yaml with fallback to pnpm-lock.yaml) and hashing its contents with SHA-256 into createVitestCacheKeyPlugin's per-entry cache key. Root cause in Vitest 4.1.0 (cli-api.DuT9iuvY.js): ensureCacheIntegrity clears the cache on lockfile change via clearCache(false), which deletes _metadata.json without rewriting it in that run, so a subsequent switch (A -> B -> A) finds no metadata, writes A's hash, and retains B's cached entries (which also explains why a single A -> B switch did not reproduce). Rebased onto origin/master 99ffea584; the patch is identical to d102dd208. Re-verified: scripts/vite-worker-budget.test.mjs 7/7 and pnpm checks:pre-review passed.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"43e9f94407ae5c8fa281b7ed76353bc9b5037181d5baecd81f8b449b3f5e0ec6","header_sha256":"72d9e66332781d0586717eda2b1b68d29334696d92ebdb3101d752ba15ed8a34","header_status":"handled","input_sha256":"b5a93aa4b329a06352f14d0692052661f14a4efc6025f8b67112449f6e8ac0b6","kind":"mutation-receipt","operation":"8d9ffb81ebcb8c458458b8b845e47f0862dc8d169c00e4b1368ff1f1031444d7","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-01"],"target":"f-20270101-01","v":1} -->
 
 ---
 
