@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: 8d65c43b89f3de20bcca3f409ab3ad2ae73b202663c5e0bc8638b5a505d551c8
+# agent-kit-sha256: 228fe9fd413ab6ca8b4c496de85cfdbd6ecccb9631fd2d6c8c0a988af48cf796
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -1638,7 +1638,7 @@ class CommandContext:
         return self.explicit_ledger or self.explicit_decisions
 
 
-# ==== src/findings/gitio.py: Git reads for ledger commands, and paths relative to the repository.
+# ==== src/findings/gitio.py: Git reads and commit creation for ledger commands, and repository-relative paths.
 
 TREE_LEDGER_SYMLINK_LIMIT = 16
 
@@ -1783,6 +1783,34 @@ def _git_for_ledger_env(
 def _git_failure_detail(result: subprocess.CompletedProcess[str]) -> str:
     detail = (result.stderr or result.stdout).strip().replace("\n", "; ")
     return detail or f"git exited {result.returncode} without a diagnostic"
+
+
+def _commit_tree(
+    root: Path, tree: str, parent: str, message: str,
+    identity: Mapping[str, str] | None = None,
+) -> str:
+    """Create a one-parent commit, signed when `commit.gpgsign` asks for it, and move no ref.
+
+    `identity` holds `GIT_AUTHOR_*` and `GIT_COMMITTER_*` values to keep from another commit.
+    """
+    signing = _git_for_ledger(root, "config", "--type=bool", "--get", "commit.gpgsign")
+    if signing.returncode not in {0, 1}:
+        raise LedgerError(f"commit.gpgsign read failed: {_git_failure_detail(signing)}")
+    signing_args = ["-S"] if signing.stdout.strip() == "true" else []
+    commit = _git_for_ledger_env(
+        root,
+        {**os.environ, **(identity or {}), "SSH_ASKPASS_REQUIRE": "never"},
+        "commit-tree",
+        tree,
+        *signing_args,
+        "-p",
+        parent,
+        stdin=message,
+        start_new_session=True,
+    )
+    if commit.returncode != 0:
+        raise LedgerError(f"commit-tree failed: {_git_failure_detail(commit)}")
+    return commit.stdout.strip()
 
 
 def _head_file_mode(root: Path, commit: str, relative: str) -> str:
@@ -7810,26 +7838,11 @@ def _publish_ledger_commit(
     """Create the commit, move the branch to it and refresh the real index."""
     intent, root = attempt.intent, attempt.root
     tree, modes_blobs = _hooked_ledger_tree(attempt, old_head)
-    signing = _git_for_ledger(root, "config", "--type=bool", "--get", "commit.gpgsign")
-    if signing.returncode not in {0, 1}:
-        raise _CommitStopped(f"commit.gpgsign read failed: {_git_failure_detail(signing)}")
-    signing_args = ["-S"] if signing.stdout.strip() == "true" else []
-    commit_environment = dict(os.environ)
-    commit_environment["SSH_ASKPASS_REQUIRE"] = "never"
-    commit = _git_for_ledger_env(
-        root,
-        commit_environment,
-        "commit-tree",
-        tree,
-        *signing_args,
-        "-p",
-        old_head,
-        stdin=(intent.subject or "docs(findings): commit the verified ledger bytes") + "\n",
-        start_new_session=True,
-    )
-    if commit.returncode != 0:
-        raise _CommitStopped(f"commit-tree failed: {_git_failure_detail(commit)}")
-    new_head = commit.stdout.strip()
+    subject = intent.subject or "docs(findings): commit the verified ledger bytes"
+    try:
+        new_head = _commit_tree(root, tree, old_head, subject + "\n")
+    except LedgerError as exc:
+        raise _CommitStopped(str(exc)) from exc
     head_ref = _git_for_ledger(root, "symbolic-ref", "-q", "HEAD")
     if head_ref.returncode != 0 or not head_ref.stdout.strip():
         raise _CommitStopped("detached HEAD cannot receive an exact ledger commit")
@@ -14530,6 +14543,9 @@ def cmd_set_trailer(ctx: CommandContext, args: argparse.Namespace) -> int:
 # ==== src/findings/renumber.py: Re-allocate colliding unpublished ids before a replay.
 
 RENUMBER_RECONCILIATION_NAME = "findings-renumber-pending.json"
+# No `.env*` file is read, at any depth, nor any file below a `.env*` directory.
+RENUMBER_UNREAD_PATHSPECS = (":(exclude,glob)**/.env*", ":(exclude,glob)**/.env*/**")
+RENUMBER_IDENTITY_RE = re.compile(r"(?P<name>.*?) ?<(?P<email>[^<>]*)> (?P<date>\d+ [+-]\d+)")
 
 
 class RenumberCheckoutInconsistent(LedgerError):
@@ -14897,20 +14913,27 @@ def _renumber_validate(texts: dict[str, str], root: Path) -> None:
 def _renumber_tree_has_ids(
     root: Path, commit: str, mapping: Mapping[str, str], paths: set[str] | None = None
 ) -> str | None:
-    tree = _allocation_git(root, "ls-tree", "-r", "-z", commit).stdout
+    """Name a file of `commit`, among `paths` if given, that cites an id of `mapping`.
+
+    One `git grep` reads the tree, so the process count does not follow the file count.
+    """
+    if paths is not None and not paths:
+        return None
+    found = _git_for_ledger_bytes(
+        root, "grep", "-l", "-z", "-F", "--no-color", "--no-recurse-submodules",
+        *(argument for identifier in mapping for argument in ("-e", identifier)), commit, "--",
+        *(f":(literal){path}" for path in sorted(paths or ())), *RENUMBER_UNREAD_PATHSPECS,
+    )
+    # An unreadable blob leaves only a diagnostic: git still exits as if nothing matched.
+    if found.returncode not in {0, 1} or found.stderr:
+        detail = found.stderr.decode("utf-8", errors="replace").strip()
+        raise LedgerError(f"could not inspect {commit}: {detail or f'git grep exited {found.returncode}'}")
     pattern = re.compile(rb"(?<![A-Za-z0-9_-])(?:" + b"|".join(value.encode() for value in mapping) + rb")(?![A-Za-z0-9_-])")
-    for record in tree.split("\0"):
+    for record in found.stdout.split(b"\0"):
         if not record:
             continue
-        fields, path = record.split("\t", 1)
-        if paths is not None and path not in paths:
-            continue
-        _mode, kind, blob = fields.split()
-        if kind != "blob":
-            continue
-        if any(part.startswith(".env") for part in Path(path).parts):
-            continue
-        content = _git_for_ledger_bytes(root, "cat-file", "blob", blob)
+        path = os.fsdecode(record.removeprefix(commit.encode() + b":"))
+        content = _git_for_ledger_bytes(root, "cat-file", "blob", f"{commit}:{path}")
         if content.returncode:
             raise LedgerError(f"could not inspect {commit}:{path}")
         if pattern.search(content.stdout):
@@ -14918,16 +14941,38 @@ def _renumber_tree_has_ids(
     return None
 
 
-def _renumber_object(root: Path, kind: str, content: bytes) -> str:
-    result = _git_for_ledger_env(root, dict(os.environ), "hash-object", "-w", "-t", kind, "--stdin", stdin=content)
+def _renumber_write_blob(root: Path, content: bytes) -> str:
+    result = _git_for_ledger_env(root, dict(os.environ), "hash-object", "-w", "-t", "blob", "--stdin", stdin=content)
     if result.returncode:
-        raise LedgerError(f"could not write rewritten {kind}: {result.stderr.decode('utf-8', errors='replace').strip()}")
+        raise LedgerError(f"could not write rewritten blob: {result.stderr.decode('utf-8', errors='replace').strip()}")
     return result.stdout.decode("ascii").strip()
+
+
+def _renumber_identity(headers: Mapping[str, str]) -> dict[str, str]:
+    """The author and committer of a commit's headers as the variables `commit-tree` reads."""
+    identity = {}
+    for role in ("author", "committer"):
+        match = RENUMBER_IDENTITY_RE.fullmatch(headers.get(role, ""))
+        if match is None:
+            raise LedgerError(f"could not read the {role} of a commit in the unpublished range")
+        variable = f"GIT_{role.upper()}"
+        identity.update({f"{variable}_NAME": match["name"], f"{variable}_EMAIL": match["email"],
+                         f"{variable}_DATE": f"@{match['date']}"})
+    return identity
 
 
 def _renumber_commit(
     root: Path, commit: str, parent: str, texts: dict[str, str], mapping: Mapping[str, str]
 ) -> str:
+    original = _git_for_ledger_bytes(root, "cat-file", "commit", commit)
+    if original.returncode:
+        raise LedgerError(f"could not read commit {commit}")
+    raw_headers, original_message = original.stdout.decode("utf-8").split("\n\n", 1)
+    headers = dict(line.split(" ", 1) for line in raw_headers.split("\n") if not line.startswith(" "))
+    message = "\n".join(_renumber_local_line(line, mapping) for line in original_message.split("\n"))
+    if not texts and message == original_message and headers["parent"] == parent:
+        # Nothing before or in this commit changed, so it keeps its own signature.
+        return commit
     with tempfile.TemporaryDirectory(prefix="findings-renumber-") as scratch:
         environment = {**os.environ, "GIT_INDEX_FILE": str(Path(scratch) / "index")}
         result = _git_for_ledger_env(root, environment, "read-tree", commit)
@@ -14937,7 +14982,7 @@ def _renumber_commit(
             entry = _head_file_blob_entry(root, commit, relative, strict=True)
             if entry is None:
                 continue
-            blob = _renumber_object(root, "blob", text.encode("utf-8"))
+            blob = _renumber_write_blob(root, text.encode("utf-8"))
             result = _git_for_ledger_env(root, environment, "update-index", "--cacheinfo", f"{entry[0]},{blob},{relative}")
             if result.returncode:
                 raise LedgerError(_git_failure_detail(result))
@@ -14945,28 +14990,7 @@ def _renumber_commit(
         if result.returncode:
             raise LedgerError(_git_failure_detail(result))
         tree = result.stdout.strip()
-    original_commit = _git_for_ledger_bytes(root, "cat-file", "commit", commit)
-    if original_commit.returncode:
-        raise LedgerError(f"could not read commit {commit}")
-    raw = original_commit.stdout.decode("utf-8")
-    headers, message = raw.split("\n\n", 1)
-    rewritten_headers = []
-    drop_continuation = False
-    for line in headers.splitlines():
-        if line.startswith(" "):
-            if not drop_continuation:
-                rewritten_headers.append(line)
-            continue
-        drop_continuation = line.startswith(("gpgsig ", "gpgsig-sha256 ", "mergetag "))
-        if drop_continuation:
-            continue
-        if line.startswith("tree "):
-            line = f"tree {tree}"
-        elif line.startswith("parent "):
-            line = f"parent {parent}"
-        rewritten_headers.append(line)
-    message = "\n".join(_renumber_local_line(line, mapping) for line in message.split("\n"))
-    return _renumber_object(root, "commit", ("\n".join(rewritten_headers) + "\n\n" + message).encode("utf-8"))
+    return _commit_tree(root, tree, parent, message, _renumber_identity(headers))
 
 
 def _renumber_expect_head(root: Path, branch_ref: str, old_tip: str) -> None:
@@ -15051,8 +15075,9 @@ def renumber_unpublished(
         for commit in commits:
             changed.update(_allocation_git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", parent, commit).stdout.rstrip("\0").split("\0"))
             parent = commit
-        changed.difference_update(MERGE_DRIVER_LEDGERS)
-        for commit in [base, *commits]:
+        # An empty commit lists no path, which the split above reads as "".
+        changed.difference_update({"", *MERGE_DRIVER_LEDGERS})
+        for commit in commits:
             cited_path = _renumber_tree_has_ids(root, commit, mapping, changed)
             if cited_path is not None:
                 raise LedgerError(f"colliding id occurs in changed non-ledger path: {cited_path}")
