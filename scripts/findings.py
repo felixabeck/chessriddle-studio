@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: b0745c68973253adf9619d0ad5d6764862123876c5291f608ec337f43c8e151d
+# agent-kit-sha256: 8d65c43b89f3de20bcca3f409ab3ad2ae73b202663c5e0bc8638b5a505d551c8
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -6714,6 +6714,75 @@ def _pure_insertions(base: list[str], side: list[str]) -> dict[int, list[str]] |
     return blocks
 
 
+def _entry_segments(lines: list[str]) -> tuple[list[str], list[int]]:
+    """Cut ``lines`` at every entry heading: the entry ids and the segment bounds.
+
+    The first segment is the text before the first entry, with an empty id.
+    ``bounds`` has one more item than ``ids``: segment ``n`` is
+    ``lines[bounds[n]:bounds[n + 1]]``. A cut only decides which lines are
+    compared with each other. The diff stays correct wherever it falls, so a
+    heading quoted inside a code fence may be cut too.
+    """
+    ids, bounds = [""], [0]
+    for index, line in enumerate(lines):
+        if not line.startswith(ENTRY_MARKER):
+            continue
+        match = DECISION_RE.match(line)
+        if match is None:
+            probe = index + 1
+            while probe < len(lines) and not lines[probe].strip():
+                probe += 1
+            match = HEADER_RE.match(lines[probe]) if probe < len(lines) else None
+        if match is None:
+            continue
+        ids.append(match["id"])
+        bounds.append(index)
+    return ids, [*bounds, len(lines)]
+
+
+def _line_edits(base: list[str], side: list[str]) -> list[tuple[int, int, int, int]]:
+    """Return the changed ranges ``(base start, base end, side start, side end)``.
+
+    A line diff of two whole ledgers costs the square of their length (28 s for
+    93,000 lines, f-20261231-02). Entries are therefore aligned by id first, and
+    lines are compared only inside the entries that differ. Added or removed
+    entries are compared together with the entry before them, which holds the
+    separator lines above them. The common start is matched first, as
+    ``_pure_insertions`` does, so that both sides align repeated lines alike.
+    The common end is left to the line diff: cutting it off as well made merges
+    conflict that the whole-file diff accepted.
+    """
+    base_ids, base_bounds = _entry_segments(base)
+    side_ids, side_bounds = _entry_segments(side)
+    # Both id lists start with the empty id, so the first range is an equal one.
+    regions: list[tuple[int, int, int, int]] = []
+    for tag, low, high, side_low, side_high in difflib.SequenceMatcher(
+        None, base_ids, side_ids, autojunk=False
+    ).get_opcodes():
+        if tag == "equal":
+            regions.extend(
+                (base_bounds[low + offset], base_bounds[low + offset + 1],
+                 side_bounds[side_low + offset], side_bounds[side_low + offset + 1])
+                for offset in range(high - low)
+            )
+        else:
+            start, _end, side_start, _side_end = regions.pop()
+            regions.append((start, base_bounds[high], side_start, side_bounds[side_high]))
+
+    edits: list[tuple[int, int, int, int]] = []
+    for start, end, side_start, side_end in regions:
+        while start < end and side_start < side_end and base[start] == side[side_start]:
+            start, side_start = start + 1, side_start + 1
+        edits.extend(
+            (start + low, start + high, side_start + side_low, side_start + side_high)
+            for tag, low, high, side_low, side_high in difflib.SequenceMatcher(
+                None, base[start:end], side[side_start:side_end], autojunk=False
+            ).get_opcodes()
+            if tag != "equal"
+        )
+    return edits
+
+
 def merge_ledger_blocks(
     base: str, ours: str, theirs: str, *, preserve_line_endings: bool = False
 ) -> str | None:
@@ -6725,7 +6794,7 @@ def merge_ledger_blocks(
     2026-09-12, f-20260907-04). Here every inserted block is emitted whole, ours
     before theirs at the same base index, and an identical block on both sides
     is emitted once. Pure insertions retain their original greedy alignment.
-    Other edits use line ranges in the base. Identical replacements appear once,
+    Other edits use the base line ranges of ``_line_edits``. Identical replacements appear once,
     incompatible overlapping replacements and insertions inside a replaced range
     return ``None`` for git's ordinary text merge. Boundary insertions survive.
     Carry retains exact line endings so published receipt bytes stay unchanged.
@@ -6739,10 +6808,7 @@ def merge_ledger_blocks(
             return [(index, index, block) for index, block in blocks.items()]
         return [
             (start, end, lines[side_start:side_end])
-            for tag, start, end, side_start, side_end in difflib.SequenceMatcher(
-                None, base_lines, lines, autojunk=False
-            ).get_opcodes()
-            if tag != "equal"
+            for start, end, side_start, side_end in _line_edits(base_lines, lines)
         ]
 
     ours_edits, theirs_edits = edits(ours), edits(theirs)
@@ -6794,10 +6860,10 @@ def _carry_published_insertions(
     }
     lines = theirs.splitlines(keepends=True)
     inserted: set[int] = set()
-    for tag, _start, _end, start, end in difflib.SequenceMatcher(
-        None, base.splitlines(keepends=True), lines, autojunk=False
-    ).get_opcodes():
-        if tag == "insert":
+    for base_start, base_end, start, end in _line_edits(
+        base.splitlines(keepends=True), lines
+    ):
+        if base_start == base_end:
             inserted.update(range(start, end))
     candidates = [
         meta
