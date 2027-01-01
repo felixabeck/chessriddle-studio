@@ -45719,7 +45719,7 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 
 ### The Player and Opponent fields above a database's game list lose their names once they are filled
 
-* **ID:** f-20261231-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261231-03 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 73992be5-8068-4575-8d3a-36b81a6513cc
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-31, root-cause review lens while closing f-20261230-37 (same cause as its point 1); read from source, not reproduced.
@@ -45728,6 +45728,9 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 * **Failure scenario:** A player filters a database by two names and comes back to the list later. The two filled fields no longer say which name is "Player" and which "Opponent", while the colour chosen in one of them applies to that one only.
 * **Fix direction:** `isField` puts the label above the field; the row has two fields side by side, so check the height of the search row at 320 px and 200 % text. `LocalFiltersForm.tsx` solves the same with `FilterField`.
 * **Proof:** Component test: both fields are found by their label after a player is chosen. The game-list screenshots change and are re-recorded.
+
+Fixed in 1976e6fc2: passed isField to both PlayerSearchInput fields in GameTable.tsx so Player and Opponent render visible <label> elements that stay visible when filled; bottom-aligned the action button group at input height (2.25rem) and moved chips, index status, and filter Collapse below the search row. Unmocked PlayerSearchInput in GameTable.test.tsx, added label/alignment assertions in e2e/database-files.spec.ts, and re-recorded the 17 affected game-list snapshots in the container.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4ac1375d391f8eb31c427544dd69ae20885fc555ccde73035c53b3c1ed371e9c","header_sha256":"e0334e1c868080b15e4bbe9c998d6d11d41760386a03f031bcff9b3c5635e2a9","header_status":"handled","input_sha256":"d280d1e5be82e532b75786a90159dd52a448de92d77db9110083ef967f885f7c","kind":"mutation-receipt","operation":"232f4e8df80b3e659eab89dad4e235966ca054110b8b3dfc1924cc88c0473590","options":{"section":null},"request_id_sha256":null,"results":["f-20261231-03"],"target":"f-20261231-03","v":1} -->
 
 ---
 
