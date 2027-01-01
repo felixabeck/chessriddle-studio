@@ -46100,7 +46100,7 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 
 ### The keyboard focus ring in the top bar is too weak on a highlighted button or tab in Dark and Dim
 
-* **ID:** f-20270101-06 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270101-06 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** c940a4d2-9178-4492-baa2-39c18319f9f8
 * **Impact class:** ux
 * **Found by:** the correctness review of f-20261230-43, drain session c940a4d2-9178-4492-baa2-39c18319f9f8, 2027-01-01. Calculated from the tokens, not yet measured in the window.
@@ -46110,6 +46110,9 @@ Fixed in 2fc6eae9a0: documented the second window across analysis-board.md, engi
 * **Fix direction:** Give the ring a surface it reads on, for example by drawing it on the bar outside the fill, or darken `bar-hover` in Dark and Dim as far as its words keep 4.5:1. Keep the gold ring of the other controls (f-20261230-43).
 * **Proof:** Add the open Coach button and a hovered tab to e2e/focus-ring.spec.ts in Dark and Dim; both must fail before the change.
 * **Prior art:** f-20261230-43 raised the other controls' rings to full strength and found the window tabs not affected, measured without a highlight.
+
+Kept `--cf-bar-hover` intact and drew top-bar focus rings against `--cf-surface-inset` (`>= 3:1` in Light, Dark, and Dim): `.barAction:focus-visible` uses `outline-offset: 0` outside the fill; `.pinned:not(.current):focus-visible`, `.item:not(.selected) .main:focus-visible`, and `.item .close:focus-visible` (at `opacity: 1`) put `--cf-surface-inset` under their inset ring so all four edges stay unclipped and `>= 3:1`. Updated `DESIGN.md` and extended `e2e/focus-ring.spec.ts` (Chromium and WebKit) with effective-opacity contrast checks, 4-edge clipping checks, and coverage for the open Coach button, hovered pinned link, and unhovered/hovered/directly-hovered tab close buttons (verified pre-fix failures `< 3:1` and 18/18 passing post-fix). Fix commit: 4121dcbb4.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"87153cbced6c822d2b99d92926341a24e185bd594e572eb6e65b4cc2b63ca1fe","header_sha256":"de5f12c2b8dd6aa845894741c99aeb4568bffed0b1b04f48ad7c9f83f374a428","header_status":"handled","input_sha256":"e25dd02a7554223c4d0f89be2c384c3e0c1828f469e781c9481027e3b3261a94","kind":"mutation-receipt","operation":"0248f7cb54b69cb2aa1de7d85527771bbadbc1a983ffba975fa224b70483070e","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-06"],"target":"f-20270101-06","v":1} -->
 
 ### The Linux frontend job is red: the "pattern editor" case of formDiscard.test.tsx runs into the 5 s limit
 
