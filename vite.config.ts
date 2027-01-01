@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
@@ -11,16 +12,33 @@ import { vitestMaxWorkers } from "./scripts/gate-parallelism.mjs";
 const isDebug = !!process.env.TAURI_ENV_DEBUG;
 const host = process.env.TAURI_DEV_HOST;
 const platform = os.platform();
+export function readLockfileText(rootDir: string): string {
+    const installedLockfile = resolve(rootDir, "node_modules/.pnpm/lock.yaml");
+    const lockfilePath = existsSync(installedLockfile)
+        ? installedLockfile
+        : resolve(rootDir, "pnpm-lock.yaml");
+    return readFileSync(lockfilePath, "utf8");
+}
+
 const tsconfigText = readFileSync(resolve(import.meta.dirname, "tsconfig.json"), "utf8");
+const lockfileText = readLockfileText(import.meta.dirname);
 
 // Vitest skips caching modules whose text contains `import.meta.glob(`, because the transform depends
 // on the files the glob expands to. A TypeScript type argument (`import.meta.glob<T>(`) slips past
 // that substring check, so the cached module kept an old file list (f-20261220-05).
 const IMPORT_META_GLOB = /import\.meta\.glob/;
 
-// Add tsconfig and resolved define inputs; Vitest hashes config contents and plugin names but omits both.
-export function createVitestCacheKeyPlugin(configText: string, definedPlatform: string): Plugin {
-    const cacheKey = `tsconfig.json:${configText}\nimport.meta.env.VITE_PLATFORM:${definedPlatform}`;
+// Add tsconfig, resolved define, and installed lockfile inputs. Vitest hashes config contents and
+// plugin names but omits tsconfig and defines, and in Vitest 4.1.0 clearCache(false) deletes
+// _metadata.json without rewriting it, so reverting a dependency patch can hit stale cached entries
+// unless the lockfile hash is part of the per-entry cache key.
+export function createVitestCacheKeyPlugin(
+    configText: string,
+    definedPlatform: string,
+    installedLockfileText: string,
+): Plugin {
+    const lockfileHash = createHash("sha256").update(installedLockfileText).digest("hex");
+    const cacheKey = `tsconfig.json:${configText}\nimport.meta.env.VITE_PLATFORM:${definedPlatform}\nlockfile:${lockfileHash}`;
 
     return {
         name: "chessfable:vitest-cache-key",
@@ -45,7 +63,7 @@ export function helpTopicChunkName(id: string): string | null {
 // https://vitejs.dev/config/
 export default defineConfig({
     plugins: [
-        createVitestCacheKeyPlugin(tsconfigText, platform),
+        createVitestCacheKeyPlugin(tsconfigText, platform, lockfileText),
         tanstackRouter({
             target: "react",
         }),
@@ -115,8 +133,10 @@ export default defineConfig({
         // Once warm, persistent transforms keep cold compilation out of timed tests (a cold cache still
         // transforms inside them; f-20260930-02): warm totals fell 112s → 2.45s, and the first tests fell
         // 2.3s → 0.26s. Stryker sandboxes have random roots, so cache copies
-        // would accumulate per run. Vitest clears this on pnpm-lock.yaml changes; otherwise it holds
-        // one entry per transformed module version (~20 MB for the full suite).
+        // would accumulate per run. Vitest clears this on lockfile changes (though 4.1.0 deletes
+        // _metadata.json in clearCache without rewriting it, so createVitestCacheKeyPlugin also
+        // hashes the installed lockfile into each cache key); otherwise it holds one entry per
+        // transformed module version (~20 MB for the full suite).
         experimental: { fsModuleCache: process.env.STRYKER_MEMORY_BYTES === undefined },
         coverage: {
             provider: "v8",

@@ -1,6 +1,8 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
+import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import {
   VITEST_BASE_BYTES,
@@ -88,7 +90,11 @@ describe("Vitest worker budget wiring", () => {
 
   test("Vitest cache key includes config-level transform inputs", async () => {
     await withEnvironment({ VITEST: "true" }, async () => {
-      const { createVitestCacheKeyPlugin, default: config } = await import("../vite.config.ts");
+      const {
+        createVitestCacheKeyPlugin,
+        default: config,
+        readLockfileText,
+      } = await import("../vite.config.ts");
       const plugin = config.plugins.find(
         (candidate) => candidate.name === "chessfable:vitest-cache-key",
       );
@@ -100,6 +106,8 @@ describe("Vitest worker budget wiring", () => {
       });
 
       const tsconfigText = readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8");
+      const lockfileText = readLockfileText(new URL("..", import.meta.url).pathname);
+      const lockfileHash = createHash("sha256").update(lockfileText).digest("hex");
       const platform = os.platform();
       const firstKey = generateCacheKey({
         environment: {},
@@ -114,16 +122,27 @@ describe("Vitest worker budget wiring", () => {
 
       expect(firstKey).toContain(tsconfigText);
       expect(firstKey).toContain(platform);
+      expect(firstKey).toContain(`lockfile:${lockfileHash}`);
       expect(firstKey).toBe(secondKey);
       expect(config.define["import.meta.env.VITE_PLATFORM"]).toBe(JSON.stringify(platform));
 
-      let changedCacheKey;
-      createVitestCacheKeyPlugin(`${tsconfigText}\n`, platform).configureVitest({
+      let changedConfigKey;
+      createVitestCacheKeyPlugin(`${tsconfigText}\n`, platform, lockfileText).configureVitest({
         experimental_defineCacheKeyGenerator(generator) {
-          changedCacheKey = generator;
+          changedConfigKey = generator;
         },
       });
-      expect(changedCacheKey({ environment: {}, id: "/module.ts", sourceCode: "" })).not.toBe(
+      expect(changedConfigKey({ environment: {}, id: "/module.ts", sourceCode: "" })).not.toBe(
+        firstKey,
+      );
+
+      let changedLockfileKey;
+      createVitestCacheKeyPlugin(tsconfigText, platform, `${lockfileText}\n`).configureVitest({
+        experimental_defineCacheKeyGenerator(generator) {
+          changedLockfileKey = generator;
+        },
+      });
+      expect(changedLockfileKey({ environment: {}, id: "/module.ts", sourceCode: "" })).not.toBe(
         firstKey,
       );
     });
@@ -133,7 +152,7 @@ describe("Vitest worker budget wiring", () => {
     await withEnvironment({ VITEST: "true" }, async () => {
       const { createVitestCacheKeyPlugin } = await import("../vite.config.ts");
       let generateCacheKey;
-      createVitestCacheKeyPlugin("{}", "linux").configureVitest({
+      createVitestCacheKeyPlugin("{}", "linux", "lockfile").configureVitest({
         experimental_defineCacheKeyGenerator(generator) {
           generateCacheKey = generator;
         },
@@ -149,6 +168,23 @@ describe("Vitest worker budget wiring", () => {
       ).toBe(false);
       expect(keyFor('const files = import.meta.glob("./*.md");')).toBe(false);
       expect(keyFor("export const value = 1;")).toEqual(expect.any(String));
+    });
+  });
+
+  test("readLockfileText prefers node_modules/.pnpm/lock.yaml and falls back to pnpm-lock.yaml", async () => {
+    await withEnvironment({ VITEST: "true" }, async () => {
+      const { readLockfileText } = await import("../vite.config.ts");
+      const tempRoot = mkdtempSync(join(os.tmpdir(), "chessfable-lockfile-"));
+      try {
+        writeFileSync(join(tempRoot, "pnpm-lock.yaml"), "root-lockfile");
+        expect(readLockfileText(tempRoot)).toBe("root-lockfile");
+
+        mkdirSync(join(tempRoot, "node_modules", ".pnpm"), { recursive: true });
+        writeFileSync(join(tempRoot, "node_modules", ".pnpm", "lock.yaml"), "installed-lockfile");
+        expect(readLockfileText(tempRoot)).toBe("installed-lockfile");
+      } finally {
+        rmSync(tempRoot, { recursive: true, force: true });
+      }
     });
   });
 
