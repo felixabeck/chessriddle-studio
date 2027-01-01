@@ -605,9 +605,9 @@ test("the menu lists the in-app entries in order with shortcuts", async () => {
     (node.textContent ?? "").replace(/\s+/g, " ").trim(),
   );
   expect(items).toEqual([
-    "Menu.File.NewTabmod+t",
-    "Menu.File.OpenFilemod+o",
-    "Common.Savemod+s",
+    "Menu.File.NewTabMod+t",
+    "Menu.File.OpenFileMod+o",
+    "Common.SaveMod+s",
     "Board.Database.Save",
     "SideBar.Accounts",
     "SideBar.Engines",
@@ -616,6 +616,18 @@ test("the menu lists the in-app entries in order with shortcuts", async () => {
     "Menu.Help",
     "Menu.File.Exit",
   ]);
+});
+
+test("the menu shows the sign a shortcut was recorded with", async () => {
+  await renderRow({
+    menuActions: [
+      { id: "save", label: "Common.Save", shortcut: { keys: "ctrl+slash", label: "-" } },
+    ],
+  });
+  await act(async () => {
+    host!.querySelector<HTMLButtonElement>('[aria-label="Menu.Application.Menu"]')!.click();
+  });
+  expect(document.querySelector('[role="menuitem"]')?.textContent).toBe("Common.SaveCtrl+-");
 });
 
 test("a pointer-opened menu focuses its container, a keyboard-opened one its first item", async () => {

@@ -4,6 +4,12 @@
  * be recorded also fires.
  */
 
+/**
+ * A shortcut as it is kept. `keys` is what a press is matched against. `label` is the character its
+ * key typed when it was recorded, for a key whose name in `keys` is only its place on a US keyboard.
+ */
+export type Shortcut = { keys: string; label?: string };
+
 const MODIFIERS = ["ctrl", "alt", "shift", "meta"] as const;
 type Modifier = (typeof MODIFIERS)[number];
 

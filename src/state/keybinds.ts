@@ -1,6 +1,6 @@
 import { platform } from "@/platform/native";
 import { notifyListenerError } from "@/components/files/notifyError";
-import { shortcutParts } from "@/utils/hotkeys";
+import { type Shortcut, shortcutParts } from "@/utils/hotkeys";
 import { i18nKey } from "@/utils/i18nKey";
 import type { TFunction } from "i18next";
 import { atomWithStorage } from "jotai/utils";
@@ -10,7 +10,7 @@ import { z } from "zod";
 // `matchesHotkey` knows the Command key only as "meta"; it reads "cmd" as a plain key that never
 // matches, so a "cmd+…" binding never fires. The native menu wants "cmd" instead
 // (`nativeMenuAccelerator`).
-const meta = platform() === "macos" ? "meta" : "ctrl";
+export const platformModifier = platform() === "macos" ? "meta" : "ctrl";
 
 /** One modifier token rewritten in a "+"-joined key list, leaving every other token alone. */
 function replaceKeyToken(keys: string, from: string, to: string): string {
@@ -59,56 +59,53 @@ export function nativeMenuAccelerator(keys: string): string | undefined {
     return replaceKeyToken([...parts, key].join("+"), "meta", "cmd");
 }
 
-type Keybind = {
-    name: string;
-    keys: string;
-};
+type Keybind = Shortcut & { name: string };
 
-type KeyMap = { [key: string]: Keybind };
+export type KeyMap = { [key: string]: Keybind };
 
 /** `name` is the English label older builds persisted and still validate; the UI shows `labelKey`. */
-type KeybindDefinition = Keybind & { labelKey: Parameters<typeof i18nKey>[0] };
+export type KeybindDefinition = Keybind & { labelKey: Parameters<typeof i18nKey>[0] };
 
 const definitions = {
     NEW_TAB: {
         labelKey: i18nKey("Settings.Keybinds.Actions.NEW_TAB"),
         name: "New tab",
-        keys: `${meta}+t`,
+        keys: `${platformModifier}+t`,
     },
     NEW_ANALYSIS: {
         labelKey: i18nKey("Settings.Keybinds.Actions.NEW_ANALYSIS"),
         name: "New analysis",
-        keys: `${meta}+n`,
+        keys: `${platformModifier}+n`,
     },
     PHOTO_GAME: {
         labelKey: i18nKey("Settings.Keybinds.Actions.PHOTO_GAME"),
         name: "Game from photo",
-        keys: `${meta}+shift+p`,
+        keys: `${platformModifier}+shift+p`,
     },
     CLOSE_TAB: {
         labelKey: i18nKey("Settings.Keybinds.Actions.CLOSE_TAB"),
         name: "Close tab",
-        keys: `${meta}+w`,
+        keys: `${platformModifier}+w`,
     },
     OPEN_FILE: {
         labelKey: i18nKey("Settings.Keybinds.Actions.OPEN_FILE"),
         name: "Open File",
-        keys: `${meta}+o`,
+        keys: `${platformModifier}+o`,
     },
     SAVE_FILE: {
         labelKey: i18nKey("Settings.Keybinds.Actions.SAVE_FILE"),
         name: "Save File",
-        keys: `${meta}+s`,
+        keys: `${platformModifier}+s`,
     },
     SAVE_TO_DATABASE: {
         labelKey: i18nKey("Settings.Keybinds.Actions.SAVE_TO_DATABASE"),
         name: "Save a copy",
-        keys: `${meta}+shift+d`,
+        keys: `${platformModifier}+shift+d`,
     },
     PRINT_GAME: {
         labelKey: i18nKey("Settings.Keybinds.Actions.PRINT_GAME"),
         name: "Print game",
-        keys: `${meta}+p`,
+        keys: `${platformModifier}+p`,
     },
     EDIT_GAME_DATA: {
         labelKey: i18nKey("Settings.Keybinds.Actions.EDIT_GAME_DATA"),
@@ -123,17 +120,17 @@ const definitions = {
     TAKE_SNAPSHOT: {
         labelKey: i18nKey("Settings.Keybinds.Actions.TAKE_SNAPSHOT"),
         name: "Take snapshot",
-        keys: `${meta}+shift+s`,
+        keys: `${platformModifier}+shift+s`,
     },
     COPY_PGN: {
         labelKey: i18nKey("Settings.Keybinds.Actions.COPY_PGN"),
         name: "Copy PGN",
-        keys: `${meta}+k`,
+        keys: `${platformModifier}+k`,
     },
     PASTE_GAME: {
         labelKey: i18nKey("Settings.Keybinds.Actions.PASTE_GAME"),
         name: "Paste PGN or FEN",
-        keys: `${meta}+v`,
+        keys: `${platformModifier}+v`,
     },
     SWAP_ORIENTATION: {
         labelKey: i18nKey("Settings.Keybinds.Actions.SWAP_ORIENTATION"),
@@ -143,12 +140,12 @@ const definitions = {
     UNDO: {
         labelKey: i18nKey("Settings.Keybinds.Actions.UNDO"),
         name: "Undo",
-        keys: `${meta}+z`,
+        keys: `${platformModifier}+z`,
     },
     REDO: {
         labelKey: i18nKey("Settings.Keybinds.Actions.REDO"),
         name: "Redo",
-        keys: `${meta}+shift+z`,
+        keys: `${platformModifier}+shift+z`,
     },
     CLEAR_SHAPES: {
         labelKey: i18nKey("Settings.Keybinds.Actions.CLEAR_SHAPES"),
@@ -228,7 +225,7 @@ const definitions = {
     DELETE_VARIATION: {
         labelKey: i18nKey("Settings.Keybinds.Actions.DELETE_VARIATION"),
         name: "Delete variation",
-        keys: `${meta}+delete`,
+        keys: `${platformModifier}+delete`,
     },
     DELETE_MOVES_AFTER: {
         labelKey: i18nKey("Settings.Keybinds.Actions.DELETE_MOVES_AFTER"),
@@ -238,7 +235,7 @@ const definitions = {
     PROMOTE_VARIATION: {
         labelKey: i18nKey("Settings.Keybinds.Actions.PROMOTE_VARIATION"),
         name: "Promote variation",
-        keys: `${meta}+arrowup`,
+        keys: `${platformModifier}+arrowup`,
     },
     CYCLE_TABS: {
         labelKey: i18nKey("Settings.Keybinds.Actions.CYCLE_TABS"),
@@ -248,7 +245,7 @@ const definitions = {
     TOGGLE_FOCUS_MODE: {
         labelKey: i18nKey("Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE"),
         name: "Toggle focus mode",
-        keys: `${meta}+shift+f`,
+        keys: `${platformModifier}+shift+f`,
     },
     REVERSE_CYCLE_TABS: {
         labelKey: i18nKey("Settings.Keybinds.Actions.REVERSE_CYCLE_TABS"),
@@ -303,17 +300,17 @@ const definitions = {
     APPLY_LAYOUT_1: {
         labelKey: i18nKey("Settings.Keybinds.Actions.APPLY_LAYOUT_1"),
         name: "Apply layout 1",
-        keys: `${meta}+alt+1`,
+        keys: `${platformModifier}+alt+1`,
     },
     APPLY_LAYOUT_2: {
         labelKey: i18nKey("Settings.Keybinds.Actions.APPLY_LAYOUT_2"),
         name: "Apply layout 2",
-        keys: `${meta}+alt+2`,
+        keys: `${platformModifier}+alt+2`,
     },
     APPLY_LAYOUT_3: {
         labelKey: i18nKey("Settings.Keybinds.Actions.APPLY_LAYOUT_3"),
         name: "Apply layout 3",
-        keys: `${meta}+alt+3`,
+        keys: `${platformModifier}+alt+3`,
     },
     ANNOTATION_BRILLIANT: {
         labelKey: i18nKey("Settings.Keybinds.Actions.ANNOTATION_BRILLIANT"),
@@ -398,7 +395,7 @@ export function firedByNativeMenu(action: KeybindActionId, keys: string): boolea
     );
 }
 
-// Stored keymaps stay `{ [action]: { name, keys } }`; the label key is never persisted.
+// Stored keymaps stay `{ [action]: { name, keys, label? } }`; `labelKey` is never persisted.
 const keys: KeyMap = Object.fromEntries(
     Object.entries(definitions).map(([action, { name, keys }]) => [action, { name, keys }]),
 );
@@ -421,90 +418,9 @@ export function fullscreenShortcut(isMacOS: boolean): string {
 /** Accelerators of the native macOS menu. The comma has the name a recorded press gets. */
 export const MACOS_MENU_KEYS = { settings: "cmd+comma", hide: "cmd+h", quit: "cmd+q" };
 
-/**
- * The shortcuts that work in the whole app and cannot be changed, so no action may take one. Keys
- * that count only inside a training or practice session stay out: the annotation digits share them.
- */
-const FIXED_SHORTCUTS: { labelKey: KeybindDefinition["labelKey"]; keys: string[] }[] = [
-    {
-        labelKey: i18nKey("Settings.Keybinds.GoToTab"),
-        keys: [...tabDigitKeys("ctrl"), ...tabDigitKeys("alt")],
-    },
-    {
-        labelKey: i18nKey("Menu.View.Fullscreen"),
-        keys: [fullscreenShortcut(platform() === "macos")],
-    },
-    ...(platform() === "macos"
-        ? [
-              { labelKey: i18nKey("SideBar.Settings"), keys: [MACOS_MENU_KEYS.settings] },
-              { labelKey: i18nKey("Menu.Application.Hide"), keys: [MACOS_MENU_KEYS.hide] },
-              { labelKey: i18nKey("Menu.Application.Quit"), keys: [MACOS_MENU_KEYS.quit] },
-          ]
-        : []),
-];
-
 /** A recorded binding as it is kept: "meta" (Super outside macOS) becomes the platform modifier, once. */
 export function platformShortcut(keys: string): string {
-    return [...new Set(replaceKeyToken(keys, "meta", meta).split("+"))].join("+");
-}
-
-/** The order- and spelling-independent form of a binding; `matchesHotkey` reads the same parts. */
-function normalizedShortcut(keys: string): string {
-    // See `platformShortcut` for the names of the platform modifier.
-    const tokens = shortcutParts(keys).map((key) =>
-        key === "meta" || key === "cmd" || key === "mod" ? meta : key,
-    );
-    return [...new Set(tokens)].sort().join("+");
-}
-
-/** The fixed shortcut that answers to `keys`, if there is one. */
-function fixedShortcut(keys: string) {
-    const wanted = normalizedShortcut(keys);
-    return FIXED_SHORTCUTS.find((fixed) =>
-        fixed.keys.some((fixedKeys) => normalizedShortcut(fixedKeys) === wanted),
-    );
-}
-
-/** The other actions that already answer to `keys`. */
-export function shortcutConflicts(keyMap: KeyMap, action: string, keys: string): string[] {
-    const wanted = normalizedShortcut(keys);
-    return Object.keys(keyMap).filter(
-        (other) => other !== action && normalizedShortcut(keyMap[other].keys) === wanted,
-    );
-}
-
-/** The labels of everything else that already answers to `keys`: a fixed shortcut, other actions. */
-export function shortcutHolders(
-    t: TFunction,
-    keyMap: KeyMap,
-    action: KeybindActionId,
-    keys: string,
-): string[] {
-    const fixed = fixedShortcut(keys);
-    return [
-        ...(fixed ? [t(fixed.labelKey)] : []),
-        ...shortcutConflicts(keyMap, action, keys).map((other) =>
-            keybindLabel(t, other as KeybindActionId),
-        ),
-    ];
-}
-
-/**
- * The keymap in which `action` takes `keys` from the one action holding them, which gets the
- * previous keys of `action` in return. `null` when that would leave either of them in a clash.
- */
-export function swapShortcuts(keyMap: KeyMap, action: string, keys: string): KeyMap | null {
-    const holders = shortcutConflicts(keyMap, action, keys);
-    if (holders.length !== 1 || fixedShortcut(keys)) return null;
-    const [holder] = holders;
-    const previousKeys = keyMap[action].keys;
-    if (fixedShortcut(previousKeys)) return null;
-    const swapped = {
-        ...keyMap,
-        [action]: { ...keyMap[action], keys },
-        [holder]: { ...keyMap[holder], keys: previousKeys },
-    };
-    return shortcutConflicts(swapped, holder, previousKeys).length === 0 ? swapped : null;
+    return [...new Set(replaceKeyToken(keys, "meta", platformModifier).split("+"))].join("+");
 }
 
 export const keyMapAtom = atomWithStorage(
@@ -517,7 +433,12 @@ export function createKeybindStorage(
     defaults: KeyMap,
     storage: SyncStringStorage,
 ): SyncStorage<KeyMap> {
-    const keybindSchema = z.object({ name: z.string(), keys: z.string().min(1) });
+    const keybindSchema = z.object({
+        name: z.string(),
+        keys: z.string().min(1),
+        // Only for display: a broken one must not cost the player the keymap.
+        label: z.string().optional().catch(undefined),
+    });
     const keyMapSchema = z.record(keybindSchema);
     const repair = (value: unknown): KeyMap => {
         const parsed = keyMapSchema.safeParse(value);
@@ -537,7 +458,11 @@ export function createKeybindStorage(
                 // Earlier builds stored macOS Command bindings as "cmd", which never matched.
                 return [
                     id,
-                    { ...fallback, ...stored, keys: replaceKeyToken(stored.keys, "cmd", meta) },
+                    {
+                        ...fallback,
+                        ...stored,
+                        keys: replaceKeyToken(stored.keys, "cmd", platformModifier),
+                    },
                 ];
             }),
         );

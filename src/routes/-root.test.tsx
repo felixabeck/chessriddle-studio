@@ -234,7 +234,7 @@ vi.mock("./-appMenu", async (importOriginal) => {
     ...actual,
     buildInAppMenuItems: (args: Parameters<typeof actual.buildInAppMenuItems>[0]) => {
       mocks.lastCallbacks = args.callbacks;
-      mocks.lastNewAnalysisShortcut = args.newAnalysisShortcut;
+      mocks.lastNewAnalysisShortcut = (args.newAnalysisShortcut as { keys: string }).keys;
       const items = actual.buildInAppMenuItems(args);
       mocks.lastInAppMenuItems = items;
       return items;
@@ -377,7 +377,7 @@ test("Game from photo follows AI features, the keymap and dialog keyboard owners
   const entry = () =>
     (mocks.lastInAppMenuItems ?? []).find(
       (item) => !("kind" in item) && item.id === "game_from_photo",
-    ) as { shortcut?: string; label: string } | undefined;
+    ) as { shortcut?: unknown; label: string } | undefined;
   await act(async () => root.render(<RootLayout />));
   try {
     // The dialog every entry opens is mounted once at the root.
@@ -389,7 +389,7 @@ test("Game from photo follows AI features, the keymap and dialog keyboard owners
 
     await act(async () => store.set(coachEnabledAtom as never, true as never));
     expect(ids().indexOf("game_from_photo")).toBe(ids().indexOf("new_analysis") + 1);
-    expect(entry()?.shortcut).toBe("ctrl+shift+p");
+    expect(entry()?.shortcut).toEqual({ keys: "ctrl+shift+p" });
 
     // A focused dialog owns the key: neither handled nor prevented.
     const { dialog, button } = focusedDialogButton();
@@ -411,9 +411,12 @@ test("Game from photo follows AI features, the keymap and dialog keyboard owners
 
     // A rebind in Settings reaches the menu entry.
     await act(async () =>
-      store.set(keyMapAtom as never, { ...keyMap, PHOTO_GAME: { keys: "alt+p" } } as never),
+      store.set(
+        keyMapAtom as never,
+        { ...keyMap, PHOTO_GAME: { keys: "alt+slash", label: "-" } } as never,
+      ),
     );
-    expect(entry()?.shortcut).toBe("alt+p");
+    expect(entry()?.shortcut).toEqual({ keys: "alt+slash", label: "-" });
   } finally {
     store.set(keyMapAtom as never, keyMap as never);
     store.set(coachEnabledAtom as never, false as never);

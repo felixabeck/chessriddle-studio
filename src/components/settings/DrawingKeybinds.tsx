@@ -58,7 +58,7 @@ export function DrawingKeybinds({ titleClassName }: { titleClassName?: string })
                 </Table.Td>
                 <Table.Td>
                   <KbdDisplay
-                    keys={keys.join("+")}
+                    shortcut={keys.join("+")}
                     hovering={false}
                     suffix={t("Settings.Drawing.RightClick")}
                   />

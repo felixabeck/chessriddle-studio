@@ -571,11 +571,11 @@ export default function ChessRiddleTraining({
             </>
           )}
           <dt>
-            <Kbd>{formatKeymap(keys.PREVIOUS_MOVE.keys)}</Kbd>
+            <Kbd>{formatKeymap(keys.PREVIOUS_MOVE)}</Kbd>
           </dt>
           <dd>{t("Training.PreviousPosition")}</dd>
           <dt>
-            <Kbd>{formatKeymap(keys.NEXT_MOVE.keys)}</Kbd>
+            <Kbd>{formatKeymap(keys.NEXT_MOVE)}</Kbd>
           </dt>
           <dd>{t("Training.NextPosition")}</dd>
           <dt>
@@ -585,11 +585,11 @@ export default function ChessRiddleTraining({
           {engineTree && (
             <>
               <dt>
-                <Kbd>{formatKeymap(keys.PLAY_BEST_ENGINE_MOVE.keys)}</Kbd>
+                <Kbd>{formatKeymap(keys.PLAY_BEST_ENGINE_MOVE)}</Kbd>
               </dt>
               <dd>{t("Settings.Keybinds.Actions.PLAY_BEST_ENGINE_MOVE")}</dd>
               <dt>
-                <Kbd>{formatKeymap(keys.TOGGLE_THREAT_MODE.keys)}</Kbd>
+                <Kbd>{formatKeymap(keys.TOGGLE_THREAT_MODE)}</Kbd>
               </dt>
               <dd>{t("Settings.Keybinds.Actions.TOGGLE_THREAT_MODE")}</dd>
             </>

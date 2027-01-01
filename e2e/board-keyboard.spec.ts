@@ -324,7 +324,7 @@ test("board-keyboard: annotation navigation keeps focus and comments on their mo
     const editor = page.locator(".tiptap");
     await editor.click();
     await page.keyboard.type("first");
-    const hint = page.getByText("tab: next move · shift+tab: previous move · Esc: leave editor", {
+    const hint = page.getByText("Tab: next move · Shift+Tab: previous move · Esc: leave editor", {
         exact: true,
     });
     await expect(hint).toBeVisible();

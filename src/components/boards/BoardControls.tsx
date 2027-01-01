@@ -121,11 +121,7 @@ function BoardControls({
     () => findActiveLayoutId(liveLayout, layoutList, engines),
     [liveLayout, layoutList, engines],
   );
-  const layoutShortcuts = [
-    keyMap.APPLY_LAYOUT_1.keys,
-    keyMap.APPLY_LAYOUT_2.keys,
-    keyMap.APPLY_LAYOUT_3.keys,
-  ];
+  const layoutShortcuts = [keyMap.APPLY_LAYOUT_1, keyMap.APPLY_LAYOUT_2, keyMap.APPLY_LAYOUT_3];
   const playFromHere = usePlayFromHere();
   const { newAnalysis, pasteGame } = useTabCommands();
   const isAnalysis = currentTab?.type === "analysis";
@@ -227,7 +223,7 @@ function BoardControls({
       </IconAction>
       <IconAction
         label={t("Board.Action.FlipBoard", {
-          key: formatKeymap(keyMap.SWAP_ORIENTATION.keys),
+          key: formatKeymap(keyMap.SWAP_ORIENTATION),
         })}
         size="sm"
         variant="subtle"
@@ -237,7 +233,7 @@ function BoardControls({
       </IconAction>
       {showSave && saveFile ? (
         <IconAction
-          label={t("Board.Action.SavePGN", { key: formatKeymap(keyMap.SAVE_FILE.keys) })}
+          label={t("Board.Action.SavePGN", { key: formatKeymap(keyMap.SAVE_FILE) })}
           size="sm"
           variant="default"
           onClick={() => saveFile()}
@@ -282,7 +278,7 @@ function BoardControls({
                 leftSection={<SquarePlus size="0.875rem" />}
                 rightSection={
                   <Text size="xs" c="dimmed">
-                    {formatKeymap(keyMap.NEW_ANALYSIS.keys)}
+                    {formatKeymap(keyMap.NEW_ANALYSIS)}
                   </Text>
                 }
                 onClick={newAnalysis}
@@ -295,7 +291,7 @@ function BoardControls({
             leftSection={<Copy size="0.875rem" />}
             rightSection={
               <Text size="xs" c="dimmed">
-                {formatKeymap(keyMap.COPY_PGN.keys)}
+                {formatKeymap(keyMap.COPY_PGN)}
               </Text>
             }
             onClick={() => void copyPgn()}
@@ -306,7 +302,7 @@ function BoardControls({
             leftSection={<ClipboardPaste size="0.875rem" />}
             rightSection={
               <Text size="xs" c="dimmed">
-                {formatKeymap(keyMap.PASTE_GAME.keys)}
+                {formatKeymap(keyMap.PASTE_GAME)}
               </Text>
             }
             disabled={pasteBlocked}
@@ -320,7 +316,7 @@ function BoardControls({
               leftSection={<Database size="0.875rem" />}
               rightSection={
                 <Text size="xs" c="dimmed">
-                  {formatKeymap(keyMap.SAVE_TO_DATABASE.keys)}
+                  {formatKeymap(keyMap.SAVE_TO_DATABASE)}
                 </Text>
               }
               onClick={saveTo}
@@ -333,7 +329,7 @@ function BoardControls({
               leftSection={<Printer size="0.875rem" />}
               rightSection={
                 <Text size="xs" c="dimmed">
-                  {formatKeymap(keyMap.PRINT_GAME.keys)}
+                  {formatKeymap(keyMap.PRINT_GAME)}
                 </Text>
               }
               onClick={onPrint}
@@ -371,7 +367,7 @@ function BoardControls({
             leftSection={<Camera size="0.875rem" />}
             rightSection={
               <Text size="xs" c="dimmed">
-                {formatKeymap(keyMap.TAKE_SNAPSHOT.keys)}
+                {formatKeymap(keyMap.TAKE_SNAPSHOT)}
               </Text>
             }
             onClick={() => void takeSnapshot()}
@@ -386,7 +382,7 @@ function BoardControls({
                 <Group gap={6} wrap="nowrap">
                   {editingMode && <Check size="0.875rem" />}
                   <Text size="xs" c="dimmed">
-                    {formatKeymap(keyMap.EDIT_POSITION.keys)}
+                    {formatKeymap(keyMap.EDIT_POSITION)}
                   </Text>
                 </Group>
               }

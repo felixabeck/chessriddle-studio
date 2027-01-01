@@ -4,37 +4,29 @@ import cx from "clsx";
 import { useAtom, useAtomValue } from "jotai";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  type KeybindActionId,
-  keybindLabel,
-  keyMapAtom,
-  platformShortcut,
-  shortcutHolders,
-  swapShortcuts,
-} from "@/state/keybinds";
-import { formatKeymap } from "@/utils/formatKeymap";
-import { hasNonModifierKey, recordedHotkey } from "@/utils/hotkeys";
+import { type KeybindActionId, keybindLabel, keyMapAtom, platformShortcut } from "@/state/keybinds";
+import { shortcutHolders, swapShortcuts } from "@/state/shortcutConflicts";
+import { formatKeymap, keycaps } from "@/utils/formatKeymap";
+import { hasNonModifierKey, recordedHotkey, type Shortcut } from "@/utils/hotkeys";
 import { pressesFocusedControl } from "@/utils/keyboardOwnership";
 import { IconAction } from "../common/IconAction";
 import classes from "./KeybindInput.module.css";
+import { recordedLabel } from "./recordedLabel";
 
 function KeybindInput({
   action,
   keybind,
 }: {
   action: KeybindActionId;
-  keybind: {
-    name: string;
-    keys: string;
-  };
+  keybind: Shortcut & { name: string };
 }) {
   const { t } = useTranslation();
   const [hovering, setHovering] = useState(false);
   const keyMap = useAtomValue(keyMapAtom);
   const holders = shortcutHolders(t, keyMap, action, keybind.keys);
 
-  /** The latest press while recording, "" before the first; null while not recording. */
-  const [recorded, setRecorded] = useState<string | null>(null);
+  /** The latest press while recording, `{ keys: "" }` before the first; null while not recording. */
+  const [recorded, setRecorded] = useState<Shortcut | null>(null);
   const isRecording = recorded !== null;
   const recorder = useRef<HTMLDivElement>(null);
   const shortcutButton = useRef<HTMLButtonElement>(null);
@@ -54,7 +46,7 @@ function KeybindInput({
   useEffect(() => {
     if (!isRecording) return;
 
-    // The recorded shortcut as the listener needs it: of this very press, before React renders it.
+    // The recorded keys as the listener needs them: of this very press, before React renders them.
     let latest = "";
     // A pointer went down outside the recorder. The recording ends after its click: ending it at
     // once would move the rows below while the button is held, and the click would miss them.
@@ -100,7 +92,7 @@ function KeybindInput({
       // A modifier alone does not replace a shortcut: Shift also begins Shift+Tab.
       if (pressed === null || (isComplete && !hasNonModifierKey(pressed))) return;
       latest = pressed;
-      setRecorded(pressed);
+      setRecorded({ keys: pressed, label: recordedLabel(event) });
     };
 
     // Capture: the press is recorded and does not also run the shortcut it already is.
@@ -132,36 +124,36 @@ function KeybindInput({
             aria-label={keybindLabel(t, action)}
             onMouseEnter={() => setHovering(true)}
             onMouseLeave={() => setHovering(false)}
-            onClick={() => setRecorded("")}
+            onClick={() => setRecorded({ keys: "" })}
           >
-            <KbdDisplay keys={keybind.keys} hovering={hovering} />
+            <KbdDisplay shortcut={keybind} hovering={hovering} />
           </Button>
           <ConflictNote holders={holders} />
         </>
       ) : (
-        <ShortcutInput keys={recorded} finish={finish} action={action} recorder={recorder} />
+        <ShortcutInput recorded={recorded} finish={finish} action={action} recorder={recorder} />
       )}
     </>
   );
 }
 
-/** Keycaps for a `+`-joined key string, optionally followed by one unformatted gesture keycap. */
+/** The keycaps of a shortcut, optionally followed by one unformatted gesture keycap. */
 export function KbdDisplay({
-  keys,
+  shortcut,
   hovering,
   suffix,
 }: {
-  keys: string;
+  shortcut: string | Shortcut;
   hovering: boolean;
   suffix?: string;
 }) {
-  const splitted = [...(keys ? formatKeymap(keys).split("+") : []), ...(suffix ? [suffix] : [])];
+  const caps = [...keycaps(shortcut), ...(suffix ? [suffix] : [])];
   return (
     <Group wrap="wrap">
-      {splitted.map((key, i) => (
+      {caps.map((key, i) => (
         <Group key={key}>
           <Kbd className={cx({ [classes.kbd]: hovering })}>{key}</Kbd>
-          {i !== splitted.length - 1 && "+"}
+          {i !== caps.length - 1 && "+"}
         </Group>
       ))}
     </Group>
@@ -182,12 +174,12 @@ function ConflictNote({ holders }: { holders: string[] }) {
 }
 
 function ShortcutInput({
-  keys,
+  recorded,
   action,
   finish,
   recorder,
 }: {
-  keys: string;
+  recorded: Shortcut;
   action: KeybindActionId;
   finish: () => void;
   recorder: RefObject<HTMLDivElement | null>;
@@ -195,22 +187,22 @@ function ShortcutInput({
   const { t } = useTranslation();
   const keycapsId = useId();
   const [keyMap, setKeymap] = useAtom(keyMapAtom);
-  const stringed = platformShortcut(keys);
-  const holders = shortcutHolders(t, keyMap, action, stringed);
-  const swapped = swapShortcuts(keyMap, action, stringed);
+  const shortcut = { ...recorded, keys: platformShortcut(recorded.keys) };
+  const holders = shortcutHolders(t, keyMap, action, shortcut.keys);
+  const swapped = swapShortcuts(keyMap, action, shortcut);
 
   // Starting removes the focused button, and a new press can disable or remove the one reached.
   useEffect(() => {
     if (!recorder.current?.contains(document.activeElement)) recorder.current?.focus();
-  }, [keys, recorder]);
+  }, [recorded, recorder]);
 
   const controls = (
     <Group>
       <div id={keycapsId}>
-        {stringed === "" ? (
+        {shortcut.keys === "" ? (
           <Kbd>{t("Settings.Keybinds.PressAnyKey")}</Kbd>
         ) : (
-          <KbdDisplay keys={stringed} hovering={false} />
+          <KbdDisplay shortcut={shortcut} hovering={false} />
         )}
       </div>
       <IconAction label={t("Common.Cancel")} variant="outline" color="danger" onClick={finish}>
@@ -220,15 +212,12 @@ function ShortcutInput({
         label={t("Common.Save")}
         variant="outline"
         color="success"
-        disabled={stringed === "" || holders.length > 0}
+        disabled={shortcut.keys === "" || holders.length > 0}
         onClick={() => {
           finish();
           setKeymap((prev) => ({
             ...prev,
-            [action]: {
-              name: prev[action].name,
-              keys: stringed,
-            },
+            [action]: { ...shortcut, name: prev[action].name },
           }));
         }}
       >
@@ -247,7 +236,7 @@ function ShortcutInput({
     >
       {controls}
       <div role="status">
-        <VisuallyHidden component="div">{formatKeymap(stringed)}</VisuallyHidden>
+        <VisuallyHidden component="div">{formatKeymap(shortcut)}</VisuallyHidden>
         <ConflictNote holders={holders} />
       </div>
       {swapped && (

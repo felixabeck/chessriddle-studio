@@ -1,6 +1,7 @@
 import { errorUnlessCancelled } from "@/platform/errors";
 import { createNativeListenerLifecycle } from "@/platform/listenerLifecycle";
 import { fullscreenShortcut, MACOS_MENU_KEYS } from "@/state/keybinds";
+import type { Shortcut } from "@/utils/hotkeys";
 
 export type MenuTranslator = (key: string, options?: { defaultValue?: string }) => string;
 
@@ -10,7 +11,7 @@ export type MenuItemAction = {
     kind?: never;
     id?: string;
     label: string;
-    shortcut?: string;
+    shortcut?: string | Shortcut;
     action?: () => void;
     item?: "Hide" | "Copy" | "Cut" | "Paste" | "SelectAll" | "Undo" | "Redo" | "Quit";
 };
@@ -58,7 +59,7 @@ export type AppMenuCallbacks = {
 };
 
 /** Focus mode hides the navigation row; the View entry's label says what choosing it does. */
-export type FocusModeMenuState = { on: boolean; shortcut: string };
+export type FocusModeMenuState = { on: boolean; shortcut: string | Shortcut };
 
 export type WindowPlatform = "win32" | "linux" | "other";
 
@@ -174,12 +175,12 @@ export type AppMenuArgs = {
     showBoardLayouts?: boolean;
     /** Offer "Show the tabs" in View: the active analysis tab's tab strip is hidden. */
     showBoardTabsItem?: boolean;
-    newTabShortcut: string;
-    newAnalysisShortcut: string;
-    photoGameShortcut?: string;
-    openFileShortcut: string;
-    saveShortcut: string;
-    printShortcut: string;
+    newTabShortcut: string | Shortcut;
+    newAnalysisShortcut: string | Shortcut;
+    photoGameShortcut?: string | Shortcut;
+    openFileShortcut: string | Shortcut;
+    saveShortcut: string | Shortcut;
+    printShortcut: string | Shortcut;
     focusMode: FocusModeMenuState;
     callbacks: AppMenuCallbacks;
 };

@@ -130,11 +130,11 @@ test("settings-responsive: keybinds list the six drawing colours and their right
     await expect(page.locator("[data-settings-section=drawing]")).toContainText("Drawing");
     const expected = {
         green: "Right-click",
-        red: "shift+Right-click",
-        blue: "alt+Right-click",
-        yellow: "shift+alt+Right-click",
-        orange: "ctrl+Right-click",
-        cyan: "ctrl+alt+Right-click",
+        red: "Shift+Right-click",
+        blue: "Alt+Right-click",
+        yellow: "Shift+Alt+Right-click",
+        orange: "Ctrl+Right-click",
+        cyan: "Ctrl+Alt+Right-click",
     };
     for (const [color, gesture] of Object.entries(expected)) {
         const row = page.getByTestId(`drawing-color-${color}`);
@@ -222,7 +222,7 @@ test("settings-responsive: a shortcut is recorded, saved and swapped without a m
     await page.keyboard.press("Enter");
     await expect(recorder).toBeFocused();
     await page.keyboard.press("Control+Shift+Y");
-    await expect(recorder.getByRole("status")).toHaveText("ctrl+shift+y");
+    await expect(recorder.getByRole("status")).toHaveText("Ctrl+Shift+y");
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
@@ -231,7 +231,7 @@ test("settings-responsive: a shortcut is recorded, saved and swapped without a m
     await capture("settings-shortcut-keyboard");
     await page.keyboard.press("Enter");
     await expect(nextMove).toBeFocused();
-    await expect(nextMove).toHaveText("ctrl+shift+y");
+    await expect(nextMove).toHaveText("Ctrl+Shift+y");
 
     await page.keyboard.press("Enter");
     await page.keyboard.press("j");
@@ -248,11 +248,11 @@ test("settings-responsive: a shortcut is recorded, saved and swapped without a m
     await page.keyboard.press("Space");
     await expect(nextMove).toBeFocused();
     await expect(nextMove).toHaveText("←");
-    await expect(previousMove).toHaveText("ctrl+shift+y");
+    await expect(previousMove).toHaveText("Ctrl+Shift+y");
 
     await page.keyboard.press("Enter");
     await page.keyboard.press("Tab");
-    await expect(recorder.getByRole("status")).toContainText("tab");
+    await expect(recorder.getByRole("status")).toContainText("Tab");
     await page.keyboard.press("Escape");
     await expect(nextMove).toBeFocused();
     await expect(nextMove).toHaveText("←");

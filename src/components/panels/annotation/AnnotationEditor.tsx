@@ -450,8 +450,8 @@ function AnnotationEditor() {
       </div>
       <Text id={hintId} c="dimmed" size="xs" {...FRAME_INSET} hidden={!focused}>
         {t("Board.Annotate.NavigationHint", {
-          next: formatKeymap(keyMap.ANNOTATION_NEXT_MOVE.keys),
-          previous: formatKeymap(keyMap.ANNOTATION_PREVIOUS_MOVE.keys),
+          next: formatKeymap(keyMap.ANNOTATION_NEXT_MOVE),
+          previous: formatKeymap(keyMap.ANNOTATION_PREVIOUS_MOVE),
         })}
       </Text>
       {saveFailed && (

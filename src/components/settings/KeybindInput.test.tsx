@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { platform } from "@/platform/native";
 import { keyMapAtom } from "@/state/keybinds";
 import { catalogueI18n } from "@/tests/catalogues";
+import { matchesHotkey } from "@/utils/hotkeys";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import KeybindInput from "./KeybindInput";
 
@@ -32,7 +33,7 @@ afterEach(async () => {
 
 test.each([
   { os: "macos", expected: ["⌘", "⇧", "k"] },
-  { os: "linux", expected: ["ctrl", "shift", "k"] },
+  { os: "linux", expected: ["Ctrl", "Shift", "k"] },
 ] as const)("renders formatted keycaps in the settings button on $os", async ({ os, expected }) => {
   vi.mocked(platform).mockReturnValue(os);
   await act(async () => {
@@ -243,7 +244,7 @@ test("the Super key is kept as ctrl outside macOS, as it is shown", async () => 
     );
   });
   expect([...row.querySelectorAll("kbd")].map((keycap) => keycap.textContent)).toEqual([
-    "ctrl",
+    "Ctrl",
     "j",
   ]);
   await act(async () => button("Save")!.click());
@@ -312,7 +313,7 @@ test("a German keyboard records Ctrl+Y for Redo although Y sits on the US Z key"
   }
 
   expect([...host.querySelectorAll("kbd")].map((keycap) => keycap.textContent)).toEqual([
-    "ctrl",
+    "Ctrl",
     "y",
   ]);
   const save = host.querySelector<HTMLButtonElement>('button[aria-label="Common.Save"]')!;
@@ -365,22 +366,22 @@ test("recording focuses the row's named recorder, and a press puts the keys in i
   expect(document.activeElement).toBe(recorder);
   expect(recorder.getAttribute("aria-label")).toBe("Next move");
   await press({ key: "Y", code: "KeyY", ctrlKey: true, shiftKey: true });
-  expect(row.querySelector('[role="status"]')?.textContent).toBe("ctrl+shift+y");
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("Ctrl+Shift+y");
 });
 
 test("Tab is recorded first, also after Shift alone, and then moves on", async () => {
   const { row } = await recordForNextMove(SHIFT);
 
   expect((await press({ ...TAB, shiftKey: true })).defaultPrevented).toBe(true);
-  expect(keycaps(row)).toEqual(["shift", "tab"]);
+  expect(keycaps(row)).toEqual(["Shift", "Tab"]);
 
   expect((await press(TAB)).defaultPrevented).toBe(false);
   await press(SHIFT);
   expect((await press({ ...TAB, shiftKey: true })).defaultPrevented).toBe(false);
-  expect(keycaps(row)).toEqual(["shift", "tab"]);
+  expect(keycaps(row)).toEqual(["Shift", "Tab"]);
 
   expect((await press({ ...TAB, ctrlKey: true })).defaultPrevented).toBe(true);
-  expect(keycaps(row)).toEqual(["ctrl", "tab"]);
+  expect(keycaps(row)).toEqual(["Ctrl", "Tab"]);
 });
 
 test("Enter presses a control reached with the keyboard, any other press still replaces", async () => {
@@ -396,13 +397,13 @@ test("Enter presses a control reached with the keyboard, any other press still r
   // Save went out of reach with the focus on it.
   expect(document.activeElement).toBe(row.querySelector('[role="group"]'));
   await press(ENTER);
-  expect(keycaps(row)).toEqual(["enter"]);
+  expect(keycaps(row)).toEqual(["Enter"]);
 });
 
 test("a key still held down is not recorded", async () => {
   const { row } = await recordForNextMove(SHIFT);
   expect((await press({ ...ENTER, repeat: true })).defaultPrevented).toBe(true);
-  expect(keycaps(row)).toEqual(["shift"]);
+  expect(keycaps(row)).toEqual(["Shift"]);
   await press(TAB);
   expect((await press({ ...TAB, repeat: true })).defaultPrevented).toBe(true);
 });
@@ -464,4 +465,50 @@ test("a key pressed after a pointer press outside without a release is not recor
   );
   expect((await press({ key: "a", code: "KeyA" })).defaultPrevented).toBe(false);
   expect(row.querySelector('[role="group"]')).toBeNull();
+});
+
+test("a key named by its place shows what it typed, until another shortcut takes its place", async () => {
+  const { store, row, button } = await recordForNextMove({
+    key: "-",
+    code: "Slash",
+    ctrlKey: true,
+  });
+  expect(keycaps(row)).toEqual(["Ctrl", "-"]);
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("Ctrl+-");
+  await act(async () => button("Save")!.click());
+  expect(keycaps(row)).toEqual(["Ctrl", "-"]);
+
+  // After a restart the sign is still there, and the same press still fires.
+  const restarted = createStore();
+  restarted.sub(keyMapAtom, () => {})();
+  const { NEXT_MOVE } = restarted.get(keyMapAtom);
+  expect(NEXT_MOVE).toEqual({ name: "Next move", keys: "ctrl+slash", label: "-" });
+  expect(
+    matchesHotkey(
+      NEXT_MOVE.keys,
+      new KeyboardEvent("keydown", { key: "-", code: "Slash", ctrlKey: true }),
+    ),
+  ).toBe(true);
+
+  await act(async () => button("Next move")!.click());
+  await press({ key: "ArrowLeft", code: "ArrowLeft" });
+  await act(async () => button("Swap shortcuts")!.click());
+  expect(keycaps(row)).toEqual(["←"]);
+  const previousRow = host.querySelector('[data-action="PREVIOUS_MOVE"]')!;
+  expect(keycaps(previousRow)).toEqual(["Ctrl", "-"]);
+
+  await act(async () => previousRow.querySelector("button")!.click());
+  await press({ key: "j", code: "KeyJ" });
+  await act(async () =>
+    previousRow.querySelector<HTMLButtonElement>('button[aria-label="Save"]')!.click(),
+  );
+  expect(keycaps(previousRow)).toEqual(["j"]);
+  expect(store.get(keyMapAtom).PREVIOUS_MOVE.label).toBeUndefined();
+});
+
+test("the key + is one keycap", async () => {
+  const { row, button } = await recordForNextMove({ key: "+", code: "BracketRight" });
+  expect(keycaps(row)).toEqual(["+"]);
+  await act(async () => button("Save")!.click());
+  expect(keycaps(row)).toEqual(["+"]);
 });

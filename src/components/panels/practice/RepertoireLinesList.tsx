@@ -27,6 +27,7 @@ import { keyMapAtom } from "@/state/keybinds";
 import type { TreeStore } from "@/state/store/tree";
 import { formatNumberedMove, MOVE_NUMBER_NO_BREAK, numberMoves } from "@/utils/format";
 import { formatKeymap } from "@/utils/formatKeymap";
+import type { Shortcut } from "@/utils/hotkeys";
 import { isPrefix } from "@/utils/misc";
 import { normalizePositionName } from "@/utils/pgnComment";
 import {
@@ -124,7 +125,7 @@ export function RepertoireLinesList({
   onTrainFolder: (folder: string) => void;
 }) {
   const { t } = useTranslation();
-  const undoKeys = useAtomValue(keyMapAtom).UNDO.keys;
+  const undoShortcut = useAtomValue(keyMapAtom).UNDO;
   const formatSan = useFormatSan();
   const setTabs = useSetAtom(tabsAtom);
   const lines = useMemo(() => linesFrom(root, position, startPath), [root, position, startPath]);
@@ -513,7 +514,7 @@ export function RepertoireLinesList({
         onConfirm={confirmDeletion}
         irreversible={false}
         title={t("Board.Repertoire.Lines.DeleteTitle")}
-        description={pendingDeletion ? deletionText(t, pendingDeletion, undoKeys) : ""}
+        description={pendingDeletion ? deletionText(t, pendingDeletion, undoShortcut) : ""}
       />
     </Stack>
   );
@@ -522,7 +523,7 @@ export function RepertoireLinesList({
 function deletionText(
   t: (key: string, options?: Record<string, unknown>) => string,
   deletion: LineDeletion,
-  undoKeys: string,
+  undoShortcut: Shortcut,
 ) {
   const parts = [
     t("Board.Repertoire.Lines.DeleteConfirm", {
@@ -534,7 +535,7 @@ function deletionText(
     parts.push(t("Board.Repertoire.Lines.DeleteTransposed", { count: deletion.transposed }));
   }
   // The tree's undo is the UNDO keybinding (BoardAnalysis); no menu item undoes a tree edit.
-  parts.push(t("Board.Repertoire.Lines.DeleteUndo", { key: formatKeymap(undoKeys) }));
+  parts.push(t("Board.Repertoire.Lines.DeleteUndo", { key: formatKeymap(undoShortcut) }));
   return parts.join(" ");
 }
 

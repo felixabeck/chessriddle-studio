@@ -126,12 +126,14 @@ async function createMenu(menuActions: MenuGroup[]): Promise<MenuHandle> {
         text: label,
         items: items as never,
       }),
-    item: (option) =>
+    item: ({ id, label, shortcut, action }) =>
       MenuItem.new({
-        id: option.id,
-        text: option.label,
-        accelerator: option.shortcut && nativeMenuAccelerator(option.shortcut),
-        action: option.action,
+        id,
+        text: label,
+        accelerator:
+          shortcut &&
+          nativeMenuAccelerator(typeof shortcut === "string" ? shortcut : shortcut.keys),
+        action,
       }),
     menu: (items) => Menu.new({ items: items as never }),
   });
@@ -462,81 +464,48 @@ function RootShell() {
   );
 
   const focusModeMenu = useMemo(
-    () => ({ on: focusMode, shortcut: keyMap.TOGGLE_FOCUS_MODE.keys }),
-    [focusMode, keyMap.TOGGLE_FOCUS_MODE.keys],
+    () => ({ on: focusMode, shortcut: keyMap.TOGGLE_FOCUS_MODE }),
+    [focusMode, keyMap.TOGGLE_FOCUS_MODE],
+  );
+  const menuArgs = useMemo(
+    () => ({
+      t,
+      isMacOS,
+      showCoach: coachUsable,
+      showPhotoGame: coachEnabled,
+      showBoardLayouts,
+      showBoardTabsItem,
+      newTabShortcut: keyMap.NEW_TAB,
+      newAnalysisShortcut: keyMap.NEW_ANALYSIS,
+      photoGameShortcut: keyMap.PHOTO_GAME,
+      openFileShortcut: keyMap.OPEN_FILE,
+      saveShortcut: keyMap.SAVE_FILE,
+      printShortcut: keyMap.PRINT_GAME,
+      focusMode: focusModeMenu,
+      callbacks: menuCallbacks,
+    }),
+    [
+      coachUsable,
+      coachEnabled,
+      focusModeMenu,
+      isMacOS,
+      keyMap.NEW_ANALYSIS,
+      keyMap.NEW_TAB,
+      keyMap.PHOTO_GAME,
+      keyMap.OPEN_FILE,
+      keyMap.SAVE_FILE,
+      keyMap.PRINT_GAME,
+      menuCallbacks,
+      showBoardLayouts,
+      showBoardTabsItem,
+      t,
+    ],
   );
   const nativeMenuActions = useMemo(
-    () =>
-      isMacOS
-        ? buildAppMenuTree({
-            t,
-            isMacOS,
-            showCoach: coachUsable,
-            showPhotoGame: coachEnabled,
-            showBoardLayouts,
-            showBoardTabsItem,
-            newTabShortcut: keyMap.NEW_TAB.keys,
-            newAnalysisShortcut: keyMap.NEW_ANALYSIS.keys,
-            photoGameShortcut: keyMap.PHOTO_GAME.keys,
-            openFileShortcut: keyMap.OPEN_FILE.keys,
-            saveShortcut: keyMap.SAVE_FILE.keys,
-            printShortcut: keyMap.PRINT_GAME.keys,
-            focusMode: focusModeMenu,
-            callbacks: menuCallbacks,
-          })
-        : [],
-    [
-      coachUsable,
-      coachEnabled,
-      focusModeMenu,
-      isMacOS,
-      keyMap.NEW_ANALYSIS.keys,
-      keyMap.NEW_TAB.keys,
-      keyMap.PHOTO_GAME.keys,
-      keyMap.OPEN_FILE.keys,
-      keyMap.SAVE_FILE.keys,
-      keyMap.PRINT_GAME.keys,
-      menuCallbacks,
-      showBoardLayouts,
-      showBoardTabsItem,
-      t,
-    ],
+    () => (isMacOS ? buildAppMenuTree(menuArgs) : []),
+    [isMacOS, menuArgs],
   );
-  const inAppMenuActions = useMemo(
-    () =>
-      buildInAppMenuItems({
-        t,
-        isMacOS,
-        showCoach: coachUsable,
-        showPhotoGame: coachEnabled,
-        showBoardLayouts,
-        showBoardTabsItem,
-        newTabShortcut: keyMap.NEW_TAB.keys,
-        newAnalysisShortcut: keyMap.NEW_ANALYSIS.keys,
-        photoGameShortcut: keyMap.PHOTO_GAME.keys,
-        openFileShortcut: keyMap.OPEN_FILE.keys,
-        saveShortcut: keyMap.SAVE_FILE.keys,
-        printShortcut: keyMap.PRINT_GAME.keys,
-        focusMode: focusModeMenu,
-        callbacks: menuCallbacks,
-      }),
-    [
-      coachUsable,
-      coachEnabled,
-      focusModeMenu,
-      isMacOS,
-      keyMap.NEW_ANALYSIS.keys,
-      keyMap.NEW_TAB.keys,
-      keyMap.PHOTO_GAME.keys,
-      keyMap.OPEN_FILE.keys,
-      keyMap.SAVE_FILE.keys,
-      keyMap.PRINT_GAME.keys,
-      menuCallbacks,
-      showBoardLayouts,
-      showBoardTabsItem,
-      t,
-    ],
-  );
+  const inAppMenuActions = useMemo(() => buildInAppMenuItems(menuArgs), [menuArgs]);
 
   // The native macOS menu fires its own accelerator; binding F11 there too would toggle twice.
   // A window command, so it works from any field or dialog; a held key toggles once.

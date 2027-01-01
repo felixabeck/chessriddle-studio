@@ -339,7 +339,7 @@ test("deleting selected lines asks with their counts and removes them in one und
     'Board.Repertoire.Lines.DeleteConfirm {"count":2,"moves":"Board.Repertoire.Lines.MoveCount {\\"count\\":3}"}',
   );
   // Shown as the platform writes it: "meta" is Ctrl off macOS.
-  expect(dialog).toContain('Board.Repertoire.Lines.DeleteUndo {"key":"ctrl+u"}');
+  expect(dialog).toContain('Board.Repertoire.Lines.DeleteUndo {"key":"Ctrl+u"}');
   expect(dialog).not.toContain("Menu.Edit");
   expect(dialog).not.toContain("Board.Repertoire.Lines.DeleteTransposed");
   await confirmDelete();

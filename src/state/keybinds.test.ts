@@ -11,10 +11,8 @@ import {
     KEYBIND_ACTION_IDS,
     keyMapAtom,
     platformShortcut,
-    shortcutConflicts,
-    shortcutHolders,
-    swapShortcuts,
 } from "./keybinds";
+import { shortcutConflicts, shortcutHolders, swapShortcuts } from "./shortcutConflicts";
 import type { TFunction } from "i18next";
 
 const defaults = {
@@ -153,9 +151,9 @@ test.each([
         `translated:${label}`,
         "translated:Settings.Keybinds.Actions.PREVIOUS_MOVE",
     ]);
-    expect(swapShortcuts(clashing, "NEXT_MOVE", keys)).toBeNull();
+    expect(swapShortcuts(clashing, "NEXT_MOVE", { keys })).toBeNull();
     // Nor does a swap hand a fixed shortcut on to the other action.
-    expect(swapShortcuts(clashing, "PREVIOUS_MOVE", map.NEXT_MOVE.keys)).toBeNull();
+    expect(swapShortcuts(clashing, "PREVIOUS_MOVE", map.NEXT_MOVE)).toBeNull();
 });
 
 test("no shipped default is a fixed shortcut, and macOS menu keys are free elsewhere", () => {
@@ -319,7 +317,7 @@ test("a swap exchanges the two shortcuts and leaves the keymap it was given alon
         B: { name: "B", keys: "b" },
         C: { name: "C", keys: "c" },
     };
-    expect(swapShortcuts(map, "A", "b")).toEqual({
+    expect(swapShortcuts(map, "A", { keys: "b" })).toEqual({
         A: { name: "A", keys: "b" },
         B: { name: "B", keys: "a" },
         C: { name: "C", keys: "c" },
@@ -336,7 +334,39 @@ test.each([
     const map = Object.fromEntries(
         Object.entries(keys).map(([action, value]) => [action, { name: action, keys: value }]),
     );
-    expect(swapShortcuts(map, "A", recorded)).toBeNull();
+    expect(swapShortcuts(map, "A", { keys: recorded })).toBeNull();
+});
+
+test("a swap moves each label with its keys and leaves none behind", () => {
+    const map = {
+        A: { name: "A", keys: "ctrl+slash", label: "-" },
+        B: { name: "B", keys: "semicolon", label: "ö" },
+        C: { name: "C", keys: "c" },
+    };
+    expect(swapShortcuts(map, "A", { keys: "semicolon", label: ";" })).toEqual({
+        A: { name: "A", keys: "semicolon", label: ";" },
+        B: { name: "B", keys: "ctrl+slash", label: "-" },
+        C: { name: "C", keys: "c" },
+    });
+    const withPlainKey = swapShortcuts(map, "A", { keys: "c" })!;
+    expect(withPlainKey.A).toEqual({ name: "A", keys: "c" });
+    expect(withPlainKey.C).toEqual({ name: "C", keys: "ctrl+slash", label: "-" });
+});
+
+test("a stored label is loaded, and a broken one costs only itself", () => {
+    const defaults = { A: { name: "A", keys: "a" }, B: { name: "B", keys: "b" } };
+    const storage = createKeybindStorage(defaults, sessionStorage);
+    sessionStorage.setItem(
+        "keybinds",
+        JSON.stringify({
+            A: { name: "A", keys: "ctrl+slash", label: "-" },
+            B: { name: "B", keys: "x", label: 5 },
+        }),
+    );
+    expect(storage.getItem("keybinds", defaults)).toEqual({
+        A: { name: "A", keys: "ctrl+slash", label: "-" },
+        B: { name: "B", keys: "x" },
+    });
 });
 
 test("Ctrl and Super recorded together are kept as one ctrl", () => {

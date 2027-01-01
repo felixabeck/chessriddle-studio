@@ -33,7 +33,7 @@ function modifierKeycaps(color: string): string[] {
 
 test.each([
   { os: "macos", orange: ["⌘"], cyan: ["⌘", "⌥"], yellow: ["⇧", "⌥"] },
-  { os: "linux", orange: ["ctrl"], cyan: ["ctrl", "alt"], yellow: ["shift", "alt"] },
+  { os: "linux", orange: ["Ctrl"], cyan: ["Ctrl", "Alt"], yellow: ["Shift", "Alt"] },
 ] as const)("shows the drawing modifiers for $os", async ({ os, orange, cyan, yellow }) => {
   vi.mocked(platform).mockReturnValue(os);
   await act(async () => {

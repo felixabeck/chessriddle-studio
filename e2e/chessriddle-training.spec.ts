@@ -3225,7 +3225,7 @@ test("a solved puzzle takes a note with the keyboard alone, then Enter goes on",
     await page.keyboard.press("?");
     const shortcuts = page.getByRole("dialog");
     await expect(
-        shortcuts.getByText("Write a note about the judged puzzle; ctrl+Enter saves it", {
+        shortcuts.getByText("Write a note about the judged puzzle; Ctrl+Enter saves it", {
             exact: true,
         }),
     ).toBeVisible();

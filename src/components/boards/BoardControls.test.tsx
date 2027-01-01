@@ -957,6 +957,11 @@ describe("BoardControls", () => {
     // The engine list is loaded (none installed), so the game tab's untouched live layout matches
     // the Game review preset it starts from.
     jotaiStore.set(enginesAtom, []);
+    // A shortcut recorded on a German keyboard: the menu shows its sign, not the US name of the key.
+    jotaiStore.set(keyMapAtom, (prev) => ({
+      ...prev,
+      APPLY_LAYOUT_1: { ...prev.APPLY_LAYOUT_1, keys: "ctrl+slash", label: "-" },
+    }));
 
     await renderControls({
       saveTo: vi.fn(),
@@ -1001,9 +1006,9 @@ describe("BoardControls", () => {
     expect(savedItem!.querySelector('[data-icon="Bookmark"]')).not.toBeNull();
     // The first three entries show their apply shortcut; the fourth has none.
     const keyMap = jotaiStore.get(keyMapAtom);
-    expect(repertoireItem!.textContent).toContain(formatKeymap(keyMap.APPLY_LAYOUT_1.keys));
-    expect(gameReviewItem!.textContent).toContain(formatKeymap(keyMap.APPLY_LAYOUT_2.keys));
-    expect(preparationItem!.textContent).toContain(formatKeymap(keyMap.APPLY_LAYOUT_3.keys));
+    expect(repertoireItem!.textContent).toMatch(/Ctrl\+-$/);
+    expect(gameReviewItem!.textContent).toContain(formatKeymap(keyMap.APPLY_LAYOUT_2));
+    expect(preparationItem!.textContent).toContain(formatKeymap(keyMap.APPLY_LAYOUT_3));
     expect(savedItem!.textContent).toBe("My Study");
 
     await act(async () => savedItem!.click());

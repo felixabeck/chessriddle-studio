@@ -17,9 +17,8 @@ import {
   keyMapAtom,
   MACOS_MENU_KEYS,
   nativeMenuAccelerator,
-  shortcutConflicts,
-  shortcutHolders,
 } from "./keybinds";
+import { shortcutConflicts, shortcutHolders } from "./shortcutConflicts";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

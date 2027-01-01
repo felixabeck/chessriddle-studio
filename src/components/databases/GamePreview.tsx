@@ -340,7 +340,7 @@ function PreviewBoard({
             leftSection={<Copy size="0.875rem" />}
             rightSection={
               <Text size="xs" c="dimmed">
-                {formatKeymap(keyMap.COPY_PGN.keys)}
+                {formatKeymap(keyMap.COPY_PGN)}
               </Text>
             }
             onClick={() => void copyPgn()}

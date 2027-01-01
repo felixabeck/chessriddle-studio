@@ -393,7 +393,7 @@ test("live bindings and hint are scoped to the focused editor and Escape leaves 
   await focusEditor();
   expect(hint()?.hidden).toBe(false);
   expect(hint()?.textContent).toContain(
-    "tab: next move · shift+tab: previous move · Esc: leave editor",
+    "Tab: next move · Shift+Tab: previous move · Esc: leave editor",
   );
   await act(async () =>
     atoms.set(keyMapAtom, {
