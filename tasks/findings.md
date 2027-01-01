@@ -45732,6 +45732,10 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Let the gates check without the saved state (`--incremental false` in `build-vite` and the pre-review type check) after measuring what that costs, and keep the cache for editors at most. If the cost is not worth it, remove `incremental` from tsconfig.json or report the tsgo defect upstream with a reduced case.
 * **Proof:** With a `tsconfig.tsbuildinfo` present that yields a false error, the gate's type check passes; a real type error still fails it.
 * **Prior art:** f-20261111-76 (handled) measured the strictness flags with `incremental: false`; no entry was found for a false error from the cache.
+* **CI run:** 53079491830
+* **Repair owner:** 06fbd2f8-9b06-40c8-ac7c-bc736f9ff328 on tuxedo-atlas, 2027-01-01T03:34:05Z
+* **New evidence (2027-01-01):** The job `frontend` of that run failed with this exact error, and CI starts without `tsconfig.tsbuildinfo`. So the cache is not the cause.
+<!-- ledger-meta {"command":"set-header","effect_lines":3,"effect_sha256":"aabf4369b2d41c771cc613e9a92617d6e4eb5e82e062c6d91bfe7d4604400704","header_sha256":"59a7f523f0f33b984f240197e820552cf0cc7a214abf90e0c4e564a355af4557","header_status":"open","input_sha256":"f99a1583b7bbcd1e0bb10c024bc342a3d8e4e30f51252129031a12601cec5596","kind":"mutation-receipt","operation":"533021c3919b906ec5353f3eac42b3c736e48794c16862540787cdf345620c26","options":{"headers":{"Status":"open"},"section":null},"request_id_sha256":null,"results":["f-20261231-05"],"target":"f-20261231-05","v":1} -->
 
 ---
 
