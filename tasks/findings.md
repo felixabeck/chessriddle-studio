@@ -44434,7 +44434,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The keyboard focus ring of buttons, icon buttons, tabs, switches, segments, checkboxes, sliders and accordions is almost invisible
 
-* **ID:** f-20261230-43 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-43 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/styles/theme.ts:577-580 (`--cf-button-focus`) with src/styles/Button.module.css:80-83; src/styles/ActionIcon.module.css:14; src/styles/Tabs.module.css:28; src/styles/Switch.module.css:35; src/styles/SegmentedControl.module.css:47; src/styles/Checkbox.module.css:25; src/styles/Slider.module.css:15; src/styles/Accordion.module.css:19; src/components/databases/SideInput.module.css:46. The full ring they replace: src/styles/global.css:143.
@@ -44443,6 +44443,12 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Use `var(--cf-ring)` at full strength in the eight style files. For Button drop `--cf-button-focus` and draw the ring in `--cf-ring` for every colour and variant, filled red included; do not use the button's own hue at full strength (red on an inset surface is 2.77:1 in Dark and 2.11:1 in Dim, orange 2.12:1 in light). The lowest value of the gold ring on any surface is 3.43:1 (Dim, hovered button). Keep widths and offsets, so DESIGN.md:124-125 ("distinct focus treatments") stays true. Pictures with a focused control have to be recorded again.
 * **Proof:** An e2e check that reaches one of each control with the Tab key and requires 3:1 between ring and surrounding surface in light, Dark and Dim; red today for all nine. A real key press is needed: after a script focus alone WebKit does not match :focus-visible.
 * **Prior art:** No earlier entry by mechanism. The 30 % came with the copied design foundation (90f0219f8, 2026-10-29), not from a decision. DESIGN.md:124 says focus visibility is required. The website's buttons and icon buttons now draw a solid gold outline on every variant (its commit 1a4516a08a, 2026-12-28, by Felix: red and brown fall below 3:1 on Dark and Dim surfaces); its checkbox, slider and segments still use 30 %. The repair follows both rules, so it is no product question. Run: own WebKit probes, scheme asserted.
+* **Handled:** 2027-01-01, commit `126b292a3`, Claude Code (Opus 5.6), drain session c940a4d2-9178-4492-baa2-39c18319f9f8.
+  * **Done:** The eight style files and the button draw `var(--cf-ring)` at full strength; `--cf-button-focus` is removed. Widths and offsets are unchanged. DESIGN.md states the rule.
+  * **Proof:** new `e2e/focus-ring.spec.ts` with real Tab presses, light, Dark and Dim, Chromium and WebKit: 12 of 12 green; without the fix 12 of 12 red, all nine controls in every theme (1.5 to 1.8:1) and the filled red button in Dim (2.79). Full container suite: 14 pictures moved, each only in the ring, and were recorded again. Clicks alone show no ring in either browser.
+  * **Left open:** the ring of a highlighted button or tab in the top bar on `--cf-bar-hover` (2.57:1 in Dark, 2.60 in Dim), filed on its own. The real application window was not run.
+  * **Rejected:** the button's own hue at full strength, as the entry explains; changing the halo of text fields, whose border is already full gold.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"96382e46820416c215b3ec0a01f07937fea25810518780a502e4cedf24343024","header_sha256":"41da3ae6cd854a52b61105c00c13302c1b10d63fd79f856a8a8ace2a3219d3ad","header_status":"handled","input_sha256":"9abc2df0560378c5b250e960f26f9be4209a4c0c62577e4b2cab720bfc78169f","kind":"mutation-receipt","operation":"7ff8f6dce38cdde079f5342455ede41e39b52e64d86e71aa91e82ce9652c39a7","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-43"],"target":"f-20261230-43","v":1} -->
 
 ### A disabled switch or ticked checkbox looks usable, and the empty box of a checkbox or radio button is hard to see
 
