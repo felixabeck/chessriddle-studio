@@ -45211,7 +45211,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### Puzzle themes of installed puzzle databases are shown in English although translations exist
 
-* **ID:** f-20261230-93 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-93 · **Status:** handled · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/puzzles/PuzzleSettingsPanel.tsx:87-90, src/components/puzzles/Puzzles.tsx:1047-1053; src/utils/format.ts:186 (formatThemeLabel); src/components/chessriddle/trainingLabels.ts:111-177 (motifLabel) and :258 (motifCategoryLabels); src/components/chessriddle/motifCatalog.ts
@@ -45220,6 +45220,11 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Use motifLabel in both places, but not alone: its names are short forms that need their category (queenEndgame is "Queen" or "Dame", kingsideAttack "Kingside", smotheredMate "Smothered"). In the Select, group the themes with the categories of motifCatalog.ts and the headings of motifCategoryLabels, as the ChessRiddle picker does, unknown themes under Other. Sort inside a group by the shown name. For a badge, which has no heading, show the category with the name for themes of the endgame and mate categories, or let motifDescription be the tooltip.
 * **Proof:** With de-DE the theme "fork" shows "Gabel" in the list and on the badge, typing "Gabel" finds it, and "queenEndgame" is recognisable as an endgame in both places, in English too. An unknown theme still shows its split name.
 * **Prior art:** None by mechanism. f-20261121-04's joiner added unit tests for formatThemeLabel only.
+* **Handled:** 2027-01-01, commit `2130bddb8a`, GrokBot.
+  * **Cause:** Local puzzle databases formatted theme names with `formatThemeLabel` in `PuzzleSettingsPanel.tsx` and `Puzzles.tsx`, ignoring the existing `Training.Motif.*` translations and `motifCatalog.ts` categories.
+  * **Done:** Added `motifContextLabel` (prefixing `endgames` and non-plain `mates` themes with their category) and `groupedMotifOptions` (grouping by `CATEGORY_ORDER` with locale-sorted labels and malformed-locale fallback) in `trainingLabels.ts`; wired `PuzzleSettingsPanel.tsx` to grouped localized options and `Puzzles.tsx` badges to `motifContextLabel` with `data-tooltip`/`aria-description` from `motifDescription`.
+  * **Proof:** `pnpm vitest run src/components/chessriddle/trainingLabels.test.ts src/components/puzzles/PuzzleSettingsPanel.test.tsx src/components/puzzles/Puzzles.test.tsx` (398/398 passed, verifying `de-DE`/`en-US` translation, grouping, search, closed-input endgame context, badges, and tooltips), `pnpm checks:pre-review`, and Claude `review-plan` + all 4 pre-commit lenses approved.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"65fb241f77d072bf251ede21e93e1f99f79421f7f4e0b95ba7bc9de2d8351c55","header_sha256":"fcc45b8dd32fad26880fa4e2ddd2333be5c67dfec64cb48fac3c9f348c4438bb","header_status":"handled","input_sha256":"65fb241f77d072bf251ede21e93e1f99f79421f7f4e0b95ba7bc9de2d8351c55","kind":"mutation-receipt","operation":"74b0339661b1d207b926e877a284bce719ba9d54af3c280461b9b983df9c0733","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-93"],"target":"f-20261230-93","v":1} -->
 
 ### Russian, Belarusian, Ukrainian and Polish texts with a wrong meaning or the wrong chess word
 
