@@ -46143,7 +46143,7 @@ Fixed in b6610b1da (vite.config.ts) by exporting readLockfileText(rootDir) (pref
 
 ### Closing an untouched second Analysis Board tab right after a crash sometimes asks about "Unsaved changes", which makes the crash-tab e2e test fail in about a third of its runs
 
-* **ID:** f-20270101-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20270101-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** a65a8227-1293-4ccb-88f0-567d8c0acbc8
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), drain session a65a8227, 2027-01-01, while repairing the red e2e job of run 53057587349.
@@ -46153,6 +46153,10 @@ Fixed in b6610b1da (vite.config.ts) by exporting readLockfileText(rootDir) (pref
 * **Open question:** What marks the untouched tab as changed, and why only sometimes? Not traced. The steps before it are Retry after a crash, a switch to tab 1 and a second crash on the way back.
 * **Proof:** The test green in 20 repeats, and a unit test for the cause.
 * **Prior art:** 3734b1e22 added the crash boundary and this test. No other entry names the unsaved question of an untouched tab after a crash.
+* **Entry revalidated:** build → inline, 2027-01-01, Claude Code (Opus 5.6), drain session 70604d8e. The open question is answered by a probe in the container (12 repeats, 1 red).
+  * **Evidence:** In the red run the click on the close button hit tab 1, not the untouched tab 2. Tab 1 holds the unsaved game 1. e4, so the question "Unsaved changes" is right. The test switched to tab 1 and armed the crash before tab 1 was drawn, so tab 1 crashed itself. Its crash page satisfied the wait for the crash of tab 2, and the close button of the still selected tab 1 was clicked.
+  * **Proof:** The test green in 20 repeats.
+<!-- ledger-meta {"command":"set-header","effect_lines":3,"effect_sha256":"c7f5d4c66ad5955dd1aeb84c618ab2e52de78393dad0acec820be2130e7629aa","header_sha256":"cc9bb238334c2d47f0986c673aac9d78398b02cf842ad603dc230d511506a2cb","header_status":"open","input_sha256":"ab685791d3965692c986ae5dc1978c7ece2f8370239bcfc0512641b3148d4831","kind":"mutation-receipt","operation":"00632ff16acade50cbb6de094cc6ee95296be90d892f7890bb5c816df4c109d9","options":{"headers":{"Entry":"inline"},"section":null},"request_id_sha256":null,"results":["f-20270101-03"],"target":"f-20270101-03","v":1} -->
 
 ---
 
