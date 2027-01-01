@@ -45911,3 +45911,35 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Not reproduced:** A green run on the old patch followed by the change to the new one (what a pull does) stayed green, 345 tests. Why that order differs was not found out.
 * **Fix direction:** Add the text of `pnpm-lock.yaml` to the cache key, as tsconfig already is, with a test beside "Vitest cache key includes config-level transform inputs" in `scripts/vite-worker-budget.test.mjs`. Repeat the revert above to prove it.
 * **Prior art:** f-20261220-05 (handled) repaired another stale entry of the same cache, for `import.meta.glob`.
+
+---
+
+## 2027-01-01 — filed through the inbox spool
+
+### Escape in the application menu of the title bar no longer puts the keyboard back on the menu button, and the e2e job is red
+
+* **ID:** f-20270101-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** a65a8227-1293-4ccb-88f0-567d8c0acbc8
+* **Impact class:** ux
+* **CI run:** 53057587349
+* **First red run:** 53055466009 at 90eb1d6833648d27ef7d1be0ffb8edbe8d41746a (pushed range e46aa1838..90eb1d683)
+* **Repair owner:** a65a8227-1293-4ccb-88f0-567d8c0acbc8 on this machine, 2027-01-01T01:30+01:00
+* **Found by:** Claude Code (Opus 5.6), drain session a65a8227, by `pnpm ci:remote:check` before the push of f-20261230-40.
+* **Where:** e2e/async-errors.spec.ts:944 ("compact title-bar: all groups and actions by keyboard", project async-errors, job `e2e (4/5)`); suspected cause b312ed8a0 (`fix(dialogs): give the keyboard to a dialog opened from a menu, and back on closing`), the only code commit of the first red range.
+* **Defect:** After Escape closes the menu, the button "Anwendungsmenü" stays `inactive` for eight seconds. Both runs after b312ed8a0 fail at the same line; the run before it was green.
+* **Failure scenario:** A player works the title-bar menu with the keyboard and presses Escape: the focus is lost, and the next Tab starts somewhere else.
+* **Fix direction:** Repair the menu's focus return in the code b312ed8a0 changed; do not loosen the test.
+* **Proof:** The named test green in the container, with the dialog-focus tests of b312ed8a0 still green.
+
+### Closing an untouched second Analysis Board tab right after a crash sometimes asks about "Unsaved changes", which makes the crash-tab e2e test fail in about a third of its runs
+
+* **ID:** f-20270101-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** a65a8227-1293-4ccb-88f0-567d8c0acbc8
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), drain session a65a8227, 2027-01-01, while repairing the red e2e job of run 53057587349.
+* **Where:** e2e/workspace-tabs.spec.ts:2493 ("a crash stays in its tab while the other tabs stay usable"), added by 3734b1e22; the tab's unsaved state and the close question are behind `closeTab` of `useTabCommands`, used in src/components/tabs/BoardsPage.tsx:34.
+* **Defect:** The test crashes tab 2, a new empty Analysis Board, and closes it. Most runs close it at once. In the others the dialog "Unsaved changes" opens and the tab stays, so the test times out. Measured in the container with `--repeat-each`: 4 of 8 runs with and 3 of 12 without the uncommitted title-bar menu repair of that session, always at the same line.
+* **Failure scenario:** A player opens a new Analysis Board, makes no move, switches between tabs or retries after a crash, and is asked to save a game that has nothing in it. In CI the e2e job turns red by chance.
+* **Open question:** What marks the untouched tab as changed, and why only sometimes? Not traced. The steps before it are Retry after a crash, a switch to tab 1 and a second crash on the way back.
+* **Proof:** The test green in 20 repeats, and a unit test for the cause.
+* **Prior art:** 3734b1e22 added the crash boundary and this test. No other entry names the unsaved question of an untouched tab after a crash.
