@@ -6,9 +6,5 @@ export function ChooseFileButton({
   onClick: () => void;
   disabled?: boolean;
 }) {
-  return (
-    <button type="button" data-testid="choose-file" disabled={disabled} onClick={onClick}>
-      Choose file
-    </button>
-  );
+  return <button type="button" data-testid="choose-file" disabled={disabled} onClick={onClick} />;
 }
