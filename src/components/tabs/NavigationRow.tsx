@@ -269,11 +269,19 @@ function menuEntryIcon(id: string | undefined) {
   ) : undefined;
 }
 
+/**
+ * The menu around a submenu closes on Escape. Mantine's own handler in the submenu closes nothing: it
+ * only moves the focus to the submenu's entry, which goes away with the menu. `Menu.Sub` hands the
+ * prop to its popover, but its types leave it out.
+ */
+const NO_ESCAPE_HANDLER = { closeOnEscape: false };
+
 function Submenu({ entry, compact }: { entry: MenuSubmenu; compact: boolean }) {
   return (
     <Menu.Sub
       // Fixed, so the scrolling menu around it does not cut it off.
       floatingStrategy="fixed"
+      {...NO_ESCAPE_HANDLER}
       closeDelay={100}
       offset={2}
       shadow="md"

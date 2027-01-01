@@ -660,22 +660,24 @@ test("a closing menu takes the focus back from its entries, not from a control o
     await act(async () => button.click());
     await vi.waitFor(() => expect(document.activeElement?.getAttribute("role")).toBe("menuitem"));
   };
-  const closeByPressing = async (target: Element) => {
-    await act(async () => {
+  const closeByPressing = async (target: Element, focused: Element) => {
+    act(() => {
       target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     });
+    // Before any timer: a dialog the choice opens notes the place to return to in this moment.
+    expect(document.activeElement).toBe(focused);
     await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
     // Longer than Mantine's own return, 10 ms after the closing.
     await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
   };
 
   await openMenu();
-  await closeByPressing(document.body);
+  await closeByPressing(document.body, button);
   expect(document.activeElement).toBe(button);
 
   await openMenu();
   outside.focus();
-  await closeByPressing(outside);
+  await closeByPressing(outside, outside);
   expect(document.activeElement).toBe(outside);
 });
 
@@ -1359,6 +1361,34 @@ test("a submenu opens from the keyboard, returns with the left arrow, and closes
   await act(async () => menuItem("About").click());
   expect(about).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+});
+
+test("Escape in a submenu closes the menu and gives the focus back to its button", async () => {
+  await renderRow({
+    menuActions: [
+      {
+        kind: "submenu",
+        id: "help",
+        label: "Help",
+        options: [{ id: "guide", label: "Guide" }],
+      },
+    ],
+  });
+  const button = host!.querySelector<HTMLButtonElement>('[aria-label="Menu.Application.Menu"]')!;
+  button.focus();
+  await act(async () => button.click());
+  await vi.waitFor(() => expect(document.activeElement).toBe(menuItem("Help")));
+  await act(async () => menuItem("Help").click());
+  await vi.waitFor(() => expect(document.activeElement).toBe(menuItem("Guide")));
+
+  await act(async () => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  // Without waiting for a timer: none has to bring the focus back.
+  expect(document.activeElement).toBe(button);
+  expect(document.querySelector('[role="menu"]')).toBeNull();
 });
 
 test("a tap opens a submenu even when no hover came first", async () => {
