@@ -45918,7 +45918,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### Escape in the application menu of the title bar no longer puts the keyboard back on the menu button, and the e2e job is red
 
-* **ID:** f-20270101-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270101-02 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** a65a8227-1293-4ccb-88f0-567d8c0acbc8
 * **Impact class:** ux
 * **CI run:** 53057587349
@@ -45930,6 +45930,12 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** A player works the title-bar menu with the keyboard and presses Escape: the focus is lost, and the next Tab starts somewhere else.
 * **Fix direction:** Repair the menu's focus return in the code b312ed8a0 changed; do not loosen the test.
 * **Proof:** The named test green in the container, with the dialog-focus tests of b312ed8a0 still green.
+* **Closed:** 2027-01-01, commit `fix(menu): keep the focus on the menu button after Escape in a submenu`.
+* **Cause:** b312ed8a0 gives the focus to the menu button at once instead of after a timer. Mantine's submenu has an Escape handler of its own that runs after the outer menu's, closes nothing and focuses the submenu's entry, which goes away with the menu. The old timer had hidden it.
+* **Done:** `Menu.Sub` gets `closeOnEscape: false` (src/components/tabs/NavigationRow.tsx). The prop is missing from its types, so it is spread from a documented constant.
+* **Proof:** the named e2e test green in 8 of 8 repeats; a new unit test, red without the prop; the closing-menu test now also pins the immediate return. dialog-focus, dialog-escape and second-window specs stayed green.
+* **Rejected:** bringing a timer back, which covers the cause and can take the focus from a menu opened again.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"5adb937ecd3101fe3d2dc228d2f037ca13a5f31a72dabb3701463fba9a3b8863","header_sha256":"844b0c7b8bc1a54cf73e45f1915ce9a21aabf0b4944ba893e37bc53d6ffcfe1e","header_status":"handled","input_sha256":"3711e87c94ae73d6b6831de340d1e1bcebe14adaf52cee3e13e2e1d3634cd7cb","kind":"mutation-receipt","operation":"81e44c1c0ddce5296a1887f775cbebb308fef771cfb4ee7459d8e969db75adf2","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-02"],"target":"f-20270101-02","v":1} -->
 
 ### Closing an untouched second Analysis Board tab right after a crash sometimes asks about "Unsaved changes", which makes the crash-tab e2e test fail in about a third of its runs
 
