@@ -44400,7 +44400,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### "Find in FIDE" says "Player not found" before anything was searched, and says the same when the player types a FIDE ID
 
-* **ID:** f-20261230-41 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-41 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/common/FideInfo.tsx:383-385 ("?" becomes an empty query), :291-292 and :497-510; src/components/home/ratingSystems/fide.ts:22-30 and the search method below it; opened from src/components/panels/scoresheet/ScoresheetPhotoPanel.tsx:742 and, through FidePlayerDialogs, from src/components/common/GameInfo.tsx:157 and src/components/boards/Board.tsx:852.
@@ -44409,6 +44409,10 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** In GamePicker only. For an empty query show no result line, but keep the Cancel button that CandidateList draws when the name is already linked. For a query that system.isValidId accepts, load the record through system.player(id), for example with the existing LinkedPlayer view and its "Use for this game". An unknown ID then shows that view's error with Retry, because Lichess's 404 is rejected as a failure. Keep searchableFideName as it is: names made of digits must not be looked up as IDs in link mode (pinned by src/components/home/ratingSystems/fide.test.ts:36).
 * **Proof:** FideInfo tests in game mode: "?" shows the field and no result line and sends no search; "1503014" shows that record with "Use for this game"; an unmatched name still shows "Player not found". The link-mode test at src/components/common/FideInfo.test.tsx:343-351 stays green.
 * **Prior art:** No entry on this. Reproduced in jsdom with the real dialog in game mode: both inputs show the message with no search sent.
+* **Done:** e880d992c. In GamePicker, a text without a letter or digit ("?", "--", empty) is no name: no result line and no request, on opening and on Search. A query that is a valid FIDE ID loads that record in the former LinkedPlayer view (now PlayerRecord) with "Use for this game", without Change, Unlink or "Linked to". An unknown ID shows the record's error with Retry. Cancel stays in every state when the name is already linked. The ID stored and the history loaded are the record's own, so a typed leading zero does no harm. Link mode and searchableFideName are unchanged.
+* **Proof:** FideInfo tests for both placeholders, a typed ID up to the stored link, an unknown ID with Retry, and Cancel; five fail on the old component. The import-photo and official-ratings browser tests passed with no picture changed; the empty and the ID state were looked at in the browser render.
+* **Rejected:** silence for other texts that cannot be searched (13 or more digits, over 100 bytes, digits with punctuation): no FIDE player has such a name, so "Player not found" is true there and more useful than no answer.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"41d78be8475709c74b03e67527fc121a02d375c469428ae9007ad1d962b5e89e","header_sha256":"5360bd64a57201de502011bed56cb4eeb5f9c9c4af60ffbd0ca1fe8777e7454a","header_status":"handled","input_sha256":"a0b3745d848ff6ed21ce0789fc57716da2c10577729d52957be0a1e3258572ad","kind":"mutation-receipt","operation":"25a6356172ad34363403408086111b048b2563b9b93f7fe48d7465eeb51b4834","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-41"],"target":"f-20261230-41","v":1} -->
 
 ### The words on coloured buttons and badges, such as "Hard", "Again", "1 To train", "Delete permanently" and "Delete", are too faint, most of all in Dark and Dim
 
