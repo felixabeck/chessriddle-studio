@@ -2135,6 +2135,8 @@
     "Coordinates.WrongSolution": "Feil. Feltet er {{square}}.",
     "Coordinates.YourScore": "Poengsummen din",
     "DatabaseImport.DropFailed": "Den slupne databasefilen kunne ikke åpnes.",
+    "DatabaseImport.DropSkipped_one": "Bare én database kan importeres om gangen. {{count}} til ble utelatt. Slipp den etter denne.",
+    "DatabaseImport.DropSkipped_other": "Bare én database kan importeres om gangen. {{count}} til ble utelatt. Slipp dem etter denne.",
     "DatabaseImport.MemberTooLarge": "En fil i arkivet er for stor til å importeres. Pakk ut arkivet i ChessBase og importer .cbh-filen.",
     "DatabaseImport.MissingFile": "En fil i databasen mangler. Ha alle filene i samme mappe.",
     "DatabaseImport.NoDatabase": "Arkivet inneholder ingen ChessBase-database.",

@@ -2135,6 +2135,8 @@
     "Coordinates.WrongSolution": "Fout. Het veld is {{square}}.",
     "Coordinates.YourScore": "Jouw score",
     "DatabaseImport.DropFailed": "Het neergezette databasebestand kon niet worden geopend.",
+    "DatabaseImport.DropSkipped_one": "Er kan maar één database tegelijk worden geïmporteerd. Nog {{count}} database is weggelaten. Sleep die na deze hierheen.",
+    "DatabaseImport.DropSkipped_other": "Er kan maar één database tegelijk worden geïmporteerd. Nog {{count}} databases zijn weggelaten. Sleep die na deze hierheen.",
     "DatabaseImport.MemberTooLarge": "Een bestand in het archief is te groot om te importeren. Pak het archief uit in ChessBase en importeer het .cbh-bestand.",
     "DatabaseImport.MissingFile": "Er ontbreekt een bestand van de database. Bewaar alle bestanden ervan in één map.",
     "DatabaseImport.NoDatabase": "Het archief bevat geen ChessBase-database.",

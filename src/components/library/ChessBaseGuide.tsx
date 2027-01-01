@@ -1,4 +1,5 @@
 import { getDefaultZIndex, Stack, Text } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useSetAtom } from "jotai";
 import { useTranslation } from "react-i18next";
@@ -25,6 +26,12 @@ export default function ChessBaseGuide() {
         case "import":
           // The Library's import dialog opens on Local with this file filled in.
           setPendingImport(payload.file);
+          if (payload.skipped > 0) {
+            notifications.show({
+              color: "warning",
+              message: t("DatabaseImport.DropSkipped", { count: payload.skipped }),
+            });
+          }
           void navigate({ to: "/library" });
           return;
         case "unsupported":

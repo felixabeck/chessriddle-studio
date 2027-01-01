@@ -2053,6 +2053,7 @@
     "Coordinates.WrongSolution": "不正解です。正しいマスは {{square}} です。",
     "Coordinates.YourScore": "今回のスコア",
     "DatabaseImport.DropFailed": "ドロップしたデータベースファイルを開けませんでした。",
+    "DatabaseImport.DropSkipped_other": "一度にインポートできるデータベースは 1 つだけです。ほかの {{count}} 件は取り込まれていません。このインポートの後にドロップしてください。",
     "DatabaseImport.MemberTooLarge": "アーカイブ内のファイルが大きすぎてインポートできません。ChessBase でアーカイブを展開し、.cbh ファイルをインポートしてください。",
     "DatabaseImport.MissingFile": "データベースのファイルが不足しています。すべてのファイルを 1 つのフォルダーに置いてください。",
     "DatabaseImport.NoDatabase": "アーカイブに ChessBase データベースがありません。",

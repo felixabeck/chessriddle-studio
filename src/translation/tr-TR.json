@@ -2135,6 +2135,8 @@
     "Coordinates.WrongSolution": "Yanlış. Kare {{square}}.",
     "Coordinates.YourScore": "Puanınız",
     "DatabaseImport.DropFailed": "Bırakılan veritabanı dosyası açılamadı.",
+    "DatabaseImport.DropSkipped_one": "Aynı anda yalnızca bir veritabanı içe aktarılabilir. {{count}} veritabanı daha dışarıda bırakıldı. Onu bundan sonra bırakın.",
+    "DatabaseImport.DropSkipped_other": "Aynı anda yalnızca bir veritabanı içe aktarılabilir. {{count}} veritabanı daha dışarıda bırakıldı. Onları bundan sonra bırakın.",
     "DatabaseImport.MemberTooLarge": "Arşivdeki bir dosya içe aktarmak için çok büyük. Arşivi ChessBase’de açın ve .cbh dosyasını içe aktarın.",
     "DatabaseImport.MissingFile": "Veritabanının bir dosyası eksik. Tüm dosyalarını aynı klasörde tutun.",
     "DatabaseImport.NoDatabase": "Arşivde ChessBase veritabanı yok.",

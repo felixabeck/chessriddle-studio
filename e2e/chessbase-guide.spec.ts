@@ -120,7 +120,7 @@ async function waitForChessBaseListener(page: Page) {
         .toBe(true);
 }
 
-test("a dropped ChessBase archive opens the import on Local with its password", async ({
+test("a dropped ChessBase archive opens the import on Local with its password and counts the databases left out", async ({
     page,
     emitTauriEvent,
 }) => {
@@ -135,10 +135,13 @@ test("a dropped ChessBase archive opens the import on Local with its password", 
                 displayName: "Weiß_Königsgambit.cbz",
                 availability: "available",
             },
-            skipped: 0,
+            skipped: 2,
         },
     });
     await expect(page).toHaveURL(/\/library/);
+    await expect(
+        page.getByText("2 more were left out. Drop them after this one.", { exact: false }),
+    ).toBeInViewport();
     const add = page.getByRole("dialog", { name: "Add Database" });
     await expect(add).toBeVisible();
     await expect(add.getByRole("tab", { name: "Local", exact: true })).toHaveAttribute(

@@ -2053,6 +2053,7 @@
     "Coordinates.WrongSolution": "오답입니다. 정답은 {{square}}입니다.",
     "Coordinates.YourScore": "내 점수",
     "DatabaseImport.DropFailed": "끌어다 놓은 데이터베이스 파일을 열 수 없습니다.",
+    "DatabaseImport.DropSkipped_other": "데이터베이스는 한 번에 하나만 가져올 수 있습니다. 나머지 {{count}}개는 제외했습니다. 이 데이터베이스를 가져온 뒤에 끌어다 놓으세요.",
     "DatabaseImport.MemberTooLarge": "압축 파일 안의 파일이 너무 커서 가져올 수 없습니다. ChessBase에서 압축을 풀고 .cbh 파일을 가져오세요.",
     "DatabaseImport.MissingFile": "데이터베이스의 파일 하나가 없습니다. 모든 파일을 한 폴더에 두세요.",
     "DatabaseImport.NoDatabase": "압축 파일에 ChessBase 데이터베이스가 없습니다.",

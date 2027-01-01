@@ -2053,6 +2053,7 @@
     "Coordinates.WrongSolution": "錯誤。正確的格子是 {{square}}。",
     "Coordinates.YourScore": "你的得分",
     "DatabaseImport.DropFailed": "無法開啟拖入的資料庫檔案。",
+    "DatabaseImport.DropSkipped_other": "一次只能匯入一個資料庫。另外 {{count}} 個未匯入，請在此資料庫之後再拖入。",
     "DatabaseImport.MemberTooLarge": "壓縮檔中的某個檔案過大，無法匯入。請在 ChessBase 中解壓縮，然後匯入其中的 .cbh 檔案。",
     "DatabaseImport.MissingFile": "資料庫缺少一個檔案。請將其所有檔案放在同一個資料夾中。",
     "DatabaseImport.NoDatabase": "壓縮檔中沒有 ChessBase 資料庫。",

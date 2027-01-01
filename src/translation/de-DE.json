@@ -2135,6 +2135,8 @@
     "Coordinates.WrongSolution": "Falsch. Das Feld ist {{square}}.",
     "Coordinates.YourScore": "Deine Punktzahl",
     "DatabaseImport.DropFailed": "Die gezogene Datenbankdatei konnte nicht geöffnet werden.",
+    "DatabaseImport.DropSkipped_one": "Es kann nur eine Datenbank auf einmal importiert werden. {{count}} weitere wurde ausgelassen. Zieh sie nach dieser hierher.",
+    "DatabaseImport.DropSkipped_other": "Es kann nur eine Datenbank auf einmal importiert werden. {{count}} weitere wurden ausgelassen. Zieh sie nach dieser hierher.",
     "DatabaseImport.MemberTooLarge": "Eine Datei im Archiv ist zu groß für den Import. Entpacke das Archiv in ChessBase und importiere seine .cbh-Datei.",
     "DatabaseImport.MissingFile": "Eine Datei der Datenbank fehlt. Lege alle ihre Dateien in einen Ordner.",
     "DatabaseImport.NoDatabase": "Das Archiv enthält keine ChessBase-Datenbank.",

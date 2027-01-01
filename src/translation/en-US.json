@@ -2135,6 +2135,8 @@
     "Coordinates.WrongSolution": "Wrong. The square is {{square}}.",
     "Coordinates.YourScore": "Your score",
     "DatabaseImport.DropFailed": "The dropped database file could not be opened.",
+    "DatabaseImport.DropSkipped_one": "Only one database can be imported at a time. {{count}} more was left out. Drop it after this one.",
+    "DatabaseImport.DropSkipped_other": "Only one database can be imported at a time. {{count}} more were left out. Drop them after this one.",
     "DatabaseImport.MemberTooLarge": "A file in the archive is too large to import. Unpack the archive in ChessBase and import its .cbh file.",
     "DatabaseImport.MissingFile": "A file of the database is missing. Keep all of its files in one folder.",
     "DatabaseImport.NoDatabase": "The archive holds no ChessBase database.",

@@ -18,7 +18,9 @@ const native = vi.hoisted(() => ({
   unlisten: vi.fn(),
   navigate: vi.fn(),
   notify: vi.fn(),
+  showNotification: vi.fn(),
 }));
+vi.mock("@mantine/notifications", () => ({ notifications: { show: native.showNotification } }));
 vi.mock("@/platform/tauri", () => ({
   tauriSubscriptions: { nativeDatabaseSelected: native.subscribe },
 }));
@@ -37,6 +39,7 @@ beforeEach(async () => {
   native.unlisten.mockClear();
   native.navigate.mockClear();
   native.notify.mockClear();
+  native.showNotification.mockClear();
   native.subscribe.mockReset().mockImplementation((callback: typeof onDrop) => {
     onDrop = callback;
     return Promise.resolve(native.unlisten);
@@ -95,18 +98,36 @@ test("the root-owned event listener opens selected mode and unsubscribes", async
   expect(store.get(chessBaseGuideAtom)).toBe("closed");
 });
 
+const file = {
+  handle: { id: { id: "dropped" }, kind: "fileWorkspace" as const },
+  displayName: "Repertoire.cbh",
+  availability: "available" as const,
+};
+
 test("a granted drop hands its file to the Library's import instead of the guide", async () => {
-  const file = {
-    handle: { id: { id: "dropped" }, kind: "fileWorkspace" as const },
-    displayName: "Repertoire.cbh",
-    availability: "available" as const,
-  };
   await act(async () => onDrop({ payload: { kind: "import", file, skipped: 0 } }));
   expect(store.get(pendingDatabaseImportAtom)).toEqual(file);
   expect(native.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/library" });
   expect(store.get(chessBaseGuideAtom)).toBe("closed");
   expect(native.notify).not.toHaveBeenCalled();
+  expect(native.showNotification).not.toHaveBeenCalled();
 });
+
+test.each([
+  [1, "DatabaseImport.DropSkipped_one"],
+  [2, "DatabaseImport.DropSkipped_other"],
+] as const)(
+  "a drop that left out %i databases opens the import and says so",
+  async (skipped, key) => {
+    await act(async () => onDrop({ payload: { kind: "import", file, skipped } }));
+    expect(store.get(pendingDatabaseImportAtom)).toEqual(file);
+    expect(native.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/library" });
+    expect(native.showNotification).toHaveBeenCalledExactlyOnceWith({
+      color: "warning",
+      message: en.translation[key].replace("{{count}}", String(skipped)),
+    });
+  },
+);
 
 test("a drop that could not be granted notifies instead of opening the guide", async () => {
   await act(async () => onDrop({ payload: { kind: "failed" } }));

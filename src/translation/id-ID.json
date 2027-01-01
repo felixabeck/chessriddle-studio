@@ -2053,6 +2053,7 @@
     "Coordinates.WrongSolution": "Salah. Petaknya adalah {{square}}.",
     "Coordinates.YourScore": "Skor Anda",
     "DatabaseImport.DropFailed": "Berkas basis data yang dilepas tidak dapat dibuka.",
+    "DatabaseImport.DropSkipped_other": "Hanya satu basis data yang dapat diimpor sekaligus. {{count}} lainnya tidak disertakan. Lepaskan setelah yang ini.",
     "DatabaseImport.MemberTooLarge": "Sebuah berkas dalam arsip terlalu besar untuk diimpor. Bongkar arsip di ChessBase lalu impor berkas .cbh-nya.",
     "DatabaseImport.MissingFile": "Sebuah berkas basis data hilang. Simpan semua berkasnya dalam satu folder.",
     "DatabaseImport.NoDatabase": "Arsip ini tidak berisi basis data ChessBase.",

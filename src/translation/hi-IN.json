@@ -2135,6 +2135,8 @@
     "Coordinates.WrongSolution": "गलत। सही खाना {{square}} है।",
     "Coordinates.YourScore": "आपका स्कोर",
     "DatabaseImport.DropFailed": "छोड़ी गई डेटाबेस फ़ाइल नहीं खुल सकी।",
+    "DatabaseImport.DropSkipped_one": "एक बार में केवल एक डेटाबेस इंपोर्ट हो सकता है। {{count}} और डेटाबेस नहीं लिया गया। इसके बाद उसे यहाँ खींचकर छोड़ें।",
+    "DatabaseImport.DropSkipped_other": "एक बार में केवल एक डेटाबेस इंपोर्ट हो सकता है। {{count}} और डेटाबेस नहीं लिए गए। इसके बाद उन्हें यहाँ खींचकर छोड़ें।",
     "DatabaseImport.MemberTooLarge": "आर्काइव की एक फ़ाइल इंपोर्ट करने के लिए बहुत बड़ी है। आर्काइव को ChessBase में खोलकर निकालें और उसकी .cbh फ़ाइल इंपोर्ट करें।",
     "DatabaseImport.MissingFile": "डेटाबेस की एक फ़ाइल नहीं मिली। उसकी सभी फ़ाइलें एक ही फ़ोल्डर में रखें।",
     "DatabaseImport.NoDatabase": "आर्काइव में कोई ChessBase डेटाबेस नहीं है।",
