@@ -33,7 +33,7 @@ const wrapperImportRules = [
 ];
 const unsafeFocusReset = /\b(all\s*:\s*unset|outline\s*:\s*(?:none|0(?:px)?))\b/;
 const mantineStylesheetSpec =
-  /(?:from|import)\s+["']((?:@mantine\/[\w-]+|mantine-contextmenu|mantine-datatable)\/(?:styles(?:\.layer)?\.css|styles\/[\w.-]+\.css))["']/;
+  /(?:from|import)\s+["']((?:@mantine\/[\w-]+|mantine-datatable)\/(?:styles(?:\.layer)?\.css|styles\/[\w.-]+\.css))["']/;
 const externalLinkOwner = "src/components/common/ExternalLink.tsx";
 const blankTargetLiteral = /["']_blank["']/;
 

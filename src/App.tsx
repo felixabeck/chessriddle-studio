@@ -4,7 +4,6 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { info, warn } from "@/platform/native";
 import { warnSafely } from "@/platform/errors";
 import { getDefaultStore, useAtomValue } from "jotai";
-import { ContextMenuProvider } from "mantine-contextmenu";
 import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
@@ -25,7 +24,6 @@ import "@mantine/dates/styles.layer.css";
 import "@mantine/notifications/styles.layer.css";
 import "@mantine/tiptap/styles.layer.css";
 
-import "mantine-contextmenu/styles.layer.css";
 import "mantine-datatable/styles.layer.css";
 
 import "@/styles/global.css";
@@ -195,24 +193,22 @@ export default function App() {
         theme={theme}
       >
         <ThemeVariantSync />
-        <ContextMenuProvider>
-          <Notifications
-            classNames={{ root: fixedNoticeToastRoot, notification: "wrap-anywhere" }}
-            notificationMaxHeight={notificationMaxHeight}
-            styles={{
-              notification: { overflowY: "auto", alignItems: "safe center" },
-            }}
-          />
-          <RouterProvider router={router} />
-          <TooltipHost />
-          <FixedNoticeStack>
-            <SessionPersistenceNotice />
-            <AutomaticStockfishNotice />
-            <Suspense fallback={null}>
-              <UpdateNotice />
-            </Suspense>
-          </FixedNoticeStack>
-        </ContextMenuProvider>
+        <Notifications
+          classNames={{ root: fixedNoticeToastRoot, notification: "wrap-anywhere" }}
+          notificationMaxHeight={notificationMaxHeight}
+          styles={{
+            notification: { overflowY: "auto", alignItems: "safe center" },
+          }}
+        />
+        <RouterProvider router={router} />
+        <TooltipHost />
+        <FixedNoticeStack>
+          <SessionPersistenceNotice />
+          <AutomaticStockfishNotice />
+          <Suspense fallback={null}>
+            <UpdateNotice />
+          </Suspense>
+        </FixedNoticeStack>
       </MantineProvider>
     </DndProvider>
   );

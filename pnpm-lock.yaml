@@ -142,9 +142,6 @@ importers:
       lz-string:
         specifier: ^1.5.0
         version: 1.5.0
-      mantine-contextmenu:
-        specifier: ^8.3.13
-        version: 8.3.13(@mantine/core@8.3.14(patch_hash=baf67cd677e2295ff46471950b99bcc67d280c8f2b917c6a5991c565ca9ef538)(@mantine/hooks@8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@mantine/hooks@8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4))(clsx@2.1.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       mantine-datatable:
         specifier: ^8.3.13
         version: 8.3.13(@mantine/core@8.3.14(patch_hash=baf67cd677e2295ff46471950b99bcc67d280c8f2b917c6a5991c565ca9ef538)(@mantine/hooks@8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@mantine/hooks@8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4))(clsx@2.1.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -2918,15 +2915,6 @@ packages:
   make-dir@4.0.0:
     resolution: {integrity: sha512-hXdUTZYIVOt1Ex//jAQi+wTZZpUpwBj/0QsOzqegb3rGMMeJiSEu5xLHnYfBrRV4RH2+OCSOO95Is/7x1WJ4bw==}
     engines: {node: '>=10'}
-
-  mantine-contextmenu@8.3.13:
-    resolution: {integrity: sha512-Idbgaou23M18NxCnPfC1A5l6ShS43UbYwJ4u5z6N30HRXXzUPe479/v50H/UfTZQUbBsrl+qnaYjogIvU3boog==}
-    peerDependencies:
-      '@mantine/core': '>=8.3'
-      '@mantine/hooks': '>=8.3'
-      clsx: '>=2'
-      react: '>=19'
-      react-dom: '>=19'
 
   mantine-datatable@8.3.13:
     resolution: {integrity: sha512-MQ7FNSyKCPeijiWHSeVmFU38m7MgHkomOm/VXm1XFpCAjVxdK8ZCVHGA2e5GK/dIkPX9Sdiwt812YDOhchPiHQ==}
@@ -6420,14 +6408,6 @@ snapshots:
   make-dir@4.0.0:
     dependencies:
       semver: 7.8.5
-
-  mantine-contextmenu@8.3.13(@mantine/core@8.3.14(patch_hash=baf67cd677e2295ff46471950b99bcc67d280c8f2b917c6a5991c565ca9ef538)(@mantine/hooks@8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@mantine/hooks@8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4))(clsx@2.1.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4):
-    dependencies:
-      '@mantine/core': 8.3.14(patch_hash=baf67cd677e2295ff46471950b99bcc67d280c8f2b917c6a5991c565ca9ef538)(@mantine/hooks@8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@mantine/hooks': 8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4)
-      clsx: 2.1.0
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
 
   mantine-datatable@8.3.13(@mantine/core@8.3.14(patch_hash=baf67cd677e2295ff46471950b99bcc67d280c8f2b917c6a5991c565ca9ef538)(@mantine/hooks@8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@mantine/hooks@8.3.14(patch_hash=e68e8411159c39d1e93a1335c65750d340157f1293b2065b909743f6b702ee38)(react@19.2.4))(clsx@2.1.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4):
     dependencies:

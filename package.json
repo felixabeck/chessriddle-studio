@@ -99,7 +99,6 @@
     "jotai": "^2.18.1",
     "lucide-react": "1.61.0",
     "lz-string": "^1.5.0",
-    "mantine-contextmenu": "^8.3.13",
     "mantine-datatable": "^8.3.13",
     "mantine-flagpack": "^4.1.1",
     "marked": "17.0.3",

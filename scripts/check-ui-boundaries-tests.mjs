@@ -80,6 +80,18 @@ test("rejects an unlayered Mantine stylesheet import", async () => {
   );
 });
 
+test("rejects an unlayered mantine-datatable stylesheet import", async () => {
+  const result = await runChecker("src/App.tsx", async (root) => {
+    await writeFile(join(root, "src", "App.tsx"), 'import "mantine-datatable/styles.css";\n');
+  });
+
+  assert.notEqual(result.status, 0, result.stderr);
+  assert.match(
+    result.stderr,
+    /unlayered Mantine stylesheet import 'mantine-datatable\/styles\.css'; use mantine-datatable\/styles\.layer\.css/,
+  );
+});
+
 test("accepts a layered Mantine stylesheet import", async () => {
   const result = await runChecker("src/App.tsx", async (root) => {
     await writeFile(join(root, "src", "App.tsx"), 'import "@mantine/core/styles.layer.css";\n');

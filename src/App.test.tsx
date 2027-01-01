@@ -89,9 +89,6 @@ vi.mock("@tanstack/react-router", () => ({
   RouterProvider: () => null,
   createRouter: mocks.createRouter,
 }));
-vi.mock("mantine-contextmenu", () => ({
-  ContextMenuProvider: ({ children }: { children: React.ReactNode }) => children,
-}));
 vi.mock("react-dnd", () => ({
   DndProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
