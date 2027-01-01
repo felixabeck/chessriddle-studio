@@ -45074,7 +45074,7 @@ Fixed in adc23c7424: documented version history (PGN hourly capture/30 versions,
 
 ### In the application menu the longest entry touches its shortcut, for example "Hide the headerctrl+shift+f"
 
-* **ID:** f-20261230-81 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-81 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/components/tabs/NavigationRow.module.css:354-356`; used by the root menu and the submenus in `src/components/tabs/NavigationRow.tsx:308,600`
@@ -45083,6 +45083,9 @@ Fixed in adc23c7424: documented version history (PGN hourly capture/30 versions,
 * **Fix direction:** Keep the automatic margin and add `padding-inline-start: var(--mantine-spacing-md)` to the same rule. The View list grows by 16 px. The main menu keeps its lower bound of 256 px and grows only in Spanish (259), Portuguese (260), French (271) and Italian (272). Wrapping in a narrow window stays as it is.
 * **Proof:** In the View list and the main menu every entry with a shortcut has at least 8 px between label and shortcut, in en-US, fr-FR and it-IT and in both states of the header entry; red before the change. Snapshots that show the open menu change and must be looked at.
 * **Prior art:** No ledger entry or decision on this distance. docs/context/PRODUCT-DECISIONS.md, 2026-12-23 ("The application menu groups View and Help"), says the menu is wider so that an entry and its shortcut fit on one line; the repair keeps to that. Run: WebKit probe on the built interface with a mocked backend, 20 languages, 1280x800, both states, with and without the CSS: 0 px before, 16 px after, everything on one line. Also 800x600 at 200% text (German), 320x720 at 200% (Russian) and at 100% (French): no item overflows with the CSS. Pictures were looked at.
+
+Already fixed on master by commit f21b9d317 ("fix(menu): keep entries in place while a submenu is open"), which added padding-inline-start: var(--mantine-spacing-xs) (10 px >= 8 px) alongside margin-inline-start: auto on .menuDropdown :global(.mantine-Menu-itemSection[data-position="right"]) in src/components/tabs/NavigationRow.module.css (covering both the root application menu and submenus) and added the Playwright regression test "application menu: a shortcut keeps its distance from the longest label" in e2e/workspace-tabs.spec.ts:2381. Re-verified all 5 application-menu Playwright tests pass (5/5).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0bc23848c189adfcd02d28266ca8499a5e5bf6d1e409e1b280dd09fd08e0738f","header_sha256":"9a34860de001087739ebe984e91668374731c5786f0e279f0aad7e07d6b2e954","header_status":"handled","input_sha256":"ff09a304d58ab24b5ddee03fab6e50ef1a176d80ff62e287eec01197df8f9979","kind":"mutation-receipt","operation":"0fc3f42245ee9e82f0ad309cef67dad52cf2d132e6875ab9ba4cf50ac84aaf04","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-81"],"target":"f-20261230-81","v":1} -->
 
 ### In the Library the captions "Storage" and "Reference database" print over each other in Spanish, Polish and Portuguese
 
