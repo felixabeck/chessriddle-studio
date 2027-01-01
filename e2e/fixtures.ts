@@ -3166,10 +3166,12 @@ export const test = base.extend<{
                 }
                 // Mantine slides a modal 30px into place. On a starved runner Playwright can
                 // judge the sliding button stable, then press and release on different targets,
-                // so the click is lost (CI run 44870465215). Modals appear in place instead.
+                // so the click is lost (CI run 44870465215). Modals appear in place instead, without
+                // the slide and without the frames before it, which Mantine draws 30px too high
+                // (CI run 53099936952).
                 const instantModals = document.createElement("style");
                 instantModals.textContent =
-                    ".mantine-Modal-content { transition-duration: 0s !important; }";
+                    ".mantine-Modal-content { transition-duration: 0s !important; transform: translateY(0) !important; }";
                 document.addEventListener(
                     "DOMContentLoaded",
                     () => document.head.append(instantModals),
