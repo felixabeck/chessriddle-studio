@@ -522,35 +522,36 @@ function ReplacePlayerForm({
     setFrom(null);
   }
   return (
-    <Stack miw={0}>
-      <Text size="sm">{t("Collections.ReplacePlayer.Desc")}</Text>
-      <PlayerSearchInput
-        key={index}
-        isField
-        takesFocus
-        label={t("Collections.PlayerFrom")}
-        file={database}
-        value={playerId}
-        setValue={setPlayerId}
-        onNameChange={setFrom}
-      />
-      <TextInput
-        label={t("Collections.PlayerTo")}
-        value={to}
-        onChange={(event) => setTo(event.currentTarget.value)}
-      />
-      <Button
-        {...libraryButtonProps}
-        loading={pending}
-        disabled={!from || !to}
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending || !from || !to) return;
         // A refused replacement keeps the dialog and both names.
-        onClick={() => {
-          if (from) void onReplace(from, to).then((replaced) => replaced && onClose());
-        }}
-      >
-        {t("Collections.ReplacePlayer.Confirm")}
-      </Button>
-    </Stack>
+        void onReplace(from, to).then((replaced) => replaced && onClose());
+      }}
+    >
+      <Stack miw={0}>
+        <Text size="sm">{t("Collections.ReplacePlayer.Desc")}</Text>
+        <PlayerSearchInput
+          key={index}
+          isField
+          takesFocus
+          label={t("Collections.PlayerFrom")}
+          file={database}
+          value={playerId}
+          setValue={setPlayerId}
+          onNameChange={setFrom}
+        />
+        <TextInput
+          label={t("Collections.PlayerTo")}
+          value={to}
+          onChange={(event) => setTo(event.currentTarget.value)}
+        />
+        <Button type="submit" {...libraryButtonProps} loading={pending} disabled={!from || !to}>
+          {t("Collections.ReplacePlayer.Confirm")}
+        </Button>
+      </Stack>
+    </form>
   );
 }
 
@@ -735,6 +736,17 @@ function CollectionMigrationForm({
             label={t("Common.Name")}
             value={name}
             onChange={(event) => setName(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                event.keyCode !== 229
+              ) {
+                event.preventDefault();
+                if (pending || !name) return;
+                void migrate();
+              }
+            }}
           />
         )}
         <Group>

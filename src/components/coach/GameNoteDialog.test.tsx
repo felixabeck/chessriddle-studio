@@ -1812,4 +1812,78 @@ describe("MistakeCategoriesDialog", () => {
     ).toContain("Coach.Notebook.Error.Unavailable");
     expect(mocks.notebookListMistakeCategories.mock.calls.length).toBe(callsBefore + 3);
   });
+
+  test("add and rename category fields each have their own form with submit wiring", async () => {
+    mocks.notebookListMistakeCategories.mockResolvedValueOnce(SAMPLE_CATEGORIES);
+    mocks.notebookCreateMistakeCategory.mockResolvedValueOnce({
+      id: "c3",
+      name: "Endgame",
+      sortOrder: 2,
+    });
+    mocks.notebookRenameMistakeCategory.mockResolvedValueOnce({
+      id: "c1",
+      name: "Blundered",
+      sortOrder: 0,
+    });
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <MistakeCategoriesDialog opened onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const addInput = document.querySelector<HTMLInputElement>(
+      '[data-testid="mistake-category-add-input"]',
+    )!;
+    const addBtn = document.querySelector<HTMLButtonElement>(
+      '[data-testid="mistake-category-add-button"]',
+    )!;
+    const addForm = addInput.form!;
+    expect(addBtn.type).toBe("submit");
+    expect(addBtn.form).toBe(addForm);
+    expect(addForm.querySelector('button[type="submit"]')).toBe(addBtn);
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        addInput,
+        "Endgame",
+      );
+      addInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => addForm.requestSubmit());
+    await flushMicrotasks();
+    expect(mocks.notebookCreateMistakeCategory).toHaveBeenCalledWith("Endgame");
+
+    // Open rename on c1: separate form from addForm
+    const editBtn = document.querySelector<HTMLButtonElement>(
+      '[data-testid="mistake-category-rename-c1"]',
+    )!;
+    await act(async () => editBtn.click());
+
+    const renameInput = document.querySelector<HTMLInputElement>(
+      '[data-testid="mistake-category-rename-input-c1"]',
+    )!;
+    const saveBtn = document.querySelector<HTMLButtonElement>(
+      '[data-testid="mistake-category-rename-save-c1"]',
+    )!;
+    const renameForm = renameInput.form!;
+    expect(renameForm).not.toBe(addForm);
+    expect(saveBtn.type).toBe("submit");
+    expect(saveBtn.form).toBe(renameForm);
+    expect(renameForm.querySelector('button[type="submit"]')).toBe(saveBtn);
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        renameInput,
+        "Blundered",
+      );
+      renameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => renameForm.requestSubmit());
+    await flushMicrotasks();
+    expect(mocks.notebookRenameMistakeCategory).toHaveBeenCalledWith("c1", "Blundered");
+  });
 });

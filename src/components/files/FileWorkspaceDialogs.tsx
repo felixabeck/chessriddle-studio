@@ -39,6 +39,7 @@ export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
         name={files.name}
         onNameChange={files.setName}
         error={files.actionError}
+        allowUnchangedBlank={files.action === "edit"}
         onSubmit={files.submitAction}
       >
         {files.action === "edit" && (

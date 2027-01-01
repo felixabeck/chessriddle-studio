@@ -1944,3 +1944,44 @@ test.each(["Err", "reject"] as const)(
     );
   },
 );
+
+test("pressing Enter in the PGN save filename input submits when enabled and ignores disabled or IME composition", async () => {
+  const workspace = { id: { id: "ws" }, kind: "fileWorkspace" } as const;
+  const savedFile = {
+    ...fixtures.file,
+    name: "My Import",
+    metadata: { type: "game", tags: [] },
+  };
+  fixtures.ensureFileWorkspace.mockResolvedValue(workspace);
+  fixtures.createFile.mockResolvedValue({ isErr: false, value: savedFile });
+  fixtures.openFile.mockResolvedValueOnce("tab-id");
+
+  await renderModal();
+  await act(async () =>
+    host.querySelector<HTMLInputElement>('[data-testid="save-to-collection"]')!.click(),
+  );
+  const nameInput = input("Common.Name");
+  await setInputValue(nameInput, "My Import");
+
+  // Disabled (no PGN text or file yet): Enter does nothing
+  await act(async () => {
+    nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(fixtures.createFile).not.toHaveBeenCalled();
+
+  await pastePgn("1. e4 e5 *");
+
+  // IME-composing Enter does nothing
+  await act(async () => {
+    nameInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
+    );
+  });
+  expect(fixtures.createFile).not.toHaveBeenCalled();
+
+  // Regular Enter submits the import
+  await act(async () => {
+    nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await vi.waitFor(() => expect(fixtures.createFile).toHaveBeenCalledOnce());
+});

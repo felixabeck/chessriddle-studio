@@ -68,10 +68,12 @@ vi.mock("@mantine/core", () => ({
   TextInput: ({
     value,
     onChange,
+    onKeyDown,
   }: {
     value: string;
     onChange: React.ChangeEventHandler<HTMLInputElement>;
-  }) => <input value={value} onChange={onChange} />,
+    onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
+  }) => <input value={value} onChange={onChange} onKeyDown={onKeyDown} />,
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -975,4 +977,45 @@ describe("Account card reload and Lichess case-insensitive removal", () => {
 
     expect(getDefaultStore().get(sessionsAtom)).toEqual([unrelatedLichess]);
   });
+});
+
+test("pressing Enter in the player name field saves an alias, clears on blank, and ignores IME composition", async () => {
+  await renderCards();
+
+  const editAndType = async (groupName: string, value: string) => {
+    const group = playerGroup(groupName);
+    await act(async () => {
+      group
+        .querySelector('button[aria-label="Accounts.EditName"]')
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const input = group.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return input;
+  };
+
+  // IME-composing Enter does not commit
+  const composingInput = await editAndType("Player", "Grandmaster");
+  await act(async () => {
+    composingInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
+    );
+  });
+  expect(getDefaultStore().get(sessionsAtom)[0]?.alias).toBe("Player");
+
+  // Regular Enter commits the new alias
+  await act(async () => {
+    composingInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(getDefaultStore().get(sessionsAtom)[0]?.alias).toBe("Grandmaster");
+
+  // Blank Enter clears the alias on purpose
+  const clearInput = await editAndType("Grandmaster", "   ");
+  await act(async () => {
+    clearInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(getDefaultStore().get(sessionsAtom)[0]).not.toHaveProperty("alias");
 });

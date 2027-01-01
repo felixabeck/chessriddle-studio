@@ -432,6 +432,13 @@ export default function ImportModal({
     }
   }
 
+  const disabled = match(importType)
+    .with("PGN", () => pgn.trim() === "" && !file)
+    .with("Link", () => !link)
+    .with("FEN", () => !fen)
+    .with("Photo", () => true)
+    .exhaustive();
+
   const Input = match(importType)
     .with("PGN", () => (
       <Stack>
@@ -470,6 +477,12 @@ export default function ImportModal({
               onChange={(e) => {
                 setFilename(e.currentTarget.value);
                 if (error) setError("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  if (!loading && !disabled) void handleSubmit();
+                }
               }}
               error={error}
             />
@@ -544,13 +557,6 @@ export default function ImportModal({
         retryLabel={t("Common.Retry")}
       />
     ))
-    .exhaustive();
-
-  const disabled = match(importType)
-    .with("PGN", () => pgn.trim() === "" && !file)
-    .with("Link", () => !link)
-    .with("FEN", () => !fen)
-    .with("Photo", () => true)
     .exhaustive();
 
   return (

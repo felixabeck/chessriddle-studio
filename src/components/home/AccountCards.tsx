@@ -112,6 +112,22 @@ function PlayerSession({
     setText(name);
   }, [name]);
   const ref = useRef(null);
+  const saveName = () => {
+    setEdit(false);
+    const alias = text.trim();
+    // Saving the shown name unchanged must not turn a username into a chosen alias,
+    // which would pull in the same username's account from the other site.
+    if (alias === name) return;
+    setSessions((prev) =>
+      prev.map((s) => {
+        if (sessions.includes(s)) {
+          const { alias: _previous, ...unnamed } = s;
+          return alias ? { ...unnamed, alias } : unnamed;
+        }
+        return s;
+      }),
+    );
+  };
 
   return (
     <Stack>
@@ -123,6 +139,12 @@ function PlayerSession({
             fw="bold"
             value={text}
             onChange={(e) => setText(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                e.preventDefault();
+                saveName();
+              }
+            }}
             styles={{
               input: {
                 fontSize: "1.1rem",
@@ -143,22 +165,7 @@ function PlayerSession({
               size="sm"
               variant="subtle"
               color="success"
-              onClick={() => {
-                setEdit(false);
-                const alias = text.trim();
-                // Saving the shown name unchanged must not turn a username into a chosen alias,
-                // which would pull in the same username's account from the other site.
-                if (alias === name) return;
-                setSessions((prev) =>
-                  prev.map((s) => {
-                    if (sessions.includes(s)) {
-                      const { alias: _previous, ...unnamed } = s;
-                      return alias ? { ...unnamed, alias } : unnamed;
-                    }
-                    return s;
-                  }),
-                );
-              }}
+              onClick={saveName}
             >
               <Check size="1rem" />
             </IconAction>

@@ -323,43 +323,52 @@ export function MistakeCategoriesDialog({
                         data-testid={`mistake-category-row-${cat.id}`}
                       >
                         {isEditing ? (
-                          <Stack gap="xs">
-                            <TextInput
-                              aria-label={t("Coach.Notebook.Categories.RenameLabel")}
-                              value={editingName}
-                              onChange={(event) => {
-                                setEditingName(event.currentTarget.value);
-                                if (editFieldError) setEditFieldError(null);
-                              }}
-                              error={formatCategoryNameError(t, editFieldError)}
-                              disabled={mutating}
-                              data-testid={`mistake-category-rename-input-${cat.id}`}
-                            />
-                            <Group justify="flex-end" gap="xs">
-                              <Button
-                                size="xs"
-                                variant="default"
-                                leftSection={<X size="0.875rem" aria-hidden />}
-                                onClick={() => {
-                                  setEditingId(null);
-                                  setEditingName("");
-                                  setEditFieldError(null);
+                          <form
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              if (mutating) return;
+                              void handleSaveRename();
+                            }}
+                          >
+                            <Stack gap="xs">
+                              <TextInput
+                                aria-label={t("Coach.Notebook.Categories.RenameLabel")}
+                                value={editingName}
+                                onChange={(event) => {
+                                  setEditingName(event.currentTarget.value);
+                                  if (editFieldError) setEditFieldError(null);
                                 }}
+                                error={formatCategoryNameError(t, editFieldError)}
                                 disabled={mutating}
-                              >
-                                {t("Common.Cancel")}
-                              </Button>
-                              <Button
-                                size="xs"
-                                leftSection={<Check size="0.875rem" aria-hidden />}
-                                onClick={() => void handleSaveRename()}
-                                disabled={mutating}
-                                data-testid={`mistake-category-rename-save-${cat.id}`}
-                              >
-                                {t("Common.Save")}
-                              </Button>
-                            </Group>
-                          </Stack>
+                                data-testid={`mistake-category-rename-input-${cat.id}`}
+                              />
+                              <Group justify="flex-end" gap="xs">
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="default"
+                                  leftSection={<X size="0.875rem" aria-hidden />}
+                                  onClick={() => {
+                                    setEditingId(null);
+                                    setEditingName("");
+                                    setEditFieldError(null);
+                                  }}
+                                  disabled={mutating}
+                                >
+                                  {t("Common.Cancel")}
+                                </Button>
+                                <Button
+                                  type="submit"
+                                  size="xs"
+                                  leftSection={<Check size="0.875rem" aria-hidden />}
+                                  disabled={mutating}
+                                  data-testid={`mistake-category-rename-save-${cat.id}`}
+                                >
+                                  {t("Common.Save")}
+                                </Button>
+                              </Group>
+                            </Stack>
+                          </form>
                         ) : isConfirmingRemove ? (
                           <Stack gap="xs" data-testid={`mistake-category-remove-confirm-${cat.id}`}>
                             <Text size="sm">
@@ -452,30 +461,38 @@ export function MistakeCategoriesDialog({
                 </Stack>
               )}
 
-              <Group align="flex-start" gap="xs" wrap="wrap">
-                <TextInput
-                  style={{ flex: 1, minWidth: "12rem" }}
-                  aria-label={t("Coach.Notebook.Categories.AddLabel")}
-                  placeholder={t("Coach.Notebook.Categories.AddPlaceholder")}
-                  value={newName}
-                  onChange={(event) => {
-                    setNewName(event.currentTarget.value);
-                    if (addFieldError) setAddFieldError(null);
-                  }}
-                  error={formatCategoryNameError(t, addFieldError)}
-                  disabled={mutating || categories.length >= GAME_NOTE_MAX_CATEGORIES}
-                  data-testid="mistake-category-add-input"
-                />
-                <Button
-                  variant="default"
-                  leftSection={<Plus size="0.875rem" aria-hidden />}
-                  onClick={() => void handleAdd()}
-                  disabled={mutating || categories.length >= GAME_NOTE_MAX_CATEGORIES}
-                  data-testid="mistake-category-add-button"
-                >
-                  {t("Coach.Notebook.Categories.Add")}
-                </Button>
-              </Group>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (mutating || categories.length >= GAME_NOTE_MAX_CATEGORIES) return;
+                  void handleAdd();
+                }}
+              >
+                <Group align="flex-start" gap="xs" wrap="wrap">
+                  <TextInput
+                    style={{ flex: 1, minWidth: "12rem" }}
+                    aria-label={t("Coach.Notebook.Categories.AddLabel")}
+                    placeholder={t("Coach.Notebook.Categories.AddPlaceholder")}
+                    value={newName}
+                    onChange={(event) => {
+                      setNewName(event.currentTarget.value);
+                      if (addFieldError) setAddFieldError(null);
+                    }}
+                    error={formatCategoryNameError(t, addFieldError)}
+                    disabled={mutating || categories.length >= GAME_NOTE_MAX_CATEGORIES}
+                    data-testid="mistake-category-add-input"
+                  />
+                  <Button
+                    type="submit"
+                    variant="default"
+                    leftSection={<Plus size="0.875rem" aria-hidden />}
+                    disabled={mutating || categories.length >= GAME_NOTE_MAX_CATEGORIES}
+                    data-testid="mistake-category-add-button"
+                  >
+                    {t("Coach.Notebook.Categories.Add")}
+                  </Button>
+                </Group>
+              </form>
 
               <Group justify="flex-end" mt="xs">
                 <Button variant="default" onClick={requestClose} disabled={mutating}>

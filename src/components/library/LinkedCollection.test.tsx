@@ -971,3 +971,86 @@ test("migration database replacement resets its form and request while an obsole
     "Second-linked",
   ]);
 });
+
+test("CollectionMigration name input submits on Enter and ignores blank or IME-composing Enter", async () => {
+  mocks.migrateLinkedCollection.mockResolvedValue(null);
+  const close = vi.fn();
+  const db = {
+    type: "success" as const,
+    title: "Club",
+    description: "",
+    player_count: 2,
+    event_count: 1,
+    game_count: 3,
+    filename: "club.db3",
+    storage_size: "100",
+    indexed: true,
+    file: { id: { id: "db-club" }, kind: "database" as const },
+  };
+  await render(
+    <CollectionMigration
+      database={db}
+      workspace={workspace}
+      files={[]}
+      opened
+      onClose={close}
+      onComplete={vi.fn()}
+    />,
+  );
+
+  const nameInput = input("Common.Name");
+  // IME-composing Enter does not migrate
+  await act(async () => {
+    nameInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
+    );
+  });
+  expect(mocks.migrateLinkedCollection).not.toHaveBeenCalled();
+
+  // Blank name Enter does not migrate
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(nameInput, "");
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(mocks.migrateLinkedCollection).not.toHaveBeenCalled();
+
+  // Non-blank Enter submits migration
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      nameInput,
+      "Club-linked",
+    );
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(mocks.migrateLinkedCollection).toHaveBeenCalledTimes(1);
+});
+
+test("ReplacePlayerForm wires its confirm button as the form's first submit button", async () => {
+  await render(
+    <MissingCollectionDetail
+      collections={[]}
+      collection={collection}
+      workspace={workspace}
+      files={[sourceFile]}
+    />,
+  );
+  await choose("Collections.ReplacePlayer");
+
+  await vi.waitFor(() => expect(button("Collections.ReplacePlayer.Confirm")).toBeTruthy());
+  const toInput = input("Collections.PlayerTo");
+  const form = toInput.form!;
+  const confirm = button("Collections.ReplacePlayer.Confirm");
+  expect(confirm.type).toBe("submit");
+  expect(confirm.form).toBe(form);
+  expect(form.querySelector('button[type="submit"]')).toBe(confirm);
+
+  // Disabled when empty: requestSubmit() does not call editLinkedCollection
+  await act(async () => form.requestSubmit());
+  expect(mocks.editLinkedCollection).not.toHaveBeenCalled();
+});

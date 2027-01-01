@@ -1,6 +1,6 @@
 import { libraryButtonProps } from "@/components/library/presentation";
 import { Button, Radio, Stack, TextInput } from "@mantine/core";
-import type { ReactNode, RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import AppModal from "../common/AppModal";
 import { DialogSaveAlert } from "../common/DialogSaveAlert";
@@ -19,6 +19,7 @@ export function NameDialog({
   pending,
   fullScreen,
   inputRef,
+  allowUnchangedBlank = false,
   onClose,
   onSubmit,
   children,
@@ -31,11 +32,22 @@ export function NameDialog({
   pending: boolean;
   fullScreen: boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
+  allowUnchangedBlank?: boolean;
   onClose: () => void;
   onSubmit: () => void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const [blankError, setBlankError] = useState(false);
+  const initialName = useRef(name);
+  const wasOpened = useRef(false);
+  if (opened && !wasOpened.current) {
+    initialName.current = name;
+  }
+  wasOpened.current = opened;
+  useEffect(() => {
+    if (!opened) setBlankError(false);
+  }, [opened]);
   return (
     <AppModal
       opened={opened}
@@ -44,22 +56,38 @@ export function NameDialog({
       pending={pending}
       title={title}
     >
-      <Stack miw={0}>
-        <TextInput
-          miw={0}
-          ref={inputRef}
-          autoFocus
-          data-autofocus
-          label={t("Common.Name", { defaultValue: "Name" })}
-          value={name}
-          onChange={(event) => onNameChange(event.currentTarget.value)}
-          error={error}
-        />
-        {children}
-        <Button miw={0} {...libraryButtonProps} disabled={pending} onClick={onSubmit}>
-          {t("Common.Confirm", { defaultValue: "Confirm" })}
-        </Button>
-      </Stack>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (pending) return;
+          if (!name.trim() && !(allowUnchangedBlank && name === initialName.current)) {
+            setBlankError(true);
+            return;
+          }
+          setBlankError(false);
+          onSubmit();
+        }}
+      >
+        <Stack miw={0}>
+          <TextInput
+            miw={0}
+            ref={inputRef}
+            autoFocus
+            data-autofocus
+            label={t("Common.Name", { defaultValue: "Name" })}
+            value={name}
+            onChange={(event) => {
+              if (blankError) setBlankError(false);
+              onNameChange(event.currentTarget.value);
+            }}
+            error={blankError ? t("Common.RequireName") : error}
+          />
+          {children}
+          <Button type="submit" miw={0} {...libraryButtonProps} disabled={pending}>
+            {t("Common.Confirm", { defaultValue: "Confirm" })}
+          </Button>
+        </Stack>
+      </form>
     </AppModal>
   );
 }
