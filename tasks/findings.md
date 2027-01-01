@@ -46015,7 +46015,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The Linux frontend job is red: the "pattern editor" case of formDiscard.test.tsx runs into the 5 s limit
 
-* **ID:** f-20270101-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270101-07 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** c940a4d2-9178-4492-baa2-39c18319f9f8
 * **Impact class:** tooling
 * **CI run:** 53069544430
@@ -46026,3 +46026,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Failure scenario:** The commit of that run changes only the ledger, and the code commit before it, 63f24fa1a's successor 28668a737, changes colours. So any push can hit the limit on a slow runner, and every red run stops all pushes.
 * **Fix direction:** Lower what opening the editor costs. No longer test limit (d-20260901-36, d-20261125-13).
 * **Proof:** The file's pattern editor tests before and after with the same command; `frontend` green on the pushed commit.
+* **Handled:** 2027-01-01, commit `dc45de2af`, Claude Code (Opus 5.6), drain session c940a4d2-9178-4492-baa2-39c18319f9f8.
+  * **Cause:** Mantine mounts and positions the list of every closed Select. A CPU profile put about 2460 of 3810 ms of repeated opening into computed styles for the editor's twelve closed lists (119 options).
+  * **Done:** The editor mounts a list when its field first gets the focus. Its four tests in formDiscard.test.tsx take 65 to 160 ms instead of 410 to 910 ms on the same machine. The Linux job confirms it with the next push.
+  * **Proof:** GamePatternEditor.test.tsx requires that no option is in the document before a list is opened, red with the old editor. The e2e test of the editor chooses with the keyboard and the mouse; run in Chromium and, once by hand, in WebKit.
+  * **Rejected:** a longer test limit (d-20260901-36). Mounting a list only while it is open: the first arrow press finds no option, so the keyboard needs one press more.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"7bfa09549dcc43d548c707f1d71dce792142c04ac334f15266375925af50fbc6","header_sha256":"5dcaa8cc7e843c448a9efc1d8e1db6d64da05fb51c9af9eb43fe9b597722cb95","header_status":"handled","input_sha256":"21490487b9f6240e37f5ecbea788b383722626bf10b498bd2d4adf50d4e971b1","kind":"mutation-receipt","operation":"64f96c48decf18b585c383d89704f443f31a8b6e3276bbf17ffb7665eb4be4d4","options":{"section":null},"request_id_sha256":null,"results":["f-20270101-07"],"target":"f-20270101-07","v":1} -->
