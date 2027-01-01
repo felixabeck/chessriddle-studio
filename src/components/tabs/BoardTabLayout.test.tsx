@@ -98,6 +98,7 @@ import {
 } from "@/state/boardArrangement";
 import { tabsAreaFloor } from "@/state/paneLayout";
 import {
+  boardAbsentPanelsAtom,
   secondWindowStateAtom,
   secondWindowViewAtom,
   type WindowLayout,
@@ -2700,6 +2701,17 @@ describe("second window", () => {
     await act(async () => latestContext!.switchEngine(one, two, true));
     expect(arrangementEngineAreas(getGameArrangement())).toEqual([two, one]);
     expect(store.get(secondWindowStateAtom).layout).toBe(layout);
+  });
+
+  test("the window learns which panels the open analysis board does not have", async () => {
+    const absent = () => [...store.get(boardAbsentPanelsAtom)].sort();
+    await renderAt(1200, true, "game", false);
+    expect(absent()).toEqual(["book", "coach", "photo", "repertoire"]);
+    await renderAt(1200, true, "repertoire", true);
+    expect(absent()).toEqual(["book", "coach", "photo"]);
+    // Only an analysis board tells the window what to leave out.
+    await renderAt(1200);
+    expect(absent()).toEqual([]);
   });
 
   test("a layout that cannot be arranged ignores the window", async () => {

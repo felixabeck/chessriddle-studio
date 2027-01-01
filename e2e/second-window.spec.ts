@@ -2,12 +2,17 @@ import type { Locator, Page } from "@playwright/test";
 import {
     chooseBoardMoreAction,
     dragBoard,
+    dragMosaicDivider,
     expect,
+    filesWorkspaceCommands,
+    filesWorkspaceFixture,
     focusByKeyboard,
     openApplicationSubmenu,
+    pgnFileCommands,
     preserveStorageForReload,
     recordClipboardWrites,
     seedAnalysisEngines,
+    selectFilesTreeRow,
     setSecondWindowFocused,
     test,
 } from "./fixtures";
@@ -136,9 +141,9 @@ test("second-window: two panels share the window and a closed window returns bot
     await expect(second.locator("[data-panel-area]")).toHaveCount(2);
     await expect(second).toHaveScreenshot("second-window-two-panels.png");
 
-    // Without a board the window stays and says what belongs there.
+    // Without a board the window stays and says that its panels have nothing to show.
     await page.getByRole("button", { name: /^New Tab$/ }).click();
-    await expect(second.getByText(/fills up when a game is open/).first()).toBeVisible();
+    await expect(second.getByText(/has nothing to show for what is open/).first()).toBeVisible();
     await expect(second).toHaveScreenshot("second-window-no-board.png");
     await page
         .getByRole("tab", { name: /Analysis Board/ })
@@ -152,6 +157,75 @@ test("second-window: two panels share the window and a closed window returns bot
     });
     await expect(page.getByRole("tab", { name: "Info", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Annotate", exact: true })).toBeVisible();
+});
+
+test("second-window: a panel the open board does not have leaves no blank tile", async ({
+    page,
+    mockScenario,
+}) => {
+    const repertoire = {
+        ...filesWorkspaceFixture.pgnFile,
+        handle: { id: { id: "second-window-repertoire" }, kind: "fileWorkspace" as const },
+        name: "White repertoire",
+        metadata: { type: "repertoire" as const, tags: [] },
+        gameCount: 1,
+    };
+    await mockScenario({
+        commands: filesWorkspaceCommands([[repertoire]], {
+            ...pgnFileCommands,
+            ...COMMANDS,
+            count_pgn_games: { result: 1 },
+        }),
+    });
+    await page.context().unroute("**/*");
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, repertoire.name);
+    await page.locator('[data-line-index="0"] [role="button"]').dblclick();
+    await expect(page).toHaveURL("/");
+
+    const second = await moveOut(page, "Repertoire");
+    await second.setViewportSize({ width: 1000, height: 640 });
+    await chooseSecondWindow(page, "Annotate");
+    const repertoirePanel = second.locator('[data-panel-area="repertoire"]');
+    const annotate = second.locator('[data-panel-area="annotate"]');
+    await expect(annotate).toBeVisible();
+    await dragMosaicDivider(second, {
+        root: second.locator("[data-second-window] .mosaic-root"),
+        split: second.locator(".mosaic-split"),
+        percentage: 35,
+        direction: "row",
+    });
+    const width = async (panel: typeof repertoirePanel) => (await panel.boundingBox())!.width;
+    await expect.poll(() => width(repertoirePanel)).toBeLessThan(400);
+    const resized = await width(repertoirePanel);
+
+    // An ordinary game has no Repertoire panel: what it does have fills the window.
+    await page.getByRole("button", { name: /^New Tab$/ }).click();
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await expect(second.locator('[data-board-area="repertoire"]')).toHaveCount(0);
+    await expect.poll(() => width(annotate)).toBeGreaterThan(950);
+    const nothing = second.getByText(/has nothing to show for what is open/);
+    await expect(nothing).toHaveCount(1);
+    await expect(nothing).toBeHidden();
+
+    const repertoireTab = page.getByRole("tab", { name: /Weiss|White repertoire/ }).first();
+    await repertoireTab.click();
+    await expect(repertoirePanel).toBeVisible();
+    expect(Math.abs((await width(repertoirePanel)) - resized)).toBeLessThanOrEqual(1);
+
+    // Alone in the window it keeps its tile, which says why it is empty and offers the way back.
+    await annotate.getByRole("button", { name: "Return to the main window" }).click();
+    await page
+        .getByRole("tab", { name: /Analysis Board/ })
+        .first()
+        .click();
+    await expect(nothing).toBeVisible();
+    await expect(second).toHaveScreenshot("second-window-absent-panel.png");
+    await second.getByRole("button", { name: "Return to the main window" }).click();
+    expect(await invocationCount(page, "close_second_window")).toBe(1);
+    await repertoireTab.click();
+    await expect(page.getByRole("tab", { name: "Repertoire", exact: true })).toBeVisible();
 });
 
 test("second-window: a start reopens it with its panels", async ({ page, mockScenario }) => {

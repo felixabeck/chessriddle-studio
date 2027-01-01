@@ -693,7 +693,7 @@
     "Board.SavedTo": "Enregistré dans {{target}}.",
     "Board.SaveStatus.Saved": "Enregistré",
     "Board.SaveStatus.Saving": "Enregistrement…",
-    "Board.SecondWindow.Empty": "Ce panneau se remplit lorsqu'une partie est ouverte sur l'échiquier de la fenêtre principale.",
+    "Board.SecondWindow.Empty": "Ce panneau n'a rien à afficher pour ce qui est ouvert dans la fenêtre principale.",
     "Board.SecondWindow.Move": "Déplacer vers la deuxième fenêtre",
     "Board.SecondWindow.OpenFailed": "La deuxième fenêtre n'a pas pu être ouverte. Le panneau reste ici.",
     "Board.SecondWindow.Return": "Ramener dans la fenêtre principale",

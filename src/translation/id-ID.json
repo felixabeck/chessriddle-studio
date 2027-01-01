@@ -657,7 +657,7 @@
     "Board.SavedTo": "Disimpan ke {{target}}.",
     "Board.SaveStatus.Saved": "Tersimpan",
     "Board.SaveStatus.Saving": "Menyimpan…",
-    "Board.SecondWindow.Empty": "Panel ini terisi saat ada partai yang terbuka di papan di jendela utama.",
+    "Board.SecondWindow.Empty": "Panel ini tidak memiliki apa pun untuk ditampilkan bagi yang sedang terbuka di jendela utama.",
     "Board.SecondWindow.Move": "Pindahkan ke jendela kedua",
     "Board.SecondWindow.OpenFailed": "Jendela kedua tidak dapat dibuka. Panel tetap di sini.",
     "Board.SecondWindow.Return": "Kembalikan ke jendela utama",

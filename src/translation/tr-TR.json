@@ -675,7 +675,7 @@
     "Board.SavedTo": "{{target}} kaydedildi.",
     "Board.SaveStatus.Saved": "Kaydedildi",
     "Board.SaveStatus.Saving": "Kaydediliyor…",
-    "Board.SecondWindow.Empty": "Ana penceredeki tahtada bir oyun açıldığında bu panel dolar.",
+    "Board.SecondWindow.Empty": "Bu panelin, ana pencerede açık olan içerik için gösterecek bir şeyi yok.",
     "Board.SecondWindow.Move": "İkinci pencereye taşı",
     "Board.SecondWindow.OpenFailed": "İkinci pencere açılamadı. Panel burada kalıyor.",
     "Board.SecondWindow.Return": "Ana pencereye geri getir",

@@ -711,7 +711,7 @@
     "Board.SavedTo": "Сохранено в {{target}}.",
     "Board.SaveStatus.Saved": "Сохранено",
     "Board.SaveStatus.Saving": "Сохранение…",
-    "Board.SecondWindow.Empty": "Эта панель заполнится, когда на доске в главном окне будет открыта партия.",
+    "Board.SecondWindow.Empty": "Этой панели нечего показать для того, что открыто в главном окне.",
     "Board.SecondWindow.Move": "Переместить во второе окно",
     "Board.SecondWindow.OpenFailed": "Не удалось открыть второе окно. Панель остаётся здесь.",
     "Board.SecondWindow.Return": "Вернуть в главное окно",

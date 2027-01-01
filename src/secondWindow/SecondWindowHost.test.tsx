@@ -5,7 +5,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SecondWindowChanged } from "@/bindings";
 import { createAreaTarget } from "@/components/tabs/areaTargets";
-import { secondWindowStateAtom, secondWindowViewAtom } from "@/state/secondWindow";
+import {
+  boardAbsentPanelsAtom,
+  secondWindowStateAtom,
+  secondWindowViewAtom,
+} from "@/state/secondWindow";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 
 type Listener = (event: { payload: SecondWindowChanged }) => void;
@@ -46,12 +50,11 @@ vi.mock("react-mosaic-component", () => ({
     renderTile: (area: string, path: never[]) => ReactNode;
   }) => {
     mocks.resize = onChange;
-    const tiles = (node: unknown): string[] =>
-      typeof node === "string"
-        ? [node]
-        : Object.values(node as { first: unknown; second: unknown })
-            .filter((part) => typeof part === "object" || part === "database" || part === "coach")
-            .flatMap(tiles);
+    const tiles = (node: unknown): string[] => {
+      if (typeof node === "string") return [node];
+      const { first, second } = node as { first: unknown; second: unknown };
+      return [first, second].flatMap(tiles);
+    };
     return tiles(value).map((area) => <div key={area}>{renderTile(area, [])}</div>);
   },
 }));
@@ -67,6 +70,7 @@ let windowRoot: HTMLDivElement;
 let store: ReturnType<typeof createStore>;
 
 beforeEach(async () => {
+  vi.clearAllMocks();
   installMatchMediaStub();
   localStorage.clear();
   store = createStore();
@@ -108,12 +112,45 @@ afterEach(async () => {
   await act(async () => root.unmount());
 });
 
+const shownAreas = () =>
+  [...windowRoot.querySelectorAll<HTMLElement>("[data-board-area]")].map(
+    (slot) => slot.dataset.boardArea,
+  );
+
 test("gives every area a slot in the window", () => {
-  expect(
-    [...windowRoot.querySelectorAll<HTMLElement>("[data-board-area]")].map(
-      (slot) => slot.dataset.boardArea,
-    ),
-  ).toEqual(["database", "coach"]);
+  expect(shownAreas()).toEqual(["database", "coach"]);
+});
+
+test("leaves out a panel the open board does not have and keeps its place and size", async () => {
+  const layout = {
+    direction: "row",
+    first: { direction: "column", first: "database", second: "coach", splitPercentage: 30 },
+    second: "book",
+    splitPercentage: 60,
+  } as const;
+  await act(async () => {
+    store.set(secondWindowStateAtom, { version: 1, layout, screen: null });
+    store.set(boardAbsentPanelsAtom, new Set(["book", "photo"] as const));
+  });
+  expect(shownAreas()).toEqual(["database", "coach"]);
+  await act(async () => mocks.resize!({ ...layout.first, splitPercentage: 45 }));
+  expect(store.get(secondWindowStateAtom).layout).toEqual({
+    ...layout,
+    first: { ...layout.first, splitPercentage: 45 },
+  });
+});
+
+test("keeps the tiles when the open board has none of the panels, each with a way back", async () => {
+  await act(async () => store.set(boardAbsentPanelsAtom, new Set(["database", "coach"] as const)));
+  expect(shownAreas()).toEqual(["database", "coach"]);
+  const resized = { direction: "row", first: "database", second: "coach", splitPercentage: 70 };
+  await act(async () => mocks.resize!(resized));
+  expect(store.get(secondWindowStateAtom).layout).toEqual(resized);
+  await act(async () => {
+    const coachTile = windowRoot.querySelector('[data-board-area="coach"]')!.parentElement!;
+    coachTile.querySelector("button")!.click();
+  });
+  expect(returnFromSecondWindow).toHaveBeenLastCalledWith(store, "coach");
 });
 
 test("keeps the screen the window was last on", async () => {
@@ -160,6 +197,7 @@ test("a deleted engine loses its place, one that is switched off keeps it", asyn
       screen: null,
     }),
   );
+  expect(shownAreas()).toEqual(["database"]);
   // Nothing is decided before the engines are known.
   expect(replaceWindowLayout).not.toHaveBeenCalled();
   const engines = enginesAtom as unknown as PrimitiveAtom<{ id: string; loaded: boolean }[]>;
@@ -169,4 +207,8 @@ test("a deleted engine loses its place, one that is switched off keeps it", asyn
     first: "database",
     second: off,
   });
+  // Its tile shows again only with the engine switched on.
+  expect(shownAreas()).toEqual(["database"]);
+  await act(async () => store.set(engines, [{ id: "off", loaded: true }]));
+  expect(shownAreas()).toEqual(["database", off]);
 });

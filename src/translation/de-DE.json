@@ -675,7 +675,7 @@
     "Board.SavedTo": "In {{target}} gespeichert.",
     "Board.SaveStatus.Saved": "Gespeichert",
     "Board.SaveStatus.Saving": "Speichern…",
-    "Board.SecondWindow.Empty": "Dieses Panel füllt sich, sobald im Hauptfenster eine Partie auf dem Brett geöffnet ist.",
+    "Board.SecondWindow.Empty": "Dieses Panel hat zu dem, was im Hauptfenster geöffnet ist, nichts anzuzeigen.",
     "Board.SecondWindow.Move": "In das zweite Fenster verschieben",
     "Board.SecondWindow.OpenFailed": "Das zweite Fenster konnte nicht geöffnet werden. Das Panel bleibt hier.",
     "Board.SecondWindow.Return": "Zurück ins Hauptfenster",

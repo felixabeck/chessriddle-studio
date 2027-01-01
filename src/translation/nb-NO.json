@@ -675,7 +675,7 @@
     "Board.SavedTo": "Lagret i {{target}}.",
     "Board.SaveStatus.Saved": "Lagret",
     "Board.SaveStatus.Saving": "Lagrer…",
-    "Board.SecondWindow.Empty": "Dette panelet fylles når et parti er åpent på brettet i hovedvinduet.",
+    "Board.SecondWindow.Empty": "Dette panelet har ingenting å vise for det som er åpent i hovedvinduet.",
     "Board.SecondWindow.Move": "Flytt til det andre vinduet",
     "Board.SecondWindow.OpenFailed": "Det andre vinduet kunne ikke åpnes. Panelet blir her.",
     "Board.SecondWindow.Return": "Flytt tilbake til hovedvinduet",

@@ -90,6 +90,12 @@ export const secondWindowAreasAtom = atom<ReadonlySet<WindowAreaId>>((get) => {
 });
 
 /**
+ * The panels the analysis board in the main window does not have, for example Repertoire beside an
+ * ordinary game. Empty while no analysis board is shown.
+ */
+export const boardAbsentPanelsAtom = atom<ReadonlySet<PanelAreaId>>(new Set<PanelAreaId>());
+
+/**
  * Puts `area` last, beside the area that was last, so two areas share the window side by side. A
  * layout kept from an earlier run can already hold the most engines; its first one then makes room.
  */

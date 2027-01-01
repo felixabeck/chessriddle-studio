@@ -675,7 +675,7 @@
     "Board.SavedTo": "Opgeslagen in {{target}}.",
     "Board.SaveStatus.Saved": "Opgeslagen",
     "Board.SaveStatus.Saving": "Opslaan…",
-    "Board.SecondWindow.Empty": "Dit paneel wordt gevuld zodra er in het hoofdvenster een partij op het bord open is.",
+    "Board.SecondWindow.Empty": "Dit paneel heeft niets te tonen bij wat er in het hoofdvenster open is.",
     "Board.SecondWindow.Move": "Naar het tweede venster verplaatsen",
     "Board.SecondWindow.OpenFailed": "Het tweede venster kon niet worden geopend. Het paneel blijft hier.",
     "Board.SecondWindow.Return": "Terug naar het hoofdvenster",

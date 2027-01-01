@@ -711,7 +711,7 @@
     "Board.SavedTo": "Zapisano w {{target}}.",
     "Board.SaveStatus.Saved": "Zapisano",
     "Board.SaveStatus.Saving": "Zapisywanie…",
-    "Board.SecondWindow.Empty": "Ten panel wypełni się, gdy na szachownicy w głównym oknie będzie otwarta partia.",
+    "Board.SecondWindow.Empty": "Ten panel nie ma nic do pokazania dla tego, co jest otwarte w głównym oknie.",
     "Board.SecondWindow.Move": "Przenieś do drugiego okna",
     "Board.SecondWindow.OpenFailed": "Nie udało się otworzyć drugiego okna. Panel pozostaje tutaj.",
     "Board.SecondWindow.Return": "Przywróć do głównego okna",

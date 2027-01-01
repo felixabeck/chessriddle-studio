@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import {
   createContext,
   type MouseEvent as ReactMouseEvent,
@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -59,6 +60,7 @@ import {
   tabsAreaFloor,
 } from "@/state/paneLayout";
 import {
+  boardAbsentPanelsAtom,
   secondWindowAreasAtom,
   secondWindowStateAtom,
   switchEngineCards,
@@ -240,12 +242,23 @@ export default function BoardTabLayout({
   // The tab strip is hidden only from the analysis board's arrangement; other boards and the
   // stacked and too-narrow layouts below always show it.
   const tabsHiddenHere = arrangeable && tabsHiddenStored;
-  const hiddenAreas = useMemo<ReadonlySet<HideableAreaId>>(() => {
-    const next = new Set<HideableAreaId>();
+  const absentPanels = useMemo<ReadonlySet<PanelAreaId>>(() => {
+    const next = new Set<PanelAreaId>();
     if (!coachEnabled) next.add("coach");
     if (!hasScoresheetPhoto) next.add("photo");
     if (!book) next.add("book");
     if (!repertoire) next.add("repertoire");
+    return next;
+  }, [coachEnabled, hasScoresheetPhoto, book, repertoire]);
+  // The second window leaves the same panels out. Before the paint, so no empty tile shows first.
+  const setBoardAbsentPanels = useSetAtom(boardAbsentPanelsAtom);
+  useLayoutEffect(() => {
+    if (!arrangeable) return;
+    setBoardAbsentPanels(absentPanels);
+    return () => setBoardAbsentPanels(EMPTY_PANEL_SET);
+  }, [arrangeable, absentPanels, setBoardAbsentPanels]);
+  const hiddenAreas = useMemo<ReadonlySet<HideableAreaId>>(() => {
+    const next = new Set<HideableAreaId>(absentPanels);
     if (tabsHiddenHere) next.add("topRight");
     for (const area of hiddenEngineAreas(storedArrangement, engines)) {
       next.add(area);
@@ -254,16 +267,7 @@ export default function BoardTabLayout({
     // A layout can tile every panel the second window leaves over; a strip without one is empty.
     if (!hasStripPanel(storedArrangement, windowAreas)) next.add("topRight");
     return next;
-  }, [
-    coachEnabled,
-    hasScoresheetPhoto,
-    book,
-    repertoire,
-    tabsHiddenHere,
-    storedArrangement,
-    engines,
-    windowAreas,
-  ]);
+  }, [absentPanels, tabsHiddenHere, storedArrangement, engines, windowAreas]);
   const displayedArrangement = useMemo(
     () => shownArrangement(storedArrangement, hiddenAreas),
     [storedArrangement, hiddenAreas],

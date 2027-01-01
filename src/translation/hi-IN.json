@@ -675,7 +675,7 @@
     "Board.SavedTo": "{{target}} में सहेजा गया।",
     "Board.SaveStatus.Saved": "सहेजा गया",
     "Board.SaveStatus.Saving": "सहेजा जा रहा है…",
-    "Board.SecondWindow.Empty": "जब मुख्य विंडो के बोर्ड पर कोई बाजी खुली होती है, तब यह पैनल भर जाता है।",
+    "Board.SecondWindow.Empty": "मुख्य विंडो में जो खुला है, उसके लिए इस पैनल में दिखाने को कुछ नहीं है।",
     "Board.SecondWindow.Move": "दूसरी विंडो में ले जाएँ",
     "Board.SecondWindow.OpenFailed": "दूसरी विंडो नहीं खुल सकी। पैनल यहीं रहेगा।",
     "Board.SecondWindow.Return": "मुख्य विंडो में लौटाएँ",

@@ -693,7 +693,7 @@
     "Board.SavedTo": "Salvato in {{target}}.",
     "Board.SaveStatus.Saved": "Salvato",
     "Board.SaveStatus.Saving": "Salvataggio…",
-    "Board.SecondWindow.Empty": "Questo pannello si riempie quando una partita è aperta sulla scacchiera della finestra principale.",
+    "Board.SecondWindow.Empty": "Questo pannello non ha nulla da mostrare per ciò che è aperto nella finestra principale.",
     "Board.SecondWindow.Move": "Sposta nella seconda finestra",
     "Board.SecondWindow.OpenFailed": "Impossibile aprire la seconda finestra. Il pannello resta qui.",
     "Board.SecondWindow.Return": "Riporta nella finestra principale",

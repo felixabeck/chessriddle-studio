@@ -657,7 +657,7 @@
     "Board.SavedTo": "已儲存至{{target}}。",
     "Board.SaveStatus.Saved": "已儲存",
     "Board.SaveStatus.Saving": "正在儲存…",
-    "Board.SecondWindow.Empty": "在主視窗的棋盤上開啟對局後，此面板會顯示內容。",
+    "Board.SecondWindow.Empty": "對於主視窗中目前開啟的內容，此面板沒有可顯示的內容。",
     "Board.SecondWindow.Move": "移到第二個視窗",
     "Board.SecondWindow.OpenFailed": "無法開啟第二個視窗。面板保留在此處。",
     "Board.SecondWindow.Return": "移回主視窗",

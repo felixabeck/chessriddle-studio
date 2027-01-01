@@ -657,7 +657,7 @@
     "Board.SavedTo": "{{target}} に保存しました。",
     "Board.SaveStatus.Saved": "保存済み",
     "Board.SaveStatus.Saving": "保存中…",
-    "Board.SecondWindow.Empty": "メインウィンドウの盤で対局を開くと、このパネルに内容が表示されます。",
+    "Board.SecondWindow.Empty": "メインウィンドウで開いている内容について、このパネルに表示するものはありません。",
     "Board.SecondWindow.Move": "2 つ目のウィンドウに移動",
     "Board.SecondWindow.OpenFailed": "2 つ目のウィンドウを開けませんでした。パネルはこのまま残ります。",
     "Board.SecondWindow.Return": "メインウィンドウに戻す",

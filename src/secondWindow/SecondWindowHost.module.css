@@ -18,7 +18,8 @@
   inset: 0;
 }
 
-/* The board in the main window fills the slot; without one, the line says what belongs here. */
+/* The board in the main window fills the slot; while it does not, a line says that the panel has
+   nothing to show, with a button that returns it. */
 .tile:has(> [data-board-area]:empty) > .empty {
   display: flex;
 }

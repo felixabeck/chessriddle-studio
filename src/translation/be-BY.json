@@ -711,7 +711,7 @@
     "Board.SavedTo": "Захавана ў {{target}}.",
     "Board.SaveStatus.Saved": "Захавана",
     "Board.SaveStatus.Saving": "Захаванне…",
-    "Board.SecondWindow.Empty": "Гэтая панэль запоўніцца, калі на дошцы ў галоўным акне будзе адкрыта партыя.",
+    "Board.SecondWindow.Empty": "Гэтай панэлі няма чаго паказаць для таго, што адкрыта ў галоўным акне.",
     "Board.SecondWindow.Move": "Перамясціць у другое акно",
     "Board.SecondWindow.OpenFailed": "Не ўдалося адкрыць другое акно. Панэль застаецца тут.",
     "Board.SecondWindow.Return": "Вярнуць у галоўнае акно",

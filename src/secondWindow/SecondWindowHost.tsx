@@ -1,4 +1,4 @@
-import { Center, Text } from "@mantine/core";
+import { Button, Center, Stack, Text } from "@mantine/core";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -19,6 +19,7 @@ import {
   shownArrangement,
 } from "@/state/boardArrangement";
 import {
+  boardAbsentPanelsAtom,
   secondWindowStateAtom,
   type SecondWindowView,
   secondWindowViewAtom,
@@ -37,6 +38,7 @@ import SecondWindowScope from "./SecondWindowScope";
 import classes from "./SecondWindowHost.module.css";
 
 const MINIMUM_TILE_PERCENT = 15;
+const NOTHING_HIDDEN: ReadonlySet<WindowAreaId> = new Set();
 const loadPersonalCoachPanel = () => import("@/components/assistant/PersonalCoachPanel");
 
 /**
@@ -114,19 +116,21 @@ function CoachArea({ openSettings }: { openSettings: () => Promise<void> }) {
 function WindowTiles({ view, layout }: { view: SecondWindowView; layout: WindowLayout }) {
   const { t } = useTranslation();
   const setState = useSetAtom(secondWindowStateAtom);
+  const store = useStore();
   const engines = useAtomValue(enginesAtom);
+  const absentPanels = useAtomValue(boardAbsentPanelsAtom);
   const title = t("Board.SecondWindow.Title");
   useEffect(() => {
     view.window.document.title = `${title} – ${PRODUCT_NAME}`;
   }, [view, title]);
 
-  // An engine that was switched off keeps its stored place but shows no empty tile.
-  const goneEngines = useMemo<ReadonlySet<WindowAreaId>>(
-    () => new Set(hiddenEngineAreas(layout, engines)),
-    [layout, engines],
-  );
-  const everythingGone = goneEngines.size === arrangementLeaves(layout).length;
-  const shown = everythingGone ? layout : shownArrangement(layout, goneEngines);
+  // An engine that was switched off and a panel the open board does not have keep their stored
+  // places but show no empty tile, unless the window would have no tile at all.
+  const hidden = useMemo<ReadonlySet<WindowAreaId>>(() => {
+    const gone = new Set<WindowAreaId>([...hiddenEngineAreas(layout, engines), ...absentPanels]);
+    return arrangementLeaves(layout).every((area) => gone.has(area)) ? NOTHING_HIDDEN : gone;
+  }, [layout, engines, absentPanels]);
+  const shown = shownArrangement(layout, hidden);
 
   return (
     <div className={classes.window} data-second-window="">
@@ -137,15 +141,24 @@ function WindowTiles({ view, layout }: { view: SecondWindowView; layout: WindowL
           if (next === null) return;
           setState((state) => ({
             ...state,
-            layout: state.layout && applyShownSplits(state.layout, next, goneEngines),
+            layout: state.layout && applyShownSplits(state.layout, next, hidden),
           }));
         }}
         renderTile={(area) => (
           <div className={classes.tile}>
             <Center className={classes.empty} p="md">
-              <Text c="dimmed" fz="sm" ta="center">
-                {t("Board.SecondWindow.Empty")}
-              </Text>
+              <Stack align="center" gap="sm">
+                <Text c="dimmed" fz="sm" ta="center">
+                  {t("Board.SecondWindow.Empty")}
+                </Text>
+                <Button
+                  variant="default"
+                  size="xs"
+                  onClick={() => returnFromSecondWindow(store, area)}
+                >
+                  {t("Board.SecondWindow.Return")}
+                </Button>
+              </Stack>
             </Center>
             <TargetHost key={area} target={view.slot(area)} direct />
           </div>
