@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analysebord, varianten, commentaar en pijlen
 summary: Voer zetten in, bewerk stellingen, beheer varianten, schrijf commentaar, voeg annotaties toe en teken pijlen op het bord.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 Open een analysebord vanaf [[page:new-tab]] door op {{label:Home.Card.AnalysisBoard.Title}} te klikken, of open een opgeslagen partij of repertoire uit [[page:library]].
@@ -35,3 +35,5 @@ Tabbladen voor repertoires, partijen en de voorbereiding op tegenstanders houden
 Sleep de lijn tussen gebieden om de grootte ervan te wijzigen. Alleen de gebieden aan beide kanten van de lijn veranderen; een gebied waarvan alleen nog de titelbalk over is, schuift het volgende gebied mee.
 
 Wil je de tabs verbergen, bijvoorbeeld omdat elk paneel dat je gebruikt een eigen gebied heeft, klik dan op {{label:Board.Area.HideTabs}} onder de greep aan het einde van de tabbalk; de aangrenzende gebieden nemen de ruimte in. De tabs houden hun plaats en grootte: toon ze weer met de knop {{label:Board.Arrange.ShowTabs}}, die in de kop van de notatie staat zolang ze verborgen zijn, met een sneltoets voor een tab, of door een rapport te maken. Een paneel dat je terugzet terwijl de tabs verborgen zijn, gaat naar de verborgen tabs. Zolang de tabs verborgen zijn, staat {{label:Board.Arrange.ShowTabs}} ook in {{label:Board.Action.More}} en in {{label:Menu.View}}.
+
+Om een tweede scherm te gebruiken, verplaats je delen van het analysebord naar een tweede venster en sleep je dat venster naar het andere scherm. Kies in het menu van de greep aan het einde van de tabbalk een paneel onder {{label:Board.SecondWindow.Move}}. Een paneel dat als eigen gebied wordt getoond, de notatie en een engine die als eigen venster wordt getoond hebben een knop {{label:Board.SecondWindow.Move}} in hun kopbalk (een enginevenster toont die alleen als het breed genoeg is); voor een enginekaart op het tabblad {{label:Board.Tabs.Analysis}} staat de optie in het menu van de greep. Het bord, de tabbalk en {{label:Board.Tabs.Practice}} blijven in het hoofdvenster. Alle delen die je verplaatst delen één tweede venster, en door de lijn tussen twee delen te slepen pas je hun grootte aan. Ze horen altijd bij het bord dat in het hoofdvenster wordt getoond. {{label:Board.SecondWindow.Return}} brengt een deel terug naar zijn plaats, en het tweede venster sluiten brengt ze allemaal terug. Als het tweede venster nog open is wanneer je Studio afsluit, gaat het bij de volgende start weer open met dezelfde delen; is dat scherm dan niet aangesloten, dan blijven ze die sessie in het hoofdvenster.

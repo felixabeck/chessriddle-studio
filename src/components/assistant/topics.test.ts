@@ -921,5 +921,77 @@ describe("help topics", () => {
             }
             expect(titleProblems).toEqual([]);
         });
+
+        test("the Guide explains the second window for board parts, engines and the Coach in every language (f-20261230-118)", () => {
+            const englishBoard = englishTopicSources["./topics/analysis-board.md"];
+            const englishEngines = englishTopicSources["./topics/engines.md"];
+            const englishAi = englishTopicSources["./topics/ai-connections.md"];
+
+            for (const snippet of [
+                "To use a second screen, move parts of the analysis board into a second window and drag that window to the other screen.",
+                "A panel shown as its own area, the notation and an engine shown as its own window have a {{label:Board.SecondWindow.Move}} button in their header (an engine window shows it only when it is wide enough); for an engine card in the {{label:Board.Tabs.Analysis}} tab, the entry is in the menu of its grip.",
+                "The board, the tab strip and {{label:Board.Tabs.Practice}} stay in the main window.",
+                "{{label:Board.SecondWindow.Return}} brings a part back to its place, and closing the second window brings all of them back.",
+                "If the second window is still open when you exit Studio, it opens again at the next start with the same parts; if its screen is not connected then, they stay in the main window for that run.",
+            ]) {
+                expect(englishBoard).toContain(snippet);
+            }
+
+            expect(englishEngines).toContain(
+                "To show an engine on another screen, choose {{label:Board.SecondWindow.Move}} in the menu of its grip or in the header of its window (widen a narrow window to see it); the topic “Analysis board, variations, comments, and arrows” explains the second window.",
+            );
+
+            // Keep "There" pointing to the board's Coach panel, not the second window.
+            expect(englishAi).toContain(
+                "opens the board's {{label:Board.Tabs.Coach}} panel. There it is the same Coach",
+            );
+            expect(englishAi).toContain(
+                "When the Coach names a move of the game, click it to put the board on that move. With {{label:Board.SecondWindow.Move}} at the top of the side panel, the Coach moves to a second window and stays there while you change boards and pages.",
+            );
+
+            for (const locale of ["en-US", ...REQUIRED_TRANSLATED_LOCALES]) {
+                const boardPath =
+                    locale === "en-US"
+                        ? "./topics/analysis-board.md"
+                        : `./topics/${locale}/analysis-board.md`;
+                const boardSource =
+                    locale === "en-US" ? englishBoard : localizedTopicSources[boardPath];
+                const boardTitle = parseHelpTopic(boardSource, boardPath).title;
+
+                const swParagraph = boardSource
+                    .split("\n\n")
+                    .find((paragraph) => paragraph.includes("{{label:Board.SecondWindow.Return}}"));
+                expect({ locale, hasParagraph: swParagraph !== undefined }).toEqual({
+                    locale,
+                    hasParagraph: true,
+                });
+                const labels = extractLabelRefs(swParagraph ?? "");
+                expect({ locale, labels }).toEqual({
+                    locale,
+                    labels: expect.arrayContaining([
+                        "Board.SecondWindow.Move",
+                        "Board.SecondWindow.Return",
+                        "Board.Tabs.Analysis",
+                        "Board.Tabs.Practice",
+                    ]),
+                });
+                expect(labels.filter((key) => key === "Board.SecondWindow.Move")).toHaveLength(2);
+
+                const enginesSource =
+                    locale === "en-US"
+                        ? englishEngines
+                        : localizedTopicSources[`./topics/${locale}/engines.md`];
+                expect(`${locale}: ${enginesSource}`).toContain(
+                    "{{label:Board.SecondWindow.Move}}",
+                );
+                expect(`${locale}: ${enginesSource}`).toContain(boardTitle);
+
+                const aiSource =
+                    locale === "en-US"
+                        ? englishAi
+                        : localizedTopicSources[`./topics/${locale}/ai-connections.md`];
+                expect(`${locale}: ${aiSource}`).toContain("{{label:Board.SecondWindow.Move}}");
+            }
+        });
     });
 });

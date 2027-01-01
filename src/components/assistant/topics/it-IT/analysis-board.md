@@ -2,7 +2,7 @@
 id: analysis-board
 title: Scacchiera di analisi, varianti, commenti e frecce
 summary: Inserisci mosse, modifica posizioni, gestisci varianti, scrivi commenti, aggiungi annotazioni e disegna frecce sulla scacchiera.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 Apri una scacchiera di analisi da [[page:new-tab]] facendo clic su {{label:Home.Card.AnalysisBoard.Title}}, oppure aprendo una partita o un repertorio salvato da [[page:library]].
@@ -35,3 +35,5 @@ Le schede di repertorio, partita e preparazione contro l’avversario mantengono
 Per ridimensionare le aree, trascina la linea che le separa. Cambiano solo le aree ai due lati della linea; un’area ridotta alla sua barra del titolo trasmette la spinta alla successiva.
 
 Per nascondere le schede, ad esempio quando ogni pannello che usi è mostrato come area propria, fai clic su {{label:Board.Area.HideTabs}} sotto la maniglia alla fine della barra delle schede; le aree vicine ne occupano lo spazio. Le schede mantengono posizione e dimensioni: mostrale di nuovo con il pulsante {{label:Board.Arrange.ShowTabs}} che compare nell’intestazione della notazione mentre sono nascoste, con una scorciatoia di scheda o generando il report. Un pannello che rimetti nelle schede mentre sono nascoste finisce nelle schede nascoste. Mentre le schede sono nascoste, {{label:Board.Arrange.ShowTabs}} si trova anche in {{label:Board.Action.More}} e in {{label:Menu.View}}.
+
+Per usare un secondo schermo, sposta parti della scacchiera di analisi in una seconda finestra e trascina quella finestra sull’altro schermo. Nel menu della maniglia alla fine della barra delle schede, scegli un pannello sotto {{label:Board.SecondWindow.Move}}. Un pannello mostrato come area propria, la notazione e un motore mostrato come finestra propria hanno un pulsante {{label:Board.SecondWindow.Move}} nell’intestazione (una finestra del motore lo mostra solo quando è abbastanza larga); per una scheda motore nella scheda {{label:Board.Tabs.Analysis}}, la voce si trova nel menu della sua maniglia. La scacchiera, la barra delle schede e {{label:Board.Tabs.Practice}} restano nella finestra principale. Tutte le parti spostate condividono un’unica seconda finestra, e trascinare la linea tra due di esse le ridimensiona. Appartengono sempre alla scacchiera mostrata nella finestra principale. {{label:Board.SecondWindow.Return}} riporta una parte al suo posto, e chiudere la seconda finestra le riporta tutte. Se la seconda finestra è ancora aperta quando chiudi Studio, si riapre al prossimo avvio con le stesse parti; se il suo schermo non è collegato in quel momento, restano nella finestra principale per quella sessione.

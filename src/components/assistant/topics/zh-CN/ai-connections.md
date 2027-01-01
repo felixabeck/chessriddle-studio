@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 与 AI 连接
 summary: 连接 AI 提供商或本地模型，以启用 Coach。
-source: 85d10ad53d8c9dda
+source: 20317703c58b4ebd
 ---
 
 AI 连接为 Coach 提供支持，在每个页面和棋盘上都可使用。您可以向它询问自己的棋艺，也可以询问 Studio 的用法。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的连接。
@@ -29,7 +29,7 @@ AI 连接为 Coach 提供支持，在每个页面和棋盘上都可使用。您�
 教练了解什么、能做什么：
 - 教练了解您的训练计划和资料、笔记本、训练日志与回顾以及已复盘对局，并与您交流训练、对局和进展。关于您的等级分，它采用所读取的已复盘对局中每个网站和每种时限下最新的带等级分对局，并附上该对局的日期，因此旧的等级分会显示为旧的。对于每份训练资料，它知道标题、类型、领域、笔记、来源、系列、状态以及您记录的时间，但从不知道其存放位置，也无法打开资料本身。为资料附加文件后，教练可以在其中搜索，并读取问题所需的部分。
 - 每个 AI 连接需接受一次教练说明：你用该连接发送的第一个问题会打开说明，点击{{label:PersonalCoach.Notice.Accept}}即发送该问题（在此之前不会发送任何内容）。说明中列出会发送给该连接提供方的内容；同样的列表在本页末尾。你也可以预先通过 [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) 的介绍卡片上的 {{label:PersonalCoach.ShowNotice}} 打开说明，或在导入对话框或已开始的操作针对尚未接受该说明的连接提供它时打开。要为某个连接停用教练，请在 [[settings-category:coach]] ({{label:Settings.AI}}) 下移除该连接。当新的说明文本改变了发送内容时，教练会在你的下一个问题之前再次询问；介绍卡片和教练面板会说明这一点。
-- 点击顶部栏中的 {{label:Navigation.AskCoach}} 可在任何非分析页面旁打开带有 Coach 的侧栏，或打开 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盘上，{{label:Navigation.AskCoach}} 会打开棋盘的 {{label:Board.Tabs.Coach}} 面板。在那里是同一位教练、同一段对话：它还能看到这盘棋，用引擎核对变化，你也可以把它给出的变化插入对局。要核对变化，它需要一个引擎。教练提到这盘棋中的某一步时，点击它即可让棋盘跳到这一步。问题和回答都可以选中并复制。对话属于窗口而不属于对局。Studio 会把它保存在这台电脑上，所以重启后它仍会打开。{{label:Coach.NewConversation}} 旁边的 {{label:Coach.Conversations}} 按日期列出以前的对话，可以打开、重命名或删除，列表较长时还可以搜索；打开的以前对话会读取当前打开的对局。
+- 点击顶部栏中的 {{label:Navigation.AskCoach}} 可在任何非分析页面旁打开带有 Coach 的侧栏，或打开 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盘上，{{label:Navigation.AskCoach}} 会打开棋盘的 {{label:Board.Tabs.Coach}} 面板。在那里是同一位教练、同一段对话：它还能看到这盘棋，用引擎核对变化，你也可以把它给出的变化插入对局。要核对变化，它需要一个引擎。教练提到这盘棋中的某一步时，点击它即可让棋盘跳到这一步。 点击侧栏顶部的 {{label:Board.SecondWindow.Move}}，Coach 就会移到第二个窗口，并在您切换棋盘和页面时一直留在那里。问题和回答都可以选中并复制。对话属于窗口而不属于对局。Studio 会把它保存在这台电脑上，所以重启后它仍会打开。{{label:Coach.NewConversation}} 旁边的 {{label:Coach.Conversations}} 按日期列出以前的对话，可以打开、重命名或删除，列表较长时还可以搜索；打开的以前对话会读取当前打开的对局。
 - 当你第一次打开侧边栏、而 Coach 还没有关于你的笔记时，一张卡片会提议让 Coach 了解你：{{label:PersonalCoach.Setup.Start}} 会开始几个简短的问题，关于你的目标、你的时间以及你的训练方式，每个问题都可以跳过，之后 Coach 可以为你建议一份训练计划。{{label:PersonalCoach.Setup.NotNow}} 会收起这张卡片，{{label:PersonalCoach.Setup.Button}} 可以稍后开始这些问题。
 - 在 [[page:coach]] → {{label:Coach.Section.MyGames}} 中，{{label:Coach.Insights.AskCoach}} 会询问教练该区块所显示的对局（按其时间范围和筛选条件）中有什么反复出现；教练随后会读取每盘一行，最多 100 盘。在 [[page:coach-training]] 中最新的每周回顾和最新的月度回顾上，{{label:Coach.Training.Review.Discuss}} 可以和教练讨论这份回顾。两者都会在存在 AI 连接时出现。
 - 您可以向教练询问自己下过的对局，例如最近的对局、与某人的对局、某个开局或某段时间的对局：它会在您的已复盘对局中查找，并读取问题需要的对局，包括您的注释、复盘和对局笔记。工作时，它会显示何时在浏览您的对局以及正在读取哪盘对局。只有已复盘对局才能被找到：足够长、不过长并且在复盘时间范围内的对局。教练在回答中提到您的某盘对局时，旁边的按钮会打开这盘对局及其复盘。

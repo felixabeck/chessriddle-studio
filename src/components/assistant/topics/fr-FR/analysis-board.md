@@ -2,7 +2,7 @@
 id: analysis-board
 title: Échiquier d’analyse, variantes, commentaires et flèches
 summary: Saisissez des coups, éditez des positions, gérez des variantes, rédigez des commentaires, ajoutez des annotations et tracez des flèches sur l’échiquier.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 Ouvrez un échiquier d’analyse depuis [[page:new-tab]] en cliquant sur {{label:Home.Card.AnalysisBoard.Title}}, ou en ouvrant une partie ou un répertoire enregistré depuis [[page:library]].
@@ -35,3 +35,5 @@ Les onglets de répertoire, de partie et de préparation contre un adversaire co
 Pour redimensionner les zones, faites glisser la ligne qui les sépare. Seules les zones de part et d’autre de la ligne changent ; une zone réduite à sa barre de titre transmet la poussée à la suivante.
 
 Pour masquer les onglets, par exemple lorsque chaque panneau utilisé est affiché comme une zone à part, cliquez sur {{label:Board.Area.HideTabs}} sous la poignée au bout de la barre d’onglets ; les zones voisines prennent leur place. Les onglets gardent leur position et leur taille : réaffichez-les avec le bouton {{label:Board.Arrange.ShowTabs}} qui apparaît dans l’en-tête de la notation tant qu’ils sont masqués, avec un raccourci d’onglet ou avec la génération du rapport. Un panneau remis dans les onglets pendant qu’ils sont masqués rejoint les onglets masqués. Tant que les onglets sont masqués, {{label:Board.Arrange.ShowTabs}} figure aussi dans {{label:Board.Action.More}} et dans {{label:Menu.View}}.
+
+Pour utiliser un deuxième écran, déplacez des parties de l’échiquier d’analyse dans une deuxième fenêtre et faites glisser cette fenêtre vers l’autre écran. Dans le menu de la poignée au bout de la barre d’onglets, choisissez un panneau sous {{label:Board.SecondWindow.Move}}. Un panneau affiché comme zone autonome, la notation et un moteur affiché dans sa propre fenêtre disposent d’un bouton {{label:Board.SecondWindow.Move}} dans leur en-tête (une fenêtre de moteur ne l’affiche que lorsqu’elle est assez large) ; pour une carte de moteur dans l’onglet {{label:Board.Tabs.Analysis}}, l’entrée se trouve dans le menu de sa poignée. L’échiquier, la barre d’onglets et {{label:Board.Tabs.Practice}} restent dans la fenêtre principale. Toutes les parties déplacées partagent une seule deuxième fenêtre, et faire glisser la ligne entre deux d’entre elles les redimensionne. Elles appartiennent toujours à l’échiquier affiché dans la fenêtre principale. {{label:Board.SecondWindow.Return}} ramène une partie à sa place, et fermer la deuxième fenêtre les ramène toutes. Si la deuxième fenêtre est encore ouverte lorsque vous quittez Studio, elle se rouvre au démarrage suivant avec les mêmes parties ; si son écran n’est pas branché à ce moment-là, elles restent dans la fenêtre principale pour cette session.

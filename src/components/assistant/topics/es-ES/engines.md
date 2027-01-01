@@ -2,7 +2,7 @@
 id: engines
 title: Motores de ajedrez y el panel de análisis
 summary: Instala o añade motores locales y en la nube, configura opciones UCI y usa el análisis en vivo en el tablero.
-source: 0063f4fe74c53406
+source: 7edcdf42ce9e6e78
 ---
 
 Gestiona tus motores de ajedrez en [[page:engines]] ({{label:SideBar.Engines}}).
@@ -22,7 +22,7 @@ En el tablero de análisis, abre la pestaña {{label:Board.Tabs.Analysis}}:
 - La primera vez que abres un tablero, inicia motores por sí solo según [[setting:engine-start]]: por defecto, los motores que iniciaste a mano por última vez.
 - Haz clic en {{label:Board.Analysis.CheckThreat}} (o pulsa el atajo {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) para analizar la amenaza del rival.
 - Usa el selector de líneas de la tarjeta para elegir de 1 a 5 líneas, o haz clic en {{label:Board.Analysis.EngineSettings}} para ajustar opciones por pestaña como el límite de búsqueda y las opciones UCI.
-- Arrastra una tarjeta de motor por su asa de seis puntos ({{label:Board.Analysis.ReorderEngine}}) para reordenarla o sacarla al tablero como ventana propia, o haz clic en el asa para moverla con el teclado. Haz clic en {{label:Board.Area.ReturnToEngines}} o arrastra la ventana sobre la lista de pestañas (o la cabecera de {{label:Board.Tabs.Analysis}}) para devolverla. Haz clic en el nombre del motor en su ventana para poner otro de tus motores en el mismo lugar.
+- Arrastra una tarjeta de motor por su asa de seis puntos ({{label:Board.Analysis.ReorderEngine}}) para reordenarla o sacarla al tablero como ventana propia, o haz clic en el asa para moverla con el teclado. Haz clic en {{label:Board.Area.ReturnToEngines}} o arrastra la ventana sobre la lista de pestañas (o la cabecera de {{label:Board.Tabs.Analysis}}) para devolverla. Haz clic en el nombre del motor en su ventana para poner otro de tus motores en el mismo lugar. Para mostrar un motor en otra pantalla, elige {{label:Board.SecondWindow.Move}} en el menú de su tirador o en la cabecera de su ventana (ensancha una ventana estrecha para verlo); el tema «Tablero de análisis, variantes, comentarios y flechas» explica la segunda ventana.
 - Si un motor falla, haz clic en {{label:Board.Analysis.Logs}} junto a {{label:Board.Analysis.RetryEngine}} para revisar su comunicación UCI. Con un motor en marcha, el mismo botón está en {{label:Board.Analysis.EngineSettings}} de su tarjeta.
 
 Controla las flechas del motor en el tablero con [[setting:arrows]] ({{label:Settings.Arrows}}). Los motores locales se guardan en la carpeta configurada en [[setting:engines-directory]].

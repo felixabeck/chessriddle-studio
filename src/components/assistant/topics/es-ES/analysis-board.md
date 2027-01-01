@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tablero de análisis, variantes, comentarios y flechas
 summary: Introduce jugadas, edita posiciones, gestiona variantes, escribe comentarios, añade anotaciones y dibuja flechas en el tablero.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 Abre un tablero de análisis desde [[page:new-tab]] haciendo clic en {{label:Home.Card.AnalysisBoard.Title}} o abriendo una partida o repertorio guardado desde [[page:library]].
@@ -35,3 +35,5 @@ Las pestañas de repertorio, partida y preparación contra rivales mantienen cad
 Para cambiar el tamaño de las zonas, arrastra la línea que las separa. Solo cambian las zonas a ambos lados de la línea; una zona reducida a su barra de título pasa el empuje a la siguiente.
 
 Para ocultar las pestañas, por ejemplo cuando cada panel que usas se muestra como su propia zona, haz clic en {{label:Board.Area.HideTabs}} debajo del asa al final de la barra de pestañas; las zonas vecinas ocupan su espacio. Las pestañas conservan su posición y tamaño: vuelve a mostrarlas con el botón {{label:Board.Arrange.ShowTabs}} que aparece en el encabezado de la notación mientras están ocultas, con un atajo de pestaña o al generar el informe. Un panel que devuelves mientras las pestañas están ocultas pasa a las pestañas ocultas. Mientras las pestañas están ocultas, {{label:Board.Arrange.ShowTabs}} también aparece en {{label:Board.Action.More}} y en {{label:Menu.View}}.
+
+Para usar una segunda pantalla, mueve partes del tablero de análisis a una segunda ventana y arrastra esa ventana a la otra pantalla. En el menú del tirador al final de la barra de pestañas, elige un panel bajo {{label:Board.SecondWindow.Move}}. Un panel mostrado como área propia, la notación y un motor mostrado como ventana propia tienen un botón {{label:Board.SecondWindow.Move}} en su cabecera (una ventana de motor solo lo muestra si es lo bastante ancha); para una tarjeta de motor en la pestaña {{label:Board.Tabs.Analysis}}, la opción está en el menú de su tirador. El tablero, la barra de pestañas y {{label:Board.Tabs.Practice}} permanecen en la ventana principal. Todas las partes que muevas comparten una sola segunda ventana, y arrastrar la línea entre dos de ellas cambia su tamaño. Siempre pertenecen al tablero mostrado en la ventana principal. {{label:Board.SecondWindow.Return}} devuelve una parte a su sitio, y cerrar la segunda ventana las devuelve todas. Si la segunda ventana sigue abierta al salir de Studio, vuelve a abrirse en el siguiente inicio con las mismas partes; si su pantalla no está conectada entonces, se quedan en la ventana principal durante esa sesión.

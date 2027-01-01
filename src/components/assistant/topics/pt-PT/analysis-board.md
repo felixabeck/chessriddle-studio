@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tabuleiro de análise, variantes, comentários e setas
 summary: Introduza lances, edite posições, gira variantes, escreva comentários, adicione anotações e desenhe setas no tabuleiro.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 Abra um tabuleiro de análise a partir de [[page:new-tab]] clicando em {{label:Home.Card.AnalysisBoard.Title}}, ou abrindo uma partida ou repertório guardado a partir de [[page:library]].
@@ -35,3 +35,5 @@ Os separadores de repertório, partida e preparação contra adversários mantê
 Para redimensionar as áreas, arraste a linha entre elas. Só mudam as áreas dos dois lados da linha; uma área reduzida à sua barra de título passa o empurrão à seguinte.
 
 Para ocultar os separadores, por exemplo quando cada painel que usa é mostrado como área própria, clique em {{label:Board.Area.HideTabs}} por baixo da pega no fim da barra de separadores; as áreas vizinhas ocupam o seu espaço. Os separadores mantêm a posição e o tamanho: volte a mostrá-los com o botão {{label:Board.Arrange.ShowTabs}} que aparece no cabeçalho da notação enquanto estão ocultos, com um atalho de separador ou ao gerar o relatório. Um painel que devolva enquanto os separadores estão ocultos vai para os separadores ocultos. Enquanto os separadores estão ocultos, {{label:Board.Arrange.ShowTabs}} também está em {{label:Board.Action.More}} e em {{label:Menu.View}}.
+
+Para usar um segundo ecrã, mova partes do tabuleiro de análise para uma segunda janela e arraste essa janela para o outro ecrã. No menu da pega no fim da barra de separadores, escolha um painel em {{label:Board.SecondWindow.Move}}. Um painel apresentado como área própria, a notação e um motor apresentado como janela própria têm um botão {{label:Board.SecondWindow.Move}} no cabeçalho (uma janela de motor só o mostra quando for larga o suficiente); num cartão de motor no separador {{label:Board.Tabs.Analysis}}, a opção está no menu da pega. O tabuleiro, a barra de separadores e {{label:Board.Tabs.Practice}} ficam na janela principal. Todas as partes que mover partilham uma única segunda janela, e arrastar a linha entre duas delas redimensiona-as. Pertencem sempre ao tabuleiro mostrado na janela principal. {{label:Board.SecondWindow.Return}} devolve uma parte ao seu lugar, e fechar a segunda janela devolve-as todas. Se a segunda janela ainda estiver aberta ao sair do Studio, volta a abrir no arranque seguinte com as mesmas partes; se o seu ecrã não estiver ligado nessa altura, ficam na janela principal durante essa sessão.

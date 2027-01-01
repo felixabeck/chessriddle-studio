@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analysebrett, Varianten, Kommentare und Pfeile
 summary: Züge eingeben, Stellungen bearbeiten, Varianten verwalten, Kommentare schreiben, Annotationen setzen und Pfeile auf dem Brett zeichnen.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 Öffne ein Analysebrett über [[page:new-tab]] mit einem Klick auf {{label:Home.Card.AnalysisBoard.Title}} oder indem du eine gespeicherte Partie oder ein Repertoire aus [[page:library]] öffnest.
@@ -35,3 +35,5 @@ Repertoire-, Partie- und Gegnervorbereitungs-Tabs behalten jeweils ihr eigenes a
 Um die Größe von Bereichen zu ändern, ziehe die Linie zwischen ihnen. Nur die Bereiche auf beiden Seiten der Linie ändern sich; ein Bereich, von dem nur noch die Titelleiste übrig ist, gibt den Schub an den nächsten weiter.
 
 Um die Tabs auszublenden, etwa wenn jedes genutzte Panel als eigener Bereich angezeigt wird, klicke auf {{label:Board.Area.HideTabs}} unter dem Griff am Ende der Tab-Leiste; die benachbarten Bereiche übernehmen ihren Platz. Die Tabs behalten Position und Größe: Du blendest sie mit der Schaltfläche {{label:Board.Arrange.ShowTabs}}, die bei ausgeblendeten Tabs in der Notationskopfzeile erscheint, mit einem Tab-Tastenkürzel oder mit „Bericht erstellen“ wieder ein. Ein Panel, das du bei ausgeblendeten Tabs zurückgibst, landet in den ausgeblendeten Tabs. Solange die Tabs ausgeblendet sind, findest du {{label:Board.Arrange.ShowTabs}} auch unter {{label:Board.Action.More}} und im Menü {{label:Menu.View}}.
+
+Um einen zweiten Bildschirm zu nutzen, verschiebe Teile des Analysebretts in ein zweites Fenster und ziehe dieses Fenster auf den anderen Bildschirm. Wähle im Menü des Griffs am Ende der Tableiste einen Bereich unter {{label:Board.SecondWindow.Move}}. Ein als eigener Bereich angezeigtes Panel, die Notation und eine als eigenes Fenster angezeigte Engine haben eine Schaltfläche {{label:Board.SecondWindow.Move}} in ihrer Kopfzeile (ein Engine-Fenster zeigt sie nur, wenn es breit genug ist); für eine Engine-Karte im Tab {{label:Board.Tabs.Analysis}} liegt der Eintrag im Menü ihres Griffs. Das Brett, die Tableiste und {{label:Board.Tabs.Practice}} bleiben im Hauptfenster. Alle verschobenen Teile teilen sich ein zweites Fenster, und durch Ziehen der Linie zwischen zweien änderst du ihre Größe. Sie gehören immer zu dem Brett, das im Hauptfenster angezeigt wird. {{label:Board.SecondWindow.Return}} bringt einen Teil an seinen Platz zurück, und das Schließen des zweiten Fensters holt alle zurück. Ist das zweite Fenster beim Beenden von Studio noch offen, öffnet es sich beim nächsten Start wieder mit denselben Teilen; ist sein Bildschirm dann nicht angeschlossen, bleiben sie für diesen Lauf im Hauptfenster.

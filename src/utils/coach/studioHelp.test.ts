@@ -194,3 +194,12 @@ test("an answer's links stay within the native bound", () => {
     if (outcome.kind !== "studioLinks") throw new Error(outcome.kind);
     expect(outcome.links.map(({ target }) => target)).toEqual(["page:library"]);
 });
+
+test("studio_help returns the analysis-board second-window instructions with resolved labels (f-20261230-118)", async () => {
+    const text = await help({ topics: ["analysis-board"] });
+    expect(text).toContain("Move to second window");
+    expect(text).toContain("Return to the main window");
+    expect(text).toContain(
+        "if its screen is not connected then, they stay in the main window for that run.",
+    );
+});

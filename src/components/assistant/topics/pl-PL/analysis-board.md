@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tablica analizy, warianty, komentarze i strzałki
 summary: Wprowadzaj ruchy, edytuj pozycje, zarządzaj wariantami, pisz komentarze, dodawaj adnotacje i rysuj strzałki na szachownicy.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 Otwórz tablicę analizy z [[page:new-tab]], klikając {{label:Home.Card.AnalysisBoard.Title}}, albo otwierając zapisaną partię lub repertuar z [[page:library]].
@@ -35,3 +35,5 @@ Karty repertuaru, partii i przygotowania pod przeciwnika zachowują każda włas
 Aby zmienić rozmiar obszarów, przeciągnij linię między nimi. Zmieniają się tylko obszary po obu stronach linii; obszar zmniejszony do paska tytułu przekazuje przesunięcie następnemu.
 
 Aby ukryć karty, na przykład gdy każdy używany panel jest wyświetlany jako osobny obszar, kliknij {{label:Board.Area.HideTabs}} pod uchwytem na końcu paska kart; sąsiednie obszary zajmą ich miejsce. Karty zachowują położenie i rozmiar: pokażesz je ponownie przyciskiem {{label:Board.Arrange.ShowTabs}}, który pojawia się w nagłówku notacji, gdy karty są ukryte, skrótem karty albo generując raport. Panel zwrócony, gdy karty są ukryte, trafia do ukrytych kart. Gdy karty są ukryte, polecenie {{label:Board.Arrange.ShowTabs}} jest dostępne także w {{label:Board.Action.More}} i w menu {{label:Menu.View}}.
+
+Aby korzystać z drugiego ekranu, przenieś części tablicy analizy do drugiego okna i przeciągnij to okno na drugi ekran. W menu uchwytu na końcu paska kart wybierz panel pod {{label:Board.SecondWindow.Move}}. Panel wyświetlany jako osobny obszar, notacja oraz silnik wyświetlany jako osobne okno mają przycisk {{label:Board.SecondWindow.Move}} w nagłówku (okno silnika pokazuje go tylko wtedy, gdy jest wystarczająco szerokie); dla karty silnika na karcie {{label:Board.Tabs.Analysis}} ta opcja znajduje się w menu jej uchwytu. Szachownica, pasek kart i {{label:Board.Tabs.Practice}} pozostają w głównym oknie. Wszystkie przeniesione części dzielą jedno drugie okno, a przeciąganie linii między dwiema z nich zmienia ich rozmiar. Zawsze należą do tablicy wyświetlanej w głównym oknie. {{label:Board.SecondWindow.Return}} przywraca część na jej miejsce, a zamknięcie drugiego okna przywraca wszystkie. Jeśli drugie okno jest otwarte przy zamykaniu Studio, otworzy się ponownie przy następnym uruchomieniu z tymi samymi częściami; jeśli jego ekran nie jest wtedy podłączony, pozostaną na czas tej sesji w głównym oknie.

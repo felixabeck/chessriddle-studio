@@ -2,7 +2,7 @@
 id: engines
 title: Motores de xadrez e o painel de análise
 summary: Instale ou adicione motores locais e na nuvem, configure opções UCI e utilize a análise em direto no tabuleiro.
-source: 0063f4fe74c53406
+source: 7edcdf42ce9e6e78
 ---
 
 Faça a gestão dos seus motores de xadrez em [[page:engines]] ({{label:SideBar.Engines}}).
@@ -22,7 +22,7 @@ No tabuleiro de análise, abra o separador {{label:Board.Tabs.Analysis}}:
 - Na primeira vez que abre um tabuleiro, ele inicia motores sozinho conforme [[setting:engine-start]]: por predefinição, os motores que iniciou manualmente da última vez.
 - Clique em {{label:Board.Analysis.CheckThreat}} (ou prima o atalho {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) para analisar a ameaça do adversário.
 - Use o seletor de linhas no cartão para escolher de 1 a 5 linhas, ou clique em {{label:Board.Analysis.EngineSettings}} para ajustar definições por separador como limite de pesquisa e opções UCI.
-- Arraste um cartão de motor pela pega de seis pontos ({{label:Board.Analysis.ReorderEngine}}) para o reordenar ou puxá-lo para o tabuleiro como janela própria, ou clique na pega para o mover por teclado. Clique em {{label:Board.Area.ReturnToEngines}} ou arraste a janela de volta sobre a lista de separadores (ou o cabeçalho de {{label:Board.Tabs.Analysis}}) para a devolver. Clique no nome do motor na respetiva janela para colocar outro dos seus motores no mesmo lugar.
+- Arraste um cartão de motor pela pega de seis pontos ({{label:Board.Analysis.ReorderEngine}}) para o reordenar ou puxá-lo para o tabuleiro como janela própria, ou clique na pega para o mover por teclado. Clique em {{label:Board.Area.ReturnToEngines}} ou arraste a janela de volta sobre a lista de separadores (ou o cabeçalho de {{label:Board.Tabs.Analysis}}) para a devolver. Clique no nome do motor na respetiva janela para colocar outro dos seus motores no mesmo lugar. Para mostrar um motor noutro ecrã, escolha {{label:Board.SecondWindow.Move}} no menu da pega ou no cabeçalho da janela (alargue uma janela estreita para o ver); o tópico «Tabuleiro de análise, variantes, comentários e setas» explica a segunda janela.
 - Quando um motor falha, clique em {{label:Board.Analysis.Logs}} junto a {{label:Board.Analysis.RetryEngine}} para consultar a comunicação UCI. Com um motor em execução, o mesmo botão está em {{label:Board.Analysis.EngineSettings}} no respetivo cartão.
 
 Controle as setas do motor no tabuleiro através de [[setting:arrows]] ({{label:Settings.Arrows}}). Os motores locais são guardados na pasta definida em [[setting:engines-directory]].

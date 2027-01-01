@@ -462,7 +462,7 @@ By-hand features without a Coach tool, each with its reason. A new feature adds 
 - Online accounts: adding and removing them, naming the player they belong to, and updating their games and statistics. The player says which accounts are theirs, and an update downloads from the network.
 - Pausing the training of a whole repertoire file or chapter: the `[Training "paused"]` tag is written by the Library's file command, which no Coach tool calls yet. The Coach pauses a single line (`write_game_comments`, `training`).
 - Opening a tab behind the shown one (wheel click or Ctrl/Cmd+click): `open_in_studio` shows what the player asked to see, and an answer's links open behind it by the same gesture.
-- Layouts, tab arrangement and print.
+- Layouts, tab arrangement, moving parts of the board to the second window and back, and print: they arrange the player's own screens and paper, and the player sees at once which place suits.
 - Downloading an update of Studio and restarting for it: a restart ends whatever runs, so only the player presses the notice's "Restart now".
 - Keyboard shortcuts and drawing keys: the player presses the keys in Settings, where a clash with another shortcut shows at once.
 - The working folders: each is a place on this computer the player picks in the system's dialog.

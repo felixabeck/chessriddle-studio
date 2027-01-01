@@ -2,7 +2,7 @@
 id: analysis-board
 title: 分析棋盘、变例、评注与箭头
 summary: 输入着法、编辑局面、管理变例、撰写评注、添加注释符号以及在棋盘上绘制箭头。
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 在 [[page:new-tab]] 中点击 {{label:Home.Card.AnalysisBoard.Title}}，或在 [[page:library]] 中打开已保存的对局或开局库，即可打开分析棋盘。
@@ -35,3 +35,5 @@ source: d511aef5ae676b62
 要调整区域大小，请拖动区域之间的分隔线。只有分隔线两侧的区域会改变；缩到只剩标题栏的区域会把推动传给下一个区域。
 
 要隐藏标签页（例如所用的每个面板都已显示为独立区域时），请点击标签栏末尾拖动手柄下方的{{label:Board.Area.HideTabs}}，相邻区域会占据其空间。标签页会保留位置和大小：标签页隐藏时，记谱标题栏中会出现{{label:Board.Arrange.ShowTabs}}按钮，点击它、使用标签页快捷键或生成报告即可重新显示。标签页隐藏时放回的面板会进入隐藏的标签页。标签页隐藏时，{{label:Board.Action.More}}和{{label:Menu.View}}菜单中也有{{label:Board.Arrange.ShowTabs}}。
+
+要使用第二块屏幕，可将分析棋盘的各个部分移到第二个窗口，再把该窗口拖到另一块屏幕上。在标签栏末端拖动手柄的菜单中，在 {{label:Board.SecondWindow.Move}} 下选择一个面板。作为独立区域显示的面板、着法记录以及作为独立窗口显示的引擎在标题栏中都有 {{label:Board.SecondWindow.Move}} 按钮（引擎窗口仅在足够宽时才显示该按钮）；对于 {{label:Board.Tabs.Analysis}} 标签页中的引擎卡片，该选项位于其拖动手柄的菜单中。棋盘、标签栏和 {{label:Board.Tabs.Practice}} 会留在主窗口中。移出的所有部分共用同一个第二个窗口，拖动两者之间的分隔线即可调整大小。它们始终对应主窗口中当前显示的棋盘。{{label:Board.SecondWindow.Return}} 可将某一部分放回原处，关闭第二个窗口则会把所有部分全部放回。退出 Studio 时如果第二个窗口仍处于打开状态，下次启动时会带着相同的部分重新打开；若届时该屏幕未连接，它们本次运行会留在主窗口中。

@@ -2,7 +2,7 @@
 id: analysis-board
 title: 분석 보드, 변형 수순, 코멘트 및 화살표
 summary: 수 입력, 포지션 편집, 변형 수순 관리, 코멘트 작성, 주석 추가 및 보드에 화살표 그리기.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 [[page:new-tab]]에서 {{label:Home.Card.AnalysisBoard.Title}}을(를) 클릭하거나 [[page:library]]에서 저장된 대국이나 레퍼토리를 열어 분석 보드를 시작하세요.
@@ -35,3 +35,5 @@ source: d511aef5ae676b62
 영역의 크기를 바꾸려면 영역 사이의 선을 드래그하세요. 선 양쪽의 영역만 바뀌며, 제목 표시줄만 남은 영역은 밀어내는 힘을 다음 영역으로 넘깁니다.
 
 탭을 숨기려면(예: 사용하는 모든 패널을 별도 영역으로 표시할 때) 탭 표시줄 끝 핸들 아래의 {{label:Board.Area.HideTabs}}을(를) 클릭하세요. 이웃한 영역이 그 자리를 차지합니다. 탭은 위치와 크기를 유지하며, 탭이 숨겨진 동안 기보 머리글에 나타나는 {{label:Board.Arrange.ShowTabs}} 버튼, 탭 단축키 또는 보고서 생성으로 다시 표시할 수 있습니다. 탭이 숨겨진 동안 되돌린 패널은 숨겨진 탭으로 들어갑니다. 탭이 숨겨진 동안에는 {{label:Board.Action.More}}와 {{label:Menu.View}}에서도 {{label:Board.Arrange.ShowTabs}}을(를) 찾을 수 있습니다.
+
+두 번째 화면을 쓰려면 분석 보드의 일부를 두 번째 창으로 옮긴 뒤 그 창을 다른 화면으로 드래그하세요. 탭 줄 끝의 손잡이 메뉴에서 {{label:Board.SecondWindow.Move}} 아래의 패널을 선택합니다. 별도 영역으로 표시된 패널, 기보, 별도 창으로 표시된 엔진에는 헤더에 {{label:Board.SecondWindow.Move}} 버튼이 있습니다(엔진 창은 너비가 충분할 때만 표시됩니다). {{label:Board.Tabs.Analysis}} 탭 안의 엔진 카드에서는 손잡이 메뉴에 해당 항목이 있습니다. 보드, 탭 줄, {{label:Board.Tabs.Practice}}은(는) 기본 창에 남습니다. 옮긴 부분은 모두 하나의 두 번째 창을 공유하며, 두 부분 사이의 경계선을 드래그해 크기를 조절할 수 있습니다. 이 부분들은 항상 기본 창에 표시된 보드에 속합니다. {{label:Board.SecondWindow.Return}}은(는) 한 부분을 제자리로 되돌리고, 두 번째 창을 닫으면 모두 되돌아옵니다. Studio를 종료할 때 두 번째 창이 열려 있으면 다음 시작 시 같은 부분들로 다시 열립니다. 그때 해당 화면이 연결되어 있지 않으면 그 실행 동안에는 기본 창에 머뭅니다.

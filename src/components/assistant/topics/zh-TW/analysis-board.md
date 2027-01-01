@@ -2,7 +2,7 @@
 id: analysis-board
 title: 分析棋盤、變例、註解與箭頭
 summary: 輸入著法、編輯局面、管理變例、撰寫註解、新增評註符號，以及在棋盤上繪製箭頭。
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 從 [[page:new-tab]] 點擊 {{label:Home.Card.AnalysisBoard.Title}}，或從 [[page:library]] 開啟已儲存的對局或開局庫，即可開啟分析棋盤。
@@ -35,3 +35,5 @@ source: d511aef5ae676b62
 要調整區域大小，請拖曳區域之間的分隔線。只有分隔線兩側的區域會改變；縮到只剩標題列的區域會把推動傳給下一個區域。
 
 若要隱藏分頁（例如所用的每個面板都已顯示為獨立區域時），請點擊分頁列末端拖曳把手下方的{{label:Board.Area.HideTabs}}，相鄰區域會佔用其空間。分頁會保留位置與大小：分頁隱藏時，棋譜標題列會出現{{label:Board.Arrange.ShowTabs}}按鈕，點擊它、使用分頁快捷鍵或產生報告即可重新顯示。分頁隱藏時放回的面板會進入隱藏的分頁。分頁隱藏時，{{label:Board.Action.More}}和{{label:Menu.View}}選單中也有{{label:Board.Arrange.ShowTabs}}。
+
+要使用第二個螢幕，可將分析棋盤的各個部分移到第二個視窗，再把該視窗拖到另一個螢幕上。在分頁列末端拖曳手把的選單中，於 {{label:Board.SecondWindow.Move}} 下選擇一個面板。以獨立區域顯示的面板、棋譜記錄以及以獨立視窗顯示的引擎，其標題列皆有 {{label:Board.SecondWindow.Move}} 按鈕（引擎視窗僅在寬度足夠時才顯示該按鈕）；對於 {{label:Board.Tabs.Analysis}} 分頁中的引擎卡片，該選項位於其拖曳手把的選單內。棋盤、分頁列與 {{label:Board.Tabs.Practice}} 會留在主視窗中。移出的所有部分共用同一個第二個視窗，拖曳兩者之間的分隔線即可調整大小。它們始終對應主視窗中目前顯示的棋盤。{{label:Board.SecondWindow.Return}} 可將某個部分放回原位，關閉第二個視窗則會將所有部分全部放回。結束 Studio 時若第二個視窗仍開啟，下次啟動時會帶著相同的部分重新開啟；若屆時該螢幕未連接，它們本次執行會留在主視窗中。

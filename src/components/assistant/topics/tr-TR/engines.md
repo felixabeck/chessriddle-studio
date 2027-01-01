@@ -2,7 +2,7 @@
 id: engines
 title: Satranç motorları ve analiz paneli
 summary: Yerel ve bulut motorları yükleme veya ekleme, UCI seçeneklerini yapılandırma ve tahta üzerinde canlı analiz kullanma.
-source: 0063f4fe74c53406
+source: 7edcdf42ce9e6e78
 ---
 
 Satranç motorlarınızı [[page:engines]] ({{label:SideBar.Engines}}) sayfasından yönetin.
@@ -22,7 +22,7 @@ Analiz tahtasında {{label:Board.Tabs.Analysis}} sekmesini açın:
 - Bir tahtayı ilk açtığınızda, [[setting:engine-start]] ayarına göre motorları kendiliğinden başlatır: varsayılan olarak en son elle başlattığınız motorları.
 - Rakibin tehdidini analiz etmek için {{label:Board.Analysis.CheckThreat}} düğmesine tıklayın (veya {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}} kısayoluna basın).
 - Karttaki varyant seçiciden 1 ile 5 arasında varyant seçin veya arama sınırı ve UCI seçenekleri gibi sekmeye özel ayarlar için {{label:Board.Analysis.EngineSettings}} düğmesine tıklayın.
-- Bir motor kartını altı noktalı tutamacından ({{label:Board.Analysis.ReorderEngine}}) sürükleyerek sırasını değiştirin ya da kendi penceresi olarak tahtaya çıkarın; klavyeyle taşımak için tutamaca tıklayın. Geri döndürmek için {{label:Board.Area.ReturnToEngines}} düğmesine tıklayın veya pencereyi sekme listesinin (ya da {{label:Board.Tabs.Analysis}} başlığının) üzerine sürükleyin. Aynı yere başka bir motorunuzu koymak için penceresindeki motor adına tıklayın.
+- Bir motor kartını altı noktalı tutamacından ({{label:Board.Analysis.ReorderEngine}}) sürükleyerek sırasını değiştirin ya da kendi penceresi olarak tahtaya çıkarın; klavyeyle taşımak için tutamaca tıklayın. Geri döndürmek için {{label:Board.Area.ReturnToEngines}} düğmesine tıklayın veya pencereyi sekme listesinin (ya da {{label:Board.Tabs.Analysis}} başlığının) üzerine sürükleyin. Aynı yere başka bir motorunuzu koymak için penceresindeki motor adına tıklayın. Bir motoru başka bir ekranda göstermek için tutamaç menüsünden veya pencere başlığından {{label:Board.SecondWindow.Move}} seçeneğini seçin (düğmeyi görmek için dar pencereyi genişletin); «Analiz tahtası, varyasyonlar, yorumlar ve oklar» konusu ikinci pencereyi açıklar.
 - Bir motor hata verdiğinde, UCI iletişimini incelemek için {{label:Board.Analysis.RetryEngine}} yanındaki {{label:Board.Analysis.Logs}} düğmesine tıklayın. Çalışan bir motorda aynı düğme kartındaki {{label:Board.Analysis.EngineSettings}} altında bulunur.
 
 Tahta üzerindeki motor oklarını [[setting:arrows]] ({{label:Settings.Arrows}}) ile denetleyin. Yerel motorlar [[setting:engines-directory]] konumunda ayarlanan klasörde saklanır.

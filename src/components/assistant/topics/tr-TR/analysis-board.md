@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analiz tahtası, varyasyonlar, yorumlar ve oklar
 summary: Hamle girme, konum düzenleme, varyasyonları yönetme, yorum yazma, açıklama ekleme ve tahta üzerinde oklar çizme.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 [[page:new-tab]] üzerinden {{label:Home.Card.AnalysisBoard.Title}} öğesine tıklayarak veya [[page:library]] sayfasından kayıtlı bir oyun ya da repertuvar açarak bir analiz tahtası açın.
@@ -35,3 +35,5 @@ Repertuvar, oyun ve rakip hazırlığı sekmelerinin her biri kendi etkin düzen
 Alanları yeniden boyutlandırmak için aralarındaki çizgiyi sürükleyin. Yalnızca çizginin iki yanındaki alanlar değişir; başlık çubuğuna kadar küçülen bir alan itmeyi bir sonrakine aktarır.
 
 Sekmeleri gizlemek için, örneğin kullandığınız her panel kendi alanı olarak gösterildiğinde, sekme şeridinin sonundaki tutamacın altındaki {{label:Board.Area.HideTabs}} düğmesine tıklayın; komşu alanlar onların yerini alır. Sekmeler konumlarını ve boyutlarını korur: onları, sekmeler gizliyken notasyon başlığında görünen {{label:Board.Arrange.ShowTabs}} düğmesiyle, bir sekme kısayoluyla veya rapor oluşturarak yeniden gösterin. Sekmeler gizliyken geri döndürdüğünüz bir panel gizli sekmelere gider. Sekmeler gizliyken {{label:Board.Arrange.ShowTabs}} komutu {{label:Board.Action.More}} içinde ve {{label:Menu.View}} menüsünde de bulunur.
+
+İkinci bir ekran kullanmak için analiz tahtasının parçalarını ikinci pencereye taşıyın ve o pencereyi diğer ekrana sürükleyin. Sekme çubuğunun sonundaki tutamaç menüsünde {{label:Board.SecondWindow.Move}} altından bir panel seçin. Ayrı alan olarak gösterilen bir panel, notasyon ve ayrı pencere olarak gösterilen bir motorun başlığında {{label:Board.SecondWindow.Move}} düğmesi bulunur (motor penceresi bunu yalnızca yeterince genişken gösterir); {{label:Board.Tabs.Analysis}} sekmesindeki bir motor kartı için bu seçenek tutamaç menüsündedir. Tahta, sekme çubuğu ve {{label:Board.Tabs.Practice}} ana pencerede kalır. Taşıdığınız tüm parçalar tek bir ikinci pencereyi paylaşır ve ikisinin arasındaki çizgiyi sürüklemek boyutlarını değiştirir. Her zaman ana pencerede gösterilen tahtaya aittirler. {{label:Board.SecondWindow.Return}} bir parçayı yerine geri getirir, ikinci pencereyi kapatmak ise hepsini geri getirir. Studio’dan çıkarken ikinci pencere hâlâ açıksa sonraki açılışta aynı parçalarla yeniden açılır; ekranı o sırada bağlı değilse o oturum boyunca ana pencerede kalırlar.

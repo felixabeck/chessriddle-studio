@@ -2,7 +2,7 @@
 id: engines
 title: 西洋棋引擎與分析面板
 summary: 安裝或新增本機與雲端引擎、設定 UCI 選項，並在棋盤上使用即時分析。
-source: 0063f4fe74c53406
+source: 7edcdf42ce9e6e78
 ---
 
 在 [[page:engines]] ({{label:SideBar.Engines}}) 管理您的西洋棋引擎。
@@ -22,7 +22,7 @@ source: 0063f4fe74c53406
 - 首次開啟棋盤時，它會依照 [[setting:engine-start]] 自動啟動引擎：預設是你上次手動啟動的引擎。
 - 點擊 {{label:Board.Analysis.CheckThreat}}（或按 {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}} 快捷鍵）分析對手的威脅。
 - 使用卡片上的變例數選擇器挑選 1 到 5 條變例，或點擊 {{label:Board.Analysis.EngineSettings}} 調整各分頁專屬設定，如搜尋上限與 UCI 選項。
-- 拖曳引擎卡片的六點手把（{{label:Board.Analysis.ReorderEngine}}）可調整順序或將其拖出到棋盤上作為獨立視窗，點擊手把則可用鍵盤移動。點擊 {{label:Board.Area.ReturnToEngines}} 或將視窗拖回分頁列（或 {{label:Board.Tabs.Analysis}} 標題列）即可放回。點擊視窗中的引擎名稱，即可在同一位置換上您的另一個引擎。
+- 拖曳引擎卡片的六點手把（{{label:Board.Analysis.ReorderEngine}}）可調整順序或將其拖出到棋盤上作為獨立視窗，點擊手把則可用鍵盤移動。點擊 {{label:Board.Area.ReturnToEngines}} 或將視窗拖回分頁列（或 {{label:Board.Tabs.Analysis}} 標題列）即可放回。點擊視窗中的引擎名稱，即可在同一位置換上您的另一個引擎。 要在另一個螢幕上顯示引擎，請在其拖曳手把選單或視窗標題列中選擇 {{label:Board.SecondWindow.Move}}（較窄的視窗需拉寬才能看到該按鈕）；主題「分析棋盤、變例、註解與箭頭」說明了第二個視窗的用法。
 - 引擎發生錯誤時，點擊 {{label:Board.Analysis.RetryEngine}} 旁的 {{label:Board.Analysis.Logs}} 檢視其 UCI 通訊紀錄。對於執行中的引擎，相同按鈕位於其卡片的 {{label:Board.Analysis.EngineSettings}} 中。
 
 透過 [[setting:arrows]] ({{label:Settings.Arrows}}) 控制棋盤上的引擎箭頭。本機引擎儲存在 [[setting:engines-directory]] 所設定的資料夾中。

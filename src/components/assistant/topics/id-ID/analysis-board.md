@@ -2,7 +2,7 @@
 id: analysis-board
 title: Papan analisis, varian, komentar, dan panah
 summary: Masukkan langkah, edit posisi, kelola varian, tulis komentar, tambahkan anotasi, dan gambar panah di papan.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 Buka papan analisis dari [[page:new-tab]] dengan mengeklik {{label:Home.Card.AnalysisBoard.Title}}, atau dengan membuka partai atau repertoar tersimpan dari [[page:library]].
@@ -35,3 +35,5 @@ Tab repertoar, partai, dan persiapan menghadapi lawan masing-masing menyimpan ta
 Untuk mengubah ukuran area, seret garis di antaranya. Hanya area di kedua sisi garis yang berubah; area yang sudah tinggal bilah judulnya meneruskan dorongan ke area berikutnya.
 
 Untuk menyembunyikan tab, misalnya ketika setiap panel yang Anda pakai tampil sebagai area tersendiri, klik {{label:Board.Area.HideTabs}} di bawah pegangan di ujung deretan tab; area di sebelahnya mengambil tempatnya. Tab mempertahankan tempat dan ukurannya: tampilkan lagi dengan tombol {{label:Board.Arrange.ShowTabs}} yang muncul di bagian atas notasi selama tab tersembunyi, dengan pintasan tab, atau dengan membuat laporan. Panel yang Anda kembalikan selama tab tersembunyi masuk ke tab yang tersembunyi itu. Selama tab tersembunyi, {{label:Board.Arrange.ShowTabs}} juga ada di {{label:Board.Action.More}} dan di {{label:Menu.View}}.
+
+Untuk menggunakan layar kedua, pindahkan bagian papan analisis ke jendela kedua lalu seret jendela itu ke layar lain. Di menu pegangan pada ujung bilah tab, pilih panel di bawah {{label:Board.SecondWindow.Move}}. Panel yang tampil sebagai area tersendiri, notasi, dan mesin yang tampil sebagai jendela tersendiri memiliki tombol {{label:Board.SecondWindow.Move}} di tajuknya (jendela mesin hanya menampilkannya bila cukup lebar); untuk kartu mesin di tab {{label:Board.Tabs.Analysis}}, entri tersebut ada di menu pegangannya. Papan, bilah tab, dan {{label:Board.Tabs.Practice}} tetap di jendela utama. Semua bagian yang Anda pindahkan berbagi satu jendela kedua, dan menyeret garis di antara dua bagian mengubah ukurannya. Bagian-bagian itu selalu mengikuti papan yang tampil di jendela utama. {{label:Board.SecondWindow.Return}} mengembalikan satu bagian ke tempatnya, dan menutup jendela kedua mengembalikan semuanya. Jika jendela kedua masih terbuka saat Anda keluar dari Studio, jendela itu terbuka lagi pada peluncuran berikutnya dengan bagian yang sama; jika layarnya saat itu tidak tersambung, bagian-bagian tersebut tetap di jendela utama untuk sesi itu.

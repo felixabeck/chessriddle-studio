@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analysebrett, varianter, kommentarer og piler
 summary: Legg inn trekk, rediger stillinger, håndter varianter, skriv kommentarer, legg til annotasjoner og tegn piler på brettet.
-source: d511aef5ae676b62
+source: 12bd8fad2cc0c3ea
 ---
 
 Åpne et analysebrett fra [[page:new-tab]] ved å klikke {{label:Home.Card.AnalysisBoard.Title}}, eller ved å åpne et lagret parti eller repertoar fra [[page:library]].
@@ -35,3 +35,5 @@ Repertoar-, parti- og motstanderforberedelsesfaner beholder hvert sitt aktive op
 For å endre størrelsen på områder drar du linjen mellom dem. Bare områdene på hver side av linjen endres; et område som er krympet til tittellinjen, skyver videre på det neste.
 
 For å skjule fanene, for eksempel når hvert panel du bruker vises som et eget område, klikker du {{label:Board.Area.HideTabs}} under håndtaket på slutten av fanelinjen; naboområdene tar plassen. Fanene beholder plassering og størrelse: vis dem igjen med knappen {{label:Board.Arrange.ShowTabs}} som vises i notasjonsoverskriften mens de er skjult, med en fanesnarvei eller ved å lage rapporten. Et panel du returnerer mens fanene er skjult, havner i de skjulte fanene. Mens fanene er skjult, finner du {{label:Board.Arrange.ShowTabs}} også under {{label:Board.Action.More}} og i {{label:Menu.View}}.
+
+For å bruke en ekstra skjerm flytter du deler av analysebrettet til et andre vindu og drar det vinduet til den andre skjermen. I menyen til grepet ytterst på fanelinjen velger du et panel under {{label:Board.SecondWindow.Move}}. Et panel vist som eget område, notasjonen og en motor vist som eget vindu har en {{label:Board.SecondWindow.Move}}-knapp i topplinjen (et motorvindu viser den bare når det er bredt nok); for et motorkort i fanen {{label:Board.Tabs.Analysis}} ligger valget i menyen til grepet. Brettet, fanelinjen og {{label:Board.Tabs.Practice}} blir i hovedvinduet. Alle delene du flytter deler ett andre vindu, og å dra linjen mellom to av dem endrer størrelsen. De hører alltid til brettet som vises i hovedvinduet. {{label:Board.SecondWindow.Return}} setter en del tilbake på plass, og å lukke det andre vinduet henter alle tilbake. Hvis det andre vinduet fortsatt er åpent når du avslutter Studio, åpnes det igjen ved neste oppstart med de samme delene; hvis skjermen ikke er tilkoblet da, blir de i hovedvinduet den økten.
