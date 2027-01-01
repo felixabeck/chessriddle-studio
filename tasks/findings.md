@@ -44481,7 +44481,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The mark "Written by the Coach" and "Changed by the Coach" is drawn as plain capitals instead of a badge
 
-* **ID:** f-20261230-46 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-46 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/coach/CoachAuthorBadges.tsx:28 and 38 (`color="primary"`), shown by src/components/coach/NotebookEntryCard.tsx:106 and src/components/coach/GameNoteCard.tsx:229; src/styles/theme.ts:659-667.
@@ -44490,6 +44490,11 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Write `color="gold"` in both places. The gold badge text is 4.15:1 on the Dim card until the badge text shades are repaired, so do this with or after that repair.
 * **Proof:** A test that the badge has a visible background and border; the picture of a Coach-written entry shows a pill.
 * **Prior art:** No earlier entry by mechanism. These are the only two uses of `color="primary"` in src. The existing tests check only the text and that the badge is there. Run: own WebKit probe on /coach with one Coach note.
+* **Handled:** 2027-01-01, commit `0bdf6b21d`, Claude Code (Opus 5.6), drain session 06fbd2f8-9b06-40c8-ac7c-bc736f9ff328.
+  * **Done:** Both Coach marks use `color="gold"`. The notice in src/components/boards/repertoireMode.tsx that offers a transposition passed "primary" too and had a grey tint; it is gold now. No other unknown colour name is written out in src. The badge text shade this waited for is already repaired.
+  * **Proof:** e2e checks of the badge's fill and border (coach-page) and of the notice's tint (repertoire-single-tree, WebKit), and a unit test of both marks in GameNotesTab.test.tsx; each red without the fix. Six pictures recorded again, each changed only at the badge or the notice. The real application window was not run.
+  * **Rejected:** letting TypeScript refuse unknown colour names through `MantineThemeColorsOverride`. Mantine uses one type for palette names and colour values, so `theme.colors` would claim palettes that do not exist, and about 24 places that pass plain strings would have to change.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"a6901ff81284806951ee367cfa09779f55f99cde07480831af7f7875d104a642","header_sha256":"0e62224727e8e4a43e755134c55efa13992fc96fe10ce5a3c0537bfebe8567d1","header_status":"handled","input_sha256":"b51501107b35984f594400f9bd43a4cc3f6bc6b9a4b83eace6e2d49708e9d0ac","kind":"mutation-receipt","operation":"2053729b3c6f0e0d7c1926e6150a3c368b5e3b856ac30a32cb5437e8af677a97","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-46"],"target":"f-20261230-46","v":1} -->
 
 ### Escape on an open list or calendar inside a dialog closes the whole dialog
 
