@@ -7,6 +7,7 @@ import {
     warnSafely,
 } from "@/platform/errors";
 import { recordFileWrite } from "@/platform/fileWrites";
+import { withLead } from "@/components/files/notifyError";
 import i18n from "i18next";
 import { getDefaultStore, useSetAtom, useStore } from "jotai";
 import type { StoreApi } from "zustand";
@@ -480,10 +481,7 @@ export async function appendBlankGame({
                 ? { category: "validation", message: changedMessage }
                 : countRefresh.error;
         } else if (writeAttempted) {
-            visibleError = {
-                ...normalized,
-                message: `${uncertainMessage} ${normalized.message}`,
-            };
+            visibleError = withLead(normalized, uncertainMessage);
         }
         notifyError(visibleError);
     } finally {
@@ -1447,7 +1445,7 @@ async function runStoreAttempt(
         if (destination && (!attempted || noWrite)) clearAttempt();
         if (!owns()) return "superseded";
         if (destination && ctx.store.getState().storeAttempts?.includes(destination)) {
-            failure.error.message = `${i18n.t("Board.Database.MayHaveBeenAdded")} ${failure.error.message}`;
+            failure.error = withLead(failure.error, i18n.t("Board.Database.MayHaveBeenAdded"));
         }
         return failure;
     }
@@ -1804,7 +1802,10 @@ async function saveToFileNow({
                 if (!owns()) return "superseded";
                 const failure = failed(error);
                 if (store.getState().appendAttempted) {
-                    failure.error.message = `${i18n.t("FileFreshness.AppendMayHaveBeenAdded")} ${failure.error.message}`;
+                    failure.error = withLead(
+                        failure.error,
+                        i18n.t("FileFreshness.AppendMayHaveBeenAdded"),
+                    );
                 }
                 return failure;
             }

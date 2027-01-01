@@ -342,7 +342,7 @@ describe("file readings and the open reader belong to the list, not to a card (f
   };
   const reading = () => all("training-material-file-reading");
   const signalOf = (call: number) =>
-    (mocks.coachAttachMaterialFile.mock.calls[call][1] as { signal: AbortSignal }).signal;
+    (mocks.coachAttachMaterialFile.mock.calls[call][2] as { signal: AbortSignal }).signal;
   const editor = () =>
     document.querySelector<HTMLTextAreaElement>(
       'textarea[data-testid="training-material-file-editor"]',
@@ -541,7 +541,7 @@ describe("a file chosen while adding a material", () => {
     await click(one("training-material-file-choose")!);
     expect(one("training-material-save-button")!.disabled).toBe(true);
     await click(one("training-material-file-cancel")!);
-    const { signal } = mocks.coachChooseMaterialFile.mock.calls[0][1] as { signal: AbortSignal };
+    const { signal } = mocks.coachChooseMaterialFile.mock.calls[0][2] as { signal: AbortSignal };
     expect(signal.aborted).toBe(true);
     await act(async () => reading.reject(new CoachCommandError("cancelled")));
     expect(one("training-material-save-button")!.disabled).toBe(false);
@@ -631,7 +631,7 @@ describe("a file chosen while adding a material", () => {
     await openDialog();
     await click(one("training-material-file-choose")!);
     await cancelDialog();
-    const { signal } = mocks.coachChooseMaterialFile.mock.calls[0][1] as { signal: AbortSignal };
+    const { signal } = mocks.coachChooseMaterialFile.mock.calls[0][2] as { signal: AbortSignal };
     expect(signal.aborted).toBe(true);
 
     // The view left and came back: a new dialog with a file of its own.

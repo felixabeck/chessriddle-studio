@@ -436,11 +436,15 @@ describe("choosing the games (H1)", () => {
   });
 
   test("a failed listing shows its error with a retry", async () => {
-    mocks.getGames.mockRejectedValue(new Error("the file is gone"));
+    mocks.getGames.mockRejectedValue({
+      tag: "backend-error",
+      category: "io",
+      message: "I/O failure",
+    });
     await show();
     await waitFor("game-import-scan-failed");
     expect(query("game-import-scan-failed")?.textContent).toContain(
-      "Coach.GameImport.ListingFailed",
+      "Coach.GameImport.ListingFailed Common.ConfirmationError.unexpected",
     );
     serveRows([row(1)]);
     await click("game-import-scan-retry");

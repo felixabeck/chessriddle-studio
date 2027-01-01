@@ -7,7 +7,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { BookDiagram, BookPage, PageBox } from "@/bindings";
-import { normalizeError } from "@/platform/errors";
 import {
   bookPageEntry,
   requestBookPage,
@@ -16,6 +15,7 @@ import {
 } from "@/state/bookPages";
 import type { TabBook } from "@/state/workspaceTypes";
 import { dragArea, type PageArea } from "@/utils/book";
+import { bookFailureMessage } from "./bookFailure";
 import type { BookMark } from "./bookPagesView";
 import classes from "./BookPanel.module.css";
 
@@ -144,7 +144,7 @@ export function BookPageView({
       ) : entry?.status === "failed" ? (
         <Stack className={classes.placeholder} gap="xs" align="center" justify="center">
           <Text size="sm" c="danger" role="alert">
-            {normalizeError(entry.error).message}
+            {bookFailureMessage(entry.error, t)}
           </Text>
           <Button
             size="xs"

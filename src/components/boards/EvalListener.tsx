@@ -18,8 +18,11 @@ import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { engineScoreKeyAt } from "@/utils/engineScores";
 import type { BestMoves, BestMovesPayload, EngineOptions, GoMode } from "@/bindings";
-import { engineFileFailureMessage } from "@/components/engines/engineFileFailure";
-import { notifyListenerError, notifyUnlessCancelled } from "@/components/files/notifyError";
+import {
+  failureSentence,
+  notifyListenerError,
+  notifyUnlessCancelled,
+} from "@/components/files/notifyError";
 import { remoteFailureMessage } from "@/components/files/remoteHttpGuidance";
 import {
   activeTabAtom,
@@ -515,7 +518,7 @@ function EngineListener({
         snapshot: failure.engineFailure,
         message:
           engine.type === "local"
-            ? (engineFileFailureMessage(t, failure) ?? failure.message)
+            ? (failureSentence(failure, t) ?? failure.message)
             : (remoteFailureMessage(failure, t) ?? t("Common.RemoteRequest.ServerFailed")),
         programUnavailable: failure.engineProgramUnavailable,
         cleanupFailed: failure.backendCategory === "operation-and-cleanup",

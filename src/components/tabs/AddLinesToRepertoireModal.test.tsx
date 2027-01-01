@@ -317,7 +317,10 @@ test("a failed write is reported even after Cancel", async () => {
   await act(async () => cancel.click());
   await act(async () => fail({ tag: "backend-error", category: "io", message: "disk full" }));
   expect(mocks.notify).toHaveBeenCalledWith(
-    expect.objectContaining({ title: "Error", message: expect.stringContaining("disk full") }),
+    expect.objectContaining({
+      title: "Error",
+      message: expect.stringContaining("The action could not be completed."),
+    }),
   );
 });
 

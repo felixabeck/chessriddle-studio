@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { FileWorkspaceHandle } from "@/bindings";
 import { isMissingOrReplacedFile, normalizeError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Tab } from "@/utils/tabs";
 import type { CollectionDescriptor } from "@/bindings";
@@ -531,7 +532,7 @@ export function startFileRevisionPoll(dependencies: FileRevisionPollDependencies
                 applyIfCurrent({
                     kind: "rejected",
                     unavailable: isMissingOrReplacedFile(error),
-                    message: normalizeError(error).message,
+                    message: failureSentence(error) ?? "",
                 });
             })
             .finally(() => {

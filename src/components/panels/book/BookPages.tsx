@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import type { BookDiagram, BookHit, BookInfo, BookMoves, BookPage, PageBox } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { errorUnlessCancelled, isMissingOrReplacedFile, normalizeError } from "@/platform/errors";
+import { errorUnlessCancelled, isMissingOrReplacedFile } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { recordRecentBookAtom } from "@/state/atoms";
 import { bookPageEntry } from "@/state/bookPages";
@@ -25,6 +25,7 @@ import type { TabBook } from "@/state/workspaceTypes";
 import { effectivePage, needsNextPage, type PageArea } from "@/utils/book";
 import { zoomStep } from "@/utils/bookLayout";
 import type { Tab } from "@/utils/tabs";
+import { bookFailureMessage } from "./bookFailure";
 import { BookAnalyse } from "./BookAnalyse";
 import { BookContents } from "./BookContents";
 import { BookReadError, type PickedDiagram, type ReadBookMoves } from "./BookDiagramDialog";
@@ -148,7 +149,7 @@ export function BookPages({
           source: { page, area, picture: rendered.picture },
         });
       } catch (error) {
-        notifyUnlessCancelled(t("Common.Error"), error);
+        notifyUnlessCancelled(t("Common.Error"), error, undefined, t("Book.Unreadable"));
       }
     },
     [t],
@@ -174,7 +175,7 @@ export function BookPages({
       } catch (error) {
         if (controller.signal.aborted || errorUnlessCancelled(error) === null) return;
         if (isMissingOrReplacedFile(error)) onUnavailable();
-        else setRegionNotice(normalizeError(error).message);
+        else setRegionNotice(bookFailureMessage(error, t));
       } finally {
         if (regionControllerRef.current === controller) regionControllerRef.current = null;
       }

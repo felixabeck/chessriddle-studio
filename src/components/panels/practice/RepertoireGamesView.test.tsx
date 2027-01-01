@@ -4,6 +4,7 @@ import { Provider, createStore } from "jotai";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import i18n from "@/i18n";
 import type { StampedGame } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -475,6 +476,7 @@ test("a game the native command refuses is named", async () => {
 });
 
 test("an unexpected failure is named and the confirmation closes", async () => {
+  const translate = vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
   mocks.deleteGame.mockRejectedValueOnce({
     tag: "backend-error",
     category: "permission",
@@ -486,10 +488,11 @@ test("an unexpected failure is named and the confirmation closes", async () => {
   await act(async () => buttonByText("Common.Delete").click());
   expect(mocks.deleteGame).toHaveBeenCalledOnce();
   expect(mocks.notify).toHaveBeenCalledWith(
-    expect.objectContaining({ title: "Common.Error", message: "permission denied" }),
+    expect.objectContaining({ title: "Common.Error", message: "Files.Refusal.Permission" }),
   );
   expect(window.document.body.textContent).not.toContain("Common.ConfirmationError.unexpected");
   expect(window.document.body.querySelector('[role="dialog"]')).toBeNull();
+  translate.mockRestore();
 });
 
 test("selection: Ctrl+click toggles, a first Shift+click anchors, a range skips undeletable games, Clear empties", async () => {

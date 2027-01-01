@@ -93,7 +93,10 @@ vi.mock("@/i18n", async (original) => ({
   },
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("@/platform/native", () => ({ error: mocks.logError }));
+vi.mock("@/platform/native", () => ({
+  error: mocks.logError,
+  warn: async () => undefined,
+}));
 vi.mock("./DatabaseCredit", () => ({ DatabaseCredit: () => null }));
 vi.mock("../common/AppModal", () => ({
   default: ({ children, opened }: { children: React.ReactNode; opened: boolean }) =>
@@ -538,7 +541,9 @@ test.each(["convert", "download"] as const)(
       expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
         color: "danger",
         title: "Common.Error",
-        message: labelled ? "Databases.LoadError.RootMissing" : "native failure",
+        message: labelled
+          ? "Databases.LoadError.RootMissing"
+          : "Common.ConfirmationError.unexpected",
       });
       // A submitted import hands its progress to the Library row at once; a
       // catalog download card keeps the dialog open.

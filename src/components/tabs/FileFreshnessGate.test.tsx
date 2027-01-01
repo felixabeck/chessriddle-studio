@@ -4,6 +4,7 @@ import { Provider, createStore as createJotaiStore, useAtomValue } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FileMetadata } from "@/components/files/file";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import i18n from "@/i18n";
 import { activeTabAtom, tabsAtom, updateTabById } from "@/state/atoms";
 import {
   closeTreeStore,
@@ -545,7 +546,7 @@ test.each([false, true])(
     expect(registered ? saveError : {}).toMatchObject(
       registered ? { message: "Insert refused" } : {},
     );
-    expect(host.textContent).toContain("Insert refused");
+    expect(host.textContent).toContain("Files.Refusal.Permission");
     expect(serializeStoreTree(treeStore)).toBe(before);
     expect(mocks.insertDbGame).toHaveBeenCalledTimes(1);
   },
@@ -1519,7 +1520,9 @@ test.each([
     );
 
     await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe(state));
-    expect(host.textContent).toContain(message);
+    expect(host.textContent).toContain(
+      category === "io" ? "Common.ConfirmationError.unexpected" : message,
+    );
     expect(host.querySelector('[data-testid="board-and-panels"]') !== null).toBe(
       state === "conflict",
     );
@@ -1700,6 +1703,7 @@ test("a poll result during a held append is deferred and starts no reconcile rea
 });
 
 test("a generic poll rejection keeps the gate withheld with its message and Retry", async () => {
+  vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
   vi.useFakeTimers();
   await setup({ freshness: "verified" });
   const pendingRead = deferred<ReturnType<typeof stampedGame>>();
@@ -1721,10 +1725,10 @@ test("a generic poll rejection keeps the gate withheld with its message and Retr
 
   expect(getFileFreshness(tabId)).toMatchObject({
     state: "unverified",
-    errorMessage: "revision access failed",
+    errorMessage: "Common.ConfirmationError.unexpected",
   });
   expect(mocks.readFileGame).toHaveBeenCalledOnce();
-  expect(host.textContent).toContain("revision access failed");
+  expect(host.textContent).toContain("Common.ConfirmationError.unexpected");
   expect(host.textContent).toContain("FileFreshness.Retry");
   expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
 
@@ -1736,6 +1740,7 @@ test("a generic poll rejection keeps the gate withheld with its message and Retr
 });
 
 test("an unverified reconcile completes after five seconds of poll outcomes", async () => {
+  vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
   vi.useFakeTimers();
   const pendingRead = deferred<ReturnType<typeof stampedGame>>();
   mocks.readFileGame.mockReturnValueOnce(pendingRead.promise);
@@ -1759,7 +1764,7 @@ test("an unverified reconcile completes after five seconds of poll outcomes", as
   await act(async () => vi.advanceTimersByTimeAsync(2_000));
   expect(getFileFreshness(tabId)).toMatchObject({
     state: "unverified",
-    errorMessage: "first poll failure",
+    errorMessage: "Common.ConfirmationError.unexpected",
     epoch: initial.epoch,
   });
   expect(mocks.readFileGame).toHaveBeenCalledOnce();
@@ -1974,7 +1979,9 @@ test.each(reloadFailures)(
     expect(signal.aborted).toBe(false);
     expect(treeStore.getState()).toBe(current);
     expect(getFileFreshness(tabId).state).toBe(category === "io" ? "conflict" : "unavailable");
-    expect(host.textContent).toContain(message);
+    expect(host.textContent).toContain(
+      category === "io" ? "Common.ConfirmationError.unexpected" : message,
+    );
     expect(host.querySelector('[data-testid="board-and-panels"]') !== null).toBe(category === "io");
     expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(false);
   },
@@ -2238,7 +2245,7 @@ for (const route of ["button", "registered"] as const) {
       error: expect.objectContaining({ backendCategory: "io", message: "late picker io" }),
     };
     expect(await completion).toEqual(route === "registered" ? failure : undefined);
-    expect(host.textContent).toContain("late picker io");
+    expect(host.textContent).toContain("Common.ConfirmationError.unexpected");
     expect(mocks.writeGame).not.toHaveBeenCalled();
     expect(getFileFreshness(tabId).state).toBe("conflict");
     expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(false);
@@ -2300,7 +2307,11 @@ test.each(appendFailures)(
       category === "stale-game" || category === "io" ? "conflict" : "unavailable",
     );
     expect(host.textContent).toContain(
-      category === "stale-game" ? "FileFreshness.AppendChanged" : `late append ${category}`,
+      category === "stale-game"
+        ? "FileFreshness.AppendChanged"
+        : category === "io"
+          ? "Common.ConfirmationError.unexpected"
+          : `late append ${category}`,
     );
     expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(category !== "stale-game");
   },

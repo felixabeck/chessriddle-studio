@@ -1767,10 +1767,12 @@ fn engine_image_mime_type(bytes: &[u8]) -> Result<&'static str, Error> {
 }
 
 /// Copies a picker-selected raster image into app-owned storage. The original
-/// physical path is consumed natively and never serialized to the renderer.
+/// physical path is consumed natively and never serialized to the renderer. `filter_name` is the
+/// translated name of the picker's file type.
 #[tauri::command]
 #[specta::specta]
 pub async fn issue_engine_image(
+    filter_name: String,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<crate::infra::path_authority::EngineImageHandle, Error> {
@@ -1780,7 +1782,7 @@ pub async fn issue_engine_image(
         picker_app
             .dialog()
             .file()
-            .add_filter("Image", &["png", "jpg", "jpeg", "gif", "webp"])
+            .add_filter(filter_name, &["png", "jpg", "jpeg", "gif", "webp"])
             .blocking_pick_file()
             .ok_or(Error::Cancellation)?
             .into_path()

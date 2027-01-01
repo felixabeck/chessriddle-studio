@@ -50,7 +50,7 @@ export function useEngineAttachments<T extends Engine>(engine: T) {
             const draft = attachmentDraft.current;
             return draft.issue(
                 "image",
-                () => tauri.issueEngineImage(),
+                () => tauri.issueEngineImage(t("FilePicker.Images")),
                 (accepted, isCurrent) =>
                     saveAttachment(
                         draft,

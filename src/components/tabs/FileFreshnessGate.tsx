@@ -12,7 +12,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { normalizeError } from "@/platform/errors";
-import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { failureSentence, notifyUnlessCancelled } from "@/components/files/notifyError";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import type { TreeStore } from "@/state/store/tree";
 import { getFileGameName, loadFileGame, readFileGame, sameGameIdentity } from "@/utils/files";
@@ -122,6 +122,7 @@ function DatabaseOriginGate({ tab, closeTab, children }: Props) {
 }
 
 function DatabaseConflictGate({ tab, closeTab, children }: Props) {
+  const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
   const { getTab, updateTab } = useTabActions();
   const freshness = useFileFreshness(tab.value);
@@ -196,7 +197,7 @@ function DatabaseConflictGate({ tab, closeTab, children }: Props) {
         installTree(tree, null);
         return true;
       } catch (error) {
-        if (isCurrent(signal)) setPanelError(normalizeError(error).message);
+        if (isCurrent(signal)) setPanelError(failureSentence(error, t) ?? null);
         return false;
       }
     });
@@ -214,12 +215,12 @@ function DatabaseConflictGate({ tab, closeTab, children }: Props) {
         });
         if (typeof result === "object" && result.status === "failed") {
           if (!isCurrent(signal)) return false;
-          setPanelError(result.error.message);
+          setPanelError(failureSentence(result.error, t) ?? null);
           if (throwOnFailure) throw result.error;
         }
         return result === "saved" && !store.getState().dirty;
       }),
-    [runAction, origin, isCurrent, tab, store, getTab, updateTab],
+    [runAction, origin, isCurrent, tab, store, getTab, updateTab, t],
   );
 
   useEffect(
@@ -455,7 +456,7 @@ function FileBackedGate({
           }
           return;
         }
-        setPanelError(normalized.message);
+        setPanelError(failureSentence(normalized, t) ?? null);
       }
     });
   }, [
@@ -517,7 +518,7 @@ function FileBackedGate({
           if (isUnavailableFileError(normalized)) {
             setFileFreshness(tabId, "unavailable");
           }
-          setPanelError(normalized.message);
+          setPanelError(failureSentence(normalized, t) ?? null);
         }
         return false;
       }

@@ -37,6 +37,7 @@ import { IconAction } from "@/components/common/IconAction";
 import { buildFromSources, firstPracticeCards, getStats } from "@/components/files/opening";
 import { useFocusLabel, useNotationFocus } from "@/components/boards/useNotationFocus";
 import { resolveFocusPath } from "@/components/common/notationRows";
+import { failureSentence } from "@/components/files/notifyError";
 import { labelledLibraryFiles } from "@/components/library/libraryData";
 import { useWorkspaceListing } from "@/components/library/useWorkspaceListing";
 import { partCardKeys } from "@/utils/repertoireCounts";
@@ -494,7 +495,9 @@ function PracticePanel() {
             <Alert
               icon={<Info />}
               color="danger"
-              title={t("Board.Practice.ReadFailed", { cause: deck.error?.message })}
+              title={t("Board.Practice.ReadFailed", {
+                cause: deck.error && failureSentence(deck.error, t),
+              })}
             >
               <Stack gap="xs">
                 <Group gap="xs">
@@ -524,7 +527,9 @@ function PracticePanel() {
             <Alert
               icon={<Info />}
               color="danger"
-              title={t("Board.Practice.WriteBlocked", { cause: deck.error?.message })}
+              title={t("Board.Practice.WriteBlocked", {
+                cause: deck.error && failureSentence(deck.error, t),
+              })}
             />
           )}
           {showPracticeContent && (

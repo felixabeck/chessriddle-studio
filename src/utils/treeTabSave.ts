@@ -9,6 +9,7 @@ import type { StoreApi } from "zustand";
 import i18n from "@/i18n";
 import { pgnBatchRefusalMessage } from "@/components/files/workspaceError";
 import { normalizeError, type AppError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import { tabsAtom } from "@/state/atoms";
 import { setFileFreshness } from "@/state/fileFreshness";
 import {
@@ -118,7 +119,9 @@ export async function saveTreeTab({
         const document = await lease.refresh();
         if (!owns()) return "superseded";
         if (document.status !== "ready") {
-            setFileFreshness(tabId, "unavailable", { errorMessage: document.error.message });
+            setFileFreshness(tabId, "unavailable", {
+                errorMessage: failureSentence(document.error) ?? null,
+            });
             return "conflict";
         }
         const stamp = await documentStamp(document);

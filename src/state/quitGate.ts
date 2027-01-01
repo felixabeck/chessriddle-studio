@@ -1,4 +1,5 @@
 import { warnSafely } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import { createNativeListenerLifecycle } from "@/platform/listenerLifecycle";
 import { getFileFreshness } from "@/state/fileFreshness";
 import {
@@ -396,7 +397,12 @@ export async function saveAndQuit(): Promise<QuitSaveOutcome> {
             const tab = toBlockingTab(next);
             if (result === "conflict") return { kind: "blocked", tab, reason: "attention" };
             if (result === "superseded") return { kind: "blocked", tab, reason: "superseded" };
-            return { kind: "blocked", tab, reason: "failed", message: result.error.message };
+            return {
+                kind: "blocked",
+                tab,
+                reason: "failed",
+                message: failureSentence(result.error) ?? "",
+            };
         }
         // Let the removes of the games just saved finish. An incomplete drain still quits: the
         // user saved, and a leftover copy only reappears as an unsaved duplicate.

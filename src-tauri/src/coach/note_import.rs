@@ -120,12 +120,13 @@ pub(crate) fn markers_kept(text: &str, drawings: usize, cut: bool) -> usize {
 /// dismissed picker is `Cancelled`; `ticket` makes the read cancellable from the renderer.
 pub(crate) async fn pick_document(
     app: tauri::AppHandle,
+    filter_name: String,
     ticket: Option<String>,
     state: &crate::StudioState,
     window: &str,
 ) -> Result<ImportedDocument, CoachError> {
     pick_document_with(state, window, ticket, move || {
-        pick_one_file(&app, &DOCUMENT_PICKER_EXTENSIONS)
+        pick_one_file(&app, &filter_name, &DOCUMENT_PICKER_EXTENSIONS)
     })
     .await
 }

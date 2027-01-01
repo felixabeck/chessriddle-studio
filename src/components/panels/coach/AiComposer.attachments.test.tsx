@@ -155,7 +155,7 @@ describe("composer pictures", () => {
 
     // Full: the next choice does not even open the picker and says why.
     click(one("ai-composer-attach"));
-    expect(mocks.coachChatChoosePictures).toHaveBeenCalledTimes(1);
+    expect(mocks.coachChatChoosePictures).toHaveBeenCalledExactlyOnceWith("FilePicker.Images");
     expect(one("ai-composer-pictures-status")?.textContent).toBe("Coach.ChatPictures.Skipped:1");
 
     click(removeButtons()[0]);

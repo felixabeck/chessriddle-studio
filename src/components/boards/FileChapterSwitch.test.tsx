@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import i18n from "@/i18n";
 import { Provider as JotaiProvider, createStore as createJotaiStore } from "jotai";
 import { MantineProvider } from "@mantine/core";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -920,6 +921,7 @@ describe("GameSwitchProvider", () => {
   });
 
   test("landing switch uses the original error route when read fails with io/permission and chapter is still within count", async () => {
+    vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
     mocks.useRealLoadFileGame = true;
     mocks.readGame.mockRejectedValueOnce(
       new TauriCommandError({
@@ -945,7 +947,7 @@ describe("GameSwitchProvider", () => {
       expect.objectContaining({
         color: "danger",
         title: "Common.Error",
-        message: "permission denied",
+        message: "Files.Refusal.Permission",
       }),
     );
   });
@@ -1064,6 +1066,7 @@ describe("GameSwitchProvider", () => {
   });
 
   test("landing switch notifies with the original read error when countPgnGames rejects while current", async () => {
+    vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
     mocks.useRealLoadFileGame = true;
     mocks.readGame.mockRejectedValueOnce(
       new TauriCommandError({
@@ -1095,7 +1098,7 @@ describe("GameSwitchProvider", () => {
       expect.objectContaining({
         color: "danger",
         title: "Common.Error",
-        message: "original read failure",
+        message: "Common.ConfirmationError.unexpected",
       }),
     );
   });

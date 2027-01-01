@@ -2,6 +2,7 @@ import { Group, Loader, Text, TextInput } from "@mantine/core";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
+import { bookFailureMessage } from "./bookFailure";
 import { type BookSearchState, MAX_SEARCH_CHARS, type useBookSearch } from "./useBookSearch";
 import classes from "./BookPanel.module.css";
 
@@ -89,7 +90,7 @@ function SearchStatus({ state }: { state: BookSearchState }) {
   if (state.status === "failed") {
     return (
       <Text size="sm" c="danger" role="alert">
-        {state.message}
+        {bookFailureMessage(state.error, t)}
       </Text>
     );
   }

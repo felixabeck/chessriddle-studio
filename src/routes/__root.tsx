@@ -270,7 +270,11 @@ function RootShell() {
   );
 
   const openBook = useCallback(async () => {
-    const { name, book } = await pickBookForTab(jotaiStore);
+    const picked = await pickBookForTab(jotaiStore).catch((error: unknown) =>
+      notifyUnlessCancelled(t("Common.Error"), error, undefined, t("Book.Unreadable")),
+    );
+    if (!picked) return;
+    const { name, book } = picked;
     await runTabCreation({
       create: () => createTab({ tab: { name, type: "analysis", book }, setTabs }),
       onSuccess: async () => {
@@ -278,7 +282,7 @@ function RootShell() {
       },
       onError: (error) => notifyMenuError(error),
     });
-  }, [jotaiStore, navigate, notifyMenuError, setTabs]);
+  }, [jotaiStore, navigate, notifyMenuError, setTabs, t]);
 
   const openCoach = useCallback(() => navigate({ to: "/coach" }), [navigate]);
   const openSettings = useCallback(() => showPageTab("settings"), [showPageTab]);

@@ -5,16 +5,10 @@ import { useAtomValue, useStore } from "jotai";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
-import {
-  createFileErrorMessage,
-  type CreateFileStage,
-  workspaceErrorMessage,
-} from "../files/workspaceError";
+import { createFileErrorMessage, type CreateFileStage } from "../files/workspaceError";
 import { match } from "ts-pattern";
-import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { remoteFailureMessage } from "@/components/files/remoteHttpGuidance";
+import { failureSentence, notifyUnlessCancelled } from "@/components/files/notifyError";
 import { pastedGameName } from "@/components/boards/pasteGame";
-import { normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
@@ -146,10 +140,7 @@ export default function ImportModal({
     const createMessage = stage ? createFileErrorMessage(cause, stage, t) : undefined;
     // A tab switch can unmount the owner's page while an import is pending.
     if (isMounted()) {
-      const message =
-        createMessage ??
-        remoteFailureMessage(normalizeError(cause), t) ??
-        workspaceErrorMessage(cause, cause instanceof Error ? cause.message : String(cause), t);
+      const message = createMessage ?? failureSentence(cause, t, "files") ?? "";
       if (field) setError(message);
       else setSubmitError(message);
     } else {

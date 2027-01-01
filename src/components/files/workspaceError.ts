@@ -54,7 +54,7 @@ export function filesMutationErrorMessage(error: unknown, fallback: string, t: T
         });
     if (failure.category === "permission")
         return t("Files.Refusal.Permission", {
-            defaultValue: "Check write permission for the file or folder before trying again.",
+            defaultValue: "Check the permissions of the file or folder before trying again.",
         });
     if (failure.category === "validation")
         return t("Files.Refusal.Invalid", {

@@ -379,19 +379,21 @@ vi.mock("react-i18next", () => ({
         name?: string;
       },
     ) =>
-      options?.name !== undefined
-        ? `${key}:${options.name}`
-        : options?.time !== undefined
-          ? `${key}:${options.time}`
-          : options?.elapsed !== undefined
-            ? `${key}:${options.elapsed}:${options.positions}:${options.correct}:${options.incorrect}:${options.accuracy}`
-            : options?.date !== undefined
-              ? `${key}:${options.date}`
-              : options?.value !== undefined
-                ? `${key}:${options.value}`
-                : options?.count === undefined
-                  ? key
-                  : `${key}:${options.count}`,
+      options?.cause !== undefined
+        ? `${key}:${options.cause}`
+        : options?.name !== undefined
+          ? `${key}:${options.name}`
+          : options?.time !== undefined
+            ? `${key}:${options.time}`
+            : options?.elapsed !== undefined
+              ? `${key}:${options.elapsed}:${options.positions}:${options.correct}:${options.incorrect}:${options.accuracy}`
+              : options?.date !== undefined
+                ? `${key}:${options.date}`
+                : options?.value !== undefined
+                  ? `${key}:${options.value}`
+                  : options?.count === undefined
+                    ? key
+                    : `${key}:${options.count}`,
     i18n: { language: fixtures.language },
   }),
 }));
@@ -629,11 +631,27 @@ test("shows loading without an empty deck, reset, or session start", async () =>
   expect(fixtures.setDeck).not.toHaveBeenCalled();
 });
 
+test("a blocked write names no internal label", async () => {
+  fixtures.deck = deck({
+    status: "write-blocked",
+    error: { category: "unexpected", backendCategory: "io", message: "I/O failure" },
+  });
+  await rerenderPracticePanel();
+  expect(container?.textContent).toContain(
+    "Board.Practice.WriteBlocked:Common.ConfirmationError.unexpected",
+  );
+});
+
 test("shows a read failure with repair, no empty deck, and blocked controls", async () => {
-  fixtures.deck = deck({ positions: [], status: "read-failed", error: { message: "read failed" } });
+  fixtures.deck = deck({
+    positions: [],
+    status: "read-failed",
+    error: { category: "unexpected", backendCategory: "io", message: "I/O failure" },
+  });
   await rerenderPracticePanel();
 
   expect(container?.textContent).toContain("Board.Practice.ReadFailed");
+  expect(container?.textContent).toContain("Common.ConfirmationError.unexpected");
   expect(container?.textContent).toContain("Board.Practice.Repair");
   expect(container?.textContent).not.toContain("Board.Practice.StartPractice");
   expect(container?.textContent).not.toContain("Common.Reset");
@@ -1020,7 +1038,7 @@ test("keeps existing logs and cursor after a failed page", async () => {
       ],
       nextCursor: "retry",
     })
-    .mockRejectedValueOnce(new Error("page failed"));
+    .mockRejectedValueOnce({ tag: "backend-error", category: "io", message: "I/O failure" });
   const showLogs = [...(container?.querySelectorAll("button") ?? [])].find((button) =>
     button.textContent?.includes("Board.Practice.ShowLogs"),
   );
@@ -1032,7 +1050,11 @@ test("keeps existing logs and cursor after a failed page", async () => {
     button.textContent?.includes("Board.Practice.LoadMore"),
   );
   await act(async () => loadMore?.click());
-  await vi.waitFor(() => expect(container?.textContent).toContain("Board.Practice.LogsLoadFailed"));
+  await vi.waitFor(() =>
+    expect(container?.textContent).toContain(
+      "Board.Practice.LogsLoadFailed:Common.ConfirmationError.unexpected",
+    ),
+  );
   expect(container?.querySelectorAll("[data-practice-entry-id]")).toHaveLength(1);
   expect(container?.textContent).toContain("Board.Practice.LoadMore");
 });

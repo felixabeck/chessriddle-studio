@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import i18n from "@/i18n";
 import capabilityText from "../../src-tauri/capabilities/main.json?raw";
 import { getFileFreshness, removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import { tabStorage, TREE_STORAGE_VERSION } from "@/state/store/tabStorage";
@@ -442,6 +443,9 @@ test("Save and quit saves every dirty tab in order, then destroys once", async (
 });
 
 test("Save and quit stops at the first failed save, keeps earlier saves, and refreshes the list", async () => {
+    const translate = vi
+        .spyOn(i18n, "t")
+        .mockImplementation(((key: string) => key) as typeof i18n.t);
     const first = uuid();
     const second = uuid();
     const third = uuid();
@@ -451,7 +455,11 @@ test("Save and quit stops at the first failed save, keeps earlier saves, and ref
         saved.value === second
             ? {
                   status: "failed" as const,
-                  error: { category: "unexpected" as const, message: "disk full" },
+                  error: {
+                      category: "unexpected" as const,
+                      backendCategory: "io" as const,
+                      message: "I/O failure",
+                  },
               }
             : markStoredTreeSaved(saved.value),
     );
@@ -461,7 +469,7 @@ test("Save and quit stops at the first failed save, keeps earlier saves, and ref
         kind: "blocked",
         tab: { value: second, name: second, uninspectable: false },
         reason: "failed",
-        message: "disk full",
+        message: "Common.ConfirmationError.unexpected",
     });
     expect(saveTab).toHaveBeenCalledTimes(2);
     expect(gate.destroyWindow).not.toHaveBeenCalled();
@@ -470,6 +478,7 @@ test("Save and quit stops at the first failed save, keeps earlier saves, and ref
         tabs: [second, third].map((value) => ({ value, name: value, uninspectable: false })),
     });
     expect(isQuitGateInProgress()).toBe(true);
+    translate.mockRestore();
 });
 
 test.each([

@@ -2,6 +2,7 @@ import { createStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ReviewLog } from "ts-fsrs";
 import type { Position } from "@/utils/practicePosition";
+import { failureSentence } from "@/components/files/notifyError";
 import { beginFileStructureChange } from "./fileStructureChange";
 
 const native = vi.hoisted(() => ({
@@ -955,6 +956,29 @@ describe("the real practice deck atom", () => {
 });
 
 describe("inventory failures seen from a file deck", () => {
+    test("an unreadable map is named where its failure is shown", async () => {
+        native.list.mockResolvedValue({
+            decks: [],
+            fileDecks: [],
+            anomalies: [
+                {
+                    kind: "Unreadable",
+                    leaf: "file-a-map.json",
+                    fileId: "file-a",
+                    game: null,
+                    epoch: null,
+                    fileDeck: false,
+                },
+            ],
+        });
+        const { store, atom, unsubscribe } = mountDeck();
+        await vi.waitFor(() => expect(store.get(atom).status).toBe("read-failed"));
+        const { error } = store.get(atom);
+        expect(error?.backendCategory).toBe("io");
+        expect(failureSentence(error)).toBe("Board.Practice.InventoryUnreadable");
+        unsubscribe();
+    });
+
     test("a damaged map offers its Repair and keeps other files usable", async () => {
         native.list.mockResolvedValue({
             decks: [],

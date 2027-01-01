@@ -951,12 +951,13 @@ describe("FileCard", () => {
       }
 
       test.each([
-        { category: "io", message: "native text", reloads: false },
+        { category: "io", message: "Common.ConfirmationError.unexpected", reloads: false },
         { category: "stale-game", message: stale, reloads: true },
-        { category: "durability", message: "native text", reloads: true },
+        { category: "durability", message: "Common.DurabilityUncertain", reloads: true },
       ] as const)(
         "reports a $category write failure once, under the file's name",
         async ({ category, message, reloads }) => {
+          vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
           const write = Promise.withResolvers<never>();
           mocks.readGame.mockResolvedValue(preview);
           mocks.setGameOrientation.mockReturnValueOnce(write.promise);

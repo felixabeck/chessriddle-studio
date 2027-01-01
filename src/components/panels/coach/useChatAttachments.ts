@@ -155,8 +155,8 @@ export function useChatAttachments(
     );
 
     const choose = useCallback(() => {
-        void intake(() => tauri.coachChatChoosePictures());
-    }, [intake]);
+        void intake(() => tauri.coachChatChoosePictures(t("FilePicker.Images")));
+    }, [intake, t]);
 
     const onPaste = useCallback(
         (event: ClipboardEvent) => {

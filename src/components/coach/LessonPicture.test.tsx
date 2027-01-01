@@ -324,6 +324,7 @@ describe("getting a picture", () => {
 
     mocks.coachChoosePicture.mockRejectedValueOnce(new CoachCommandError("cancelled"));
     await click(button("notebook-dialog-picture-choose"));
+    expect(mocks.coachChoosePicture).toHaveBeenCalledExactlyOnceWith("FilePicker.Images");
     expect(thumbnail()).toBe(PICTURE);
     expect(query("notebook-dialog-picture-intake-error")).toBeNull();
 

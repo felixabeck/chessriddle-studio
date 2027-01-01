@@ -318,7 +318,7 @@ function ScoresheetPhotoPanel() {
     setLoadingPhotos(true);
     setIntakeStatus(null);
     try {
-      const batch = await tauri.scoresheetPickPhotos();
+      const batch = await tauri.scoresheetPickPhotos(t("FilePicker.ImagesAndPdf"));
       if (!mountedRef.current || pickRequestRef.current !== requestId) return;
       const pickedUrls = batch.photos.map((photo) => photo.dataUrl);
       if (pickedUrls.length > 0) {

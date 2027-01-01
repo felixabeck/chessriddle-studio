@@ -6,14 +6,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import type { FileMetadata } from "../files/file";
-import {
-  createFileErrorMessage,
-  type CreateFileStage,
-  workspaceErrorMessage,
-} from "../files/workspaceError";
+import { createFileErrorMessage, type CreateFileStage } from "../files/workspaceError";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
-import { normalizeError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import { tabsAtom } from "@/state/atoms";
 import { headersToPGN } from "@/utils/chess";
 import { createFile, ensureFileWorkspace } from "@/utils/files";
@@ -138,7 +134,7 @@ export default function CreateRepertoireModal({
         if (!isMounted()) return;
         setError(
           stage === "open"
-            ? workspaceErrorMessage(err, normalizeError(err).message, t)
+            ? (failureSentence(err, t, "files") ?? "")
             : createFileErrorMessage(err, stage, t, { repertoire: true }),
         );
       }

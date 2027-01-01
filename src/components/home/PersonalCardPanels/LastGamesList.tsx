@@ -6,6 +6,7 @@ import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
 import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
 import { errorUnlessCancelled } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import { useDatabaseContentRevision } from "@/state/linkedCollections";
 import { query_games } from "@/utils/db";
 import { capabilityKey } from "@/utils/pathCapabilities";
@@ -75,7 +76,9 @@ function LastGamesList({
       )}
       {visibleError && !unavailable && (
         <Text c="danger" size="sm">
-          {t("Home.Personal.Overview.LastGamesError", { error: visibleError.message })}
+          {t("Home.Personal.Overview.LastGamesError", {
+            error: failureSentence(visibleError, t, "database"),
+          })}
         </Text>
       )}
       {!unavailable && !visibleError && loading && (

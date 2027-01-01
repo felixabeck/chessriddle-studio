@@ -901,10 +901,11 @@ pub(crate) async fn coach_open_usage(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn scoresheet_pick_photos(
+    filter_name: String,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
-    scoresheet_photo::pick_photos(app, &state).await
+    scoresheet_photo::pick_photos(app, filter_name, &state).await
 }
 
 #[tauri::command]
@@ -966,10 +967,11 @@ pub(crate) async fn coach_paste_picture(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_choose_picture(
+    filter_name: String,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhoto, CoachError> {
-    scoresheet_photo::pick_picture(app, &state).await
+    scoresheet_photo::pick_picture(app, filter_name, &state).await
 }
 
 /// Up to three pictures for a Coach question from a multi-file picker (JPEG, PNG or
@@ -978,10 +980,11 @@ pub(crate) async fn coach_choose_picture(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_chat_choose_pictures(
+    filter_name: String,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
-    scoresheet_photo::pick_chat_pictures(app, &state).await
+    scoresheet_photo::pick_chat_pictures(app, filter_name, &state).await
 }
 
 /// The images of the window's pending drop as the pictures of a question (at most three, PDFs
@@ -1001,12 +1004,13 @@ pub(crate) async fn coach_chat_take_dropped_pictures(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_pick_document(
+    filter_name: String,
     ticket: Option<String>,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<ImportedDocument, CoachError> {
-    note_import::pick_document(app, ticket, &state, window.label()).await
+    note_import::pick_document(app, filter_name, ticket, &state, window.label()).await
 }
 
 /// Reads one part of a notes import with the chosen connection and answers the model's

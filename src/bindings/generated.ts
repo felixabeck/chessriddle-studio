@@ -573,9 +573,9 @@ async coachOpenUsage() : Promise<Result<null, CoachError>> {
     else return { status: "error", error: e  as any };
 }
 },
-async scoresheetPickPhotos() : Promise<Result<ScoresheetPhotoBatch, CoachError>> {
+async scoresheetPickPhotos(filterName: string) : Promise<Result<ScoresheetPhotoBatch, CoachError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("scoresheet_pick_photos") };
+    return { status: "ok", data: await TAURI_INVOKE("scoresheet_pick_photos", { filterName }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -636,9 +636,9 @@ async coachPastePicture() : Promise<Result<ScoresheetPhoto, CoachError>> {
  * One board picture from a single-file picker (JPEG, PNG or WebP), at most 1,024 px on its long
  * edge. A dismissed picker is `cancelled`.
  */
-async coachChoosePicture() : Promise<Result<ScoresheetPhoto, CoachError>> {
+async coachChoosePicture(filterName: string) : Promise<Result<ScoresheetPhoto, CoachError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_choose_picture") };
+    return { status: "ok", data: await TAURI_INVOKE("coach_choose_picture", { filterName }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -649,9 +649,9 @@ async coachChoosePicture() : Promise<Result<ScoresheetPhoto, CoachError>> {
  * WebP), at most 2,048 px on their long edge; the rest are counted as skipped. A dismissed picker
  * is `cancelled`.
  */
-async coachChatChoosePictures() : Promise<Result<ScoresheetPhotoBatch, CoachError>> {
+async coachChatChoosePictures(filterName: string) : Promise<Result<ScoresheetPhotoBatch, CoachError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_chat_choose_pictures") };
+    return { status: "ok", data: await TAURI_INVOKE("coach_chat_choose_pictures", { filterName }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -695,9 +695,9 @@ async coachReadBookMoves(input: BookMovesInput, ticket: string | null) : Promise
  * One document for a notes import (Coach 5a): a picker for `.docx`, `.txt` and `.md`, and the
  * chosen file read once through a single-use grant. A dismissed picker is `cancelled`.
  */
-async coachPickDocument(ticket: string | null) : Promise<Result<ImportedDocument, CoachError>> {
+async coachPickDocument(filterName: string, ticket: string | null) : Promise<Result<ImportedDocument, CoachError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_pick_document", { ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("coach_pick_document", { filterName, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -708,9 +708,9 @@ async coachPickDocument(ticket: string | null) : Promise<Result<ImportedDocument
  * file read once and kept as text in parts on this computer. Needs the Coach switched on. A
  * dismissed picker is `cancelled`. The answer is the file's summary, never its text.
  */
-async coachAttachMaterialFile(materialId: string, ticket: string | null) : Promise<Result<MaterialFileInfo, CoachError>> {
+async coachAttachMaterialFile(materialId: string, filterName: string, ticket: string | null) : Promise<Result<MaterialFileInfo, CoachError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_attach_material_file", { materialId, ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("coach_attach_material_file", { materialId, filterName, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -722,9 +722,9 @@ async coachAttachMaterialFile(materialId: string, ticket: string | null) : Promi
  * [`coach_attach_chosen_material_file`] takes it. `choice` is the identifier the dialog gives this
  * choice. Needs the Coach switched on. The window's earlier choice stays until it is dropped.
  */
-async coachChooseMaterialFile(choice: string, ticket: string | null) : Promise<Result<ChosenMaterialFile, CoachError>> {
+async coachChooseMaterialFile(choice: string, filterName: string, ticket: string | null) : Promise<Result<ChosenMaterialFile, CoachError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_choose_material_file", { choice, ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("coach_choose_material_file", { choice, filterName, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1394,11 +1394,12 @@ async engineResourceAvailable(resource: EngineResourceHandle) : Promise<Result<b
 },
 /**
  * Copies a picker-selected raster image into app-owned storage. The original
- * physical path is consumed natively and never serialized to the renderer.
+ * physical path is consumed natively and never serialized to the renderer. `filter_name` is the
+ * translated name of the picker's file type.
  */
-async issueEngineImage() : Promise<Result<EngineImageHandle, ErrorPayload>> {
+async issueEngineImage(filterName: string) : Promise<Result<EngineImageHandle, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("issue_engine_image") };
+    return { status: "ok", data: await TAURI_INVOKE("issue_engine_image", { filterName }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -5070,7 +5071,15 @@ export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: Engi
  */
 unansweredCommand?: string | null; reason: string | null; entries: EngineTerminalEntry[] }
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "no-puzzles" | "not-indexed"
-export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; engineResource?: EngineResourceFailure | null; engineProgramUnavailable?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
+export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; engineResource?: EngineResourceFailure | null; engineProgramUnavailable?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null; 
+/**
+ * The refused merge of two players who have met.
+ */
+playersFacedEachOther?: boolean | null; 
+/**
+ * A file or folder is not there, and `message` is only the label of an I/O error.
+ */
+missingEntry?: boolean | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 /**
  * How an estimate compares with the engine, in pawns from White's side.

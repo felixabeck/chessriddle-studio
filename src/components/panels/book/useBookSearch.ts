@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BookHit, BookSearch, PdfBookHandle } from "@/bindings";
-import { errorUnlessCancelled, isMissingOrReplacedFile, normalizeError } from "@/platform/errors";
+import { errorUnlessCancelled, isMissingOrReplacedFile } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 
 /** The fewest and most characters searched for (native `MIN_QUERY_CHARS`, `MAX_QUERY_CHARS`). */
@@ -13,7 +13,7 @@ export type BookSearchState =
     | { status: "idle" }
     | { status: "searching" }
     | { status: "done"; found: BookSearch; current: number }
-    | { status: "failed"; message: string };
+    | { status: "failed"; error: unknown };
 
 const IDLE: BookSearchState = { status: "idle" };
 
@@ -86,7 +86,7 @@ export function useBookSearch({
                         if (controller.signal.aborted || errorUnlessCancelled(error) === null)
                             return;
                         if (isMissingOrReplacedFile(error)) onUnavailable();
-                        else setState({ status: "failed", message: normalizeError(error).message });
+                        else setState({ status: "failed", error });
                     },
                 );
             }, TYPING_PAUSE_MS);

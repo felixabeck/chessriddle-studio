@@ -5,14 +5,15 @@ import { useTranslation } from "react-i18next";
 import type { BookContentsEntry, PdfBookHandle } from "@/bindings";
 import { AppPopover, FORM_POPOVER_WIDTH } from "@/components/common/AppPopover";
 import { IconAction } from "@/components/common/IconAction";
-import { errorUnlessCancelled, isMissingOrReplacedFile, normalizeError } from "@/platform/errors";
+import { errorUnlessCancelled, isMissingOrReplacedFile } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import { bookFailureMessage } from "./bookFailure";
 import classes from "./BookPanel.module.css";
 
 type ContentsState =
   | { status: "loading" }
   | { status: "ready"; entries: BookContentsEntry[] }
-  | { status: "failed"; message: string };
+  | { status: "failed"; error: unknown };
 
 /** The book's table of contents: read when it is first opened, then kept while the panel shows it. */
 export function BookContents({
@@ -41,7 +42,7 @@ export function BookContents({
       (error: unknown) => {
         if (controller.signal.aborted || errorUnlessCancelled(error) === null) return;
         if (isMissingOrReplacedFile(error)) onUnavailable();
-        else setState({ status: "failed", message: normalizeError(error).message });
+        else setState({ status: "failed", error });
       },
     );
     return () => controller.abort();
@@ -78,7 +79,7 @@ export function BookContents({
           {state.status === "failed" && (
             <>
               <Text size="sm" c="danger" role="alert">
-                {state.message}
+                {bookFailureMessage(state.error, t)}
               </Text>
               <Button size="xs" variant="default" onClick={() => setState({ status: "loading" })}>
                 {t("Book.TryAgain")}

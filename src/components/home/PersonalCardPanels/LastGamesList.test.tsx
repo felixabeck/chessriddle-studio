@@ -42,7 +42,10 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
-vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: mocks.notify }));
+vi.mock("@/components/files/notifyError", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/files/notifyError")>()),
+  notifyUnlessCancelled: mocks.notify,
+}));
 vi.mock("@/utils/backgroundTab", () => ({
   openTabInBackground: async ({ open }: { open: () => Promise<string | null> }) => {
     await open();
@@ -283,9 +286,15 @@ test("a write to the player's database refetches last games and a write to anoth
   await vi.waitFor(() => expect(container.textContent).toContain("Nepo"));
   expect(container.textContent).not.toContain("Hikaru");
 
-  mocks.queryGames.mockRejectedValue(new Error("database is locked"));
+  mocks.queryGames.mockRejectedValue({
+    tag: "backend-error",
+    category: "database",
+    message: "database failure",
+  });
   await act(async () => recordDatabaseWrite([file]));
-  await vi.waitFor(() => expect(container.textContent).toContain("LastGamesError"));
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("LastGamesError: Common.ConfirmationError.unexpected"),
+  );
   expect(container.textContent).not.toContain("Nepo");
 
   mocks.queryGames.mockResolvedValue({ data: [second], count: 1 });

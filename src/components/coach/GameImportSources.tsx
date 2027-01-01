@@ -4,7 +4,7 @@ import { useAtomValue, useStore } from "jotai";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import SettingsSelect from "@/components/settings/SettingsSelect";
-import { normalizeError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import { coachRouteSearch } from "@/routes/coach";
 import { ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
 import { gameImportLastSourceAtom, initialGameImportSource } from "@/state/gameNoteImport";
@@ -129,7 +129,7 @@ export function GameImportSourcesStatus({
     return (
       <Stack gap="sm" data-testid={`${testIdPrefix}-sources-failed`}>
         <Text size="sm" c="danger" role="alert">
-          {t("Coach.GameImport.SourcesFailed")} {normalizeError(sources.error).message}
+          {t("Coach.GameImport.SourcesFailed")} {failureSentence(sources.error, t, "database")}
         </Text>
         <Group>
           <Button variant="default" onClick={state.retry}>

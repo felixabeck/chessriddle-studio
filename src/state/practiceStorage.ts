@@ -286,6 +286,7 @@ function inventoryAppError(anomaly: PracticeStoreAnomaly, label: string): AppErr
             ),
         ),
         backendCategory: anomaly.kind === "Unreadable" ? "io" : "invalid-input",
+        translated: true,
     };
 }
 

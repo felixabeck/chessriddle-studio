@@ -384,9 +384,15 @@ test("Cancel is off once the commit has begun", async () => {
 test("a Cancel that could not be sent says so and can be tried again", async () => {
   const { result, settle } = await startMove("g-unsent");
   await reportProgress("g-unsent", 10);
-  cancelFolderSwitch.mockRejectedValueOnce(new Error("no answer"));
+  cancelFolderSwitch.mockRejectedValueOnce({
+    tag: "backend-error",
+    category: "io",
+    message: "I/O failure",
+  });
   await act(async () => button("Common.Cancel").click());
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("no answer");
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "Common.ConfirmationError.unexpected",
+  );
   expect(button("Common.Cancel").disabled).toBe(false);
   await act(async () => settle({ displayName: "Target", isDefault: false }));
   await result;

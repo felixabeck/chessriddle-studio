@@ -95,7 +95,9 @@ export function DocumentSourceStep({
     setPicking(true);
     setPickError(null);
     try {
-      const document = await tauri.coachPickDocument({ signal: controller.signal });
+      const document = await tauri.coachPickDocument(t("FilePicker.Documents"), {
+        signal: controller.signal,
+      });
       if (!mountedRef.current || controller.signal.aborted) return;
       setSource({
         kind: "file",

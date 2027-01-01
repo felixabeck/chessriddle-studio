@@ -51,7 +51,8 @@ const engine = fixtures.engine;
 const chessdbEngine = fixtures.chessdbEngine;
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: fixtures.t }) }));
-vi.mock("@/components/files/notifyError", () => ({
+vi.mock("@/components/files/notifyError", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/files/notifyError")>()),
   notifyListenerError: vi.fn(),
   notifyUnlessCancelled: fixtures.notifyUnlessCancelled,
 }));

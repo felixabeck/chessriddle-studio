@@ -175,8 +175,8 @@ export function LessonPicture({
     [takePicture],
   );
   const choosePicture = useCallback(
-    () => takePicture(() => tauri.coachChoosePicture()),
-    [takePicture],
+    () => takePicture(() => tauri.coachChoosePicture(t("FilePicker.Images"))),
+    [takePicture, t],
   );
 
   const removePicture = useCallback(() => {

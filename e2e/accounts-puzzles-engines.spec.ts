@@ -2579,7 +2579,9 @@ test("accounts-puzzles-engines: a retained uncertain failure shows the do-not-re
             { exact: true },
         ),
     ).toBeVisible();
-    await expect(page.getByText("import failed", { exact: true })).toBeVisible();
+    await expect(
+        page.getByText("The action could not be completed. Please try again.", { exact: true }),
+    ).toBeVisible();
     await expect(download).toBeEnabled();
     const calls = await page.evaluate(() => window.__E2E_TAURI__.invocations());
     expect(calls.filter(({ command }) => command === "import_account_games")).toEqual([]);
@@ -3852,7 +3854,7 @@ test("accounts-puzzles-engines: add engine download catalog", async ({
     );
     await assertNoHorizontalOverflow();
     await expect(
-        page.getByText("Engine configuration failed after transfer", { exact: true }),
+        page.getByText("The action could not be completed. Please try again.", { exact: true }),
     ).toBeVisible();
     await expect
         .poll(() =>

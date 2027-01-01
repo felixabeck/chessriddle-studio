@@ -6,6 +6,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatDate, Rating, type ReviewLog } from "ts-fsrs";
+import { failureSentence } from "@/components/files/notifyError";
 import { normalizeError, type AppError } from "@/platform/errors";
 import { formatMoveNumber } from "@/utils/format";
 import { useStore } from "zustand";
@@ -384,7 +385,7 @@ function LogsList({
       </SimpleGrid>
       {pageError && (
         <Alert color="danger" mt="sm">
-          {t("Board.Practice.LogsLoadFailed", { cause: pageError.message })}
+          {t("Board.Practice.LogsLoadFailed", { cause: failureSentence(pageError, t) })}
         </Alert>
       )}
       {nextCursor && (

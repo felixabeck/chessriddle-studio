@@ -141,7 +141,8 @@ vi.mock("@/utils/files", async (importOriginal) => ({
   pickPgnFile: fixtures.pickPgnFile,
 }));
 vi.mock("@/utils/openFile", () => ({ openFile: fixtures.openFile }));
-vi.mock("@/components/files/notifyError", () => ({
+vi.mock("@/components/files/notifyError", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/files/notifyError")>()),
   notifyUnlessCancelled: fixtures.notifyUnlessCancelled,
   runUnlessCancelled: async (_title: string, action: () => Promise<void>) => action(),
 }));

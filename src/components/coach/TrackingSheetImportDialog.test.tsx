@@ -527,9 +527,16 @@ describe("the review and the save", () => {
   });
 
   test("a failing listing is a failure with a retry, never no game found", async () => {
-    mocks.getGames.mockRejectedValue(new Error("the file is gone"));
+    mocks.getGames.mockRejectedValue({
+      tag: "backend-error",
+      category: "io",
+      message: "I/O failure",
+    });
     await readSheet();
     await waitFor("sheet-import-match-failed");
+    expect(query("sheet-import-match-failed")?.textContent).toContain(
+      "Coach.GameImport.ListingFailed Common.ConfirmationError.unexpected",
+    );
     expect(query("sheet-import-item-none")).toBeNull();
     serveRows([row(1)]);
     await click("sheet-import-match-retry");

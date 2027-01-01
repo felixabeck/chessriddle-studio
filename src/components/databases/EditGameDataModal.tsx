@@ -7,7 +7,11 @@ import type { DatabaseHandle, DbGameHeadersUpdate } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import GameInfo from "@/components/common/GameInfo";
-import { inlineFailureMessage, notifyUnlessCancelled } from "@/components/files/notifyError";
+import {
+  failureSentence,
+  inlineFailureMessage,
+  notifyUnlessCancelled,
+} from "@/components/files/notifyError";
 import { errorUnlessCancelled } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { databaseGameHeaders } from "@/utils/databaseGameTree";
@@ -317,9 +321,7 @@ export function EditGameDataModal({
         return;
       }
       if (appError.backendCategory === "invalid-input") {
-        setInlineError(
-          inlineFailureMessage(error, "database", appError.message) ?? appError.message,
-        );
+        setInlineError(failureSentence(error, t, "database") ?? appError.message);
         return;
       }
       notifyUnlessCancelled(snapshotTarget.databaseTitle, error, "database");

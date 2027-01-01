@@ -6,7 +6,7 @@ import { Alert, Button, Group, Loader, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { failureSentence, notifyUnlessCancelled } from "@/components/files/notifyError";
 import { normalizeError } from "@/platform/errors";
 import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
 import { getFileFreshness, setFileFreshness, type FileFreshnessEntry } from "@/state/fileFreshness";
@@ -227,7 +227,7 @@ export function useSaveAsNewGame({
             if (isUnavailableFileError(normalized)) {
               setFileFreshness(tabId, "unavailable");
             }
-            setPanelError(normalized.message);
+            setPanelError(failureSentence(normalized, t) ?? null);
           }
           if (throwOnFailure) throw normalized;
           if (getFileFreshness(tabId).state === "verified") {

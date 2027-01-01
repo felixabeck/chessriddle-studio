@@ -86,7 +86,7 @@ vi.mock("@/platform/tauri", () => ({
     coachConnectionHandles: () => mocks.coachConnectionHandles(),
     coachConnections: () => mocks.coachConnections(),
     coachModels: (handle: string) => mocks.coachModels(handle),
-    scoresheetPickPhotos: () => mocks.scoresheetPickPhotos(),
+    scoresheetPickPhotos: mocks.scoresheetPickPhotos,
     scoresheetPastePhoto: () => mocks.scoresheetPastePhoto(),
     scoresheetTakeDroppedPhotos: (drop: string) => mocks.scoresheetTakeDroppedPhotos(drop),
     scoresheetRead: (read: unknown, opts?: unknown) => mocks.scoresheetRead(read, opts),
@@ -362,6 +362,7 @@ async function addOnePhoto() {
   await act(async () => {
     buttonByText("Scoresheet.Intake.ChoosePhotos").click();
   });
+  expect(mocks.scoresheetPickPhotos).toHaveBeenLastCalledWith("FilePicker.ImagesAndPdf");
 }
 
 test("without a connection shows hint, navigates to AI settings, and takes no drop", async () => {

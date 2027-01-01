@@ -52,7 +52,7 @@ vi.mock("@/platform/errors", async (original) => ({
   logFailureSafely: mocks.logFailureSafely,
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
-vi.mock("@/platform/native", () => ({ warn: vi.fn() }));
+vi.mock("@/platform/native", () => ({ warn: vi.fn(async () => undefined) }));
 vi.mock("@/i18n", async (original) => ({
   ...(await original<typeof import("@/i18n")>()),
   default: {
@@ -335,7 +335,7 @@ test("a retained uncertain failure shows both the do-not-retry notice and import
   await renderCards();
   expect(mocks.notify.mock.calls.map(([notice]) => notice.message)).toEqual([
     english.translation["Home.Accounts.DownloadDurabilityUncertain"],
-    "import failed",
+    "Common.ConfirmationError.unexpected",
   ]);
   expect(mocks.getDatabases).toHaveBeenCalledOnce();
   expect(mocks.notify.mock.invocationCallOrder.at(-1)).toBeLessThan(
@@ -371,7 +371,7 @@ test.each(["event-first", "command-first"])(
     expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
       color: "danger",
       title: "Common.Error",
-      message: "import failed",
+      message: "Common.ConfirmationError.unexpected",
     });
     expect(mocks.acknowledgeAccountCompletion).toHaveBeenCalledOnce();
   },
@@ -601,7 +601,7 @@ test.each([true, false])(
     expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
       color: "danger",
       title: "Common.Error",
-      message: labelled ? "Databases.LoadError.RootMissing" : "native failure",
+      message: labelled ? "Databases.LoadError.RootMissing" : "Common.ConfirmationError.unexpected",
     });
   },
 );
@@ -614,7 +614,7 @@ test.each(["succeeded", "failed"] as const)(
     expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
       color: "danger",
       title: "Common.Error",
-      message: state === "failed" ? "import failed" : "refresh failed",
+      message: state === "failed" ? "Common.ConfirmationError.unexpected" : "refresh failed",
     });
     expect(mocks.logFailureSafely).toHaveBeenCalledTimes(state === "failed" ? 1 : 0);
   },

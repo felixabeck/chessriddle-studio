@@ -845,7 +845,10 @@ describe("EditGameDataModal", () => {
   });
 
   test.each([
-    { category: "io", message: "native text" },
+    {
+      category: "io",
+      message: "The action could not be completed. Please try again.",
+    },
     { category: "invalid-input", message: "native text" },
     {
       category: "stale-game",

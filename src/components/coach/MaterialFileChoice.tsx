@@ -26,6 +26,7 @@ export function useMaterialFileChoice(
   opened: boolean,
   onChosen: (file: ChosenMaterialFile) => void,
 ) {
+  const { t } = useTranslation();
   const errors = useMaterialFileErrorMessages();
   const { reading, cancelling, run, cancel } = useMaterialFileReading();
   const [chosen, setChosen] = useState<{ choice: string; file: ChosenMaterialFile } | null>(null);
@@ -56,7 +57,9 @@ export function useMaterialFileChoice(
         const choice = crypto.randomUUID();
         setError(null);
         try {
-          const file = await tauri.coachChooseMaterialFile(choice, { signal });
+          const file = await tauri.coachChooseMaterialFile(choice, t("FilePicker.Documents"), {
+            signal,
+          });
           if (signal.aborted) return discard(choice);
           hold({ choice, file });
           onChosenRef.current(file);
@@ -67,7 +70,7 @@ export function useMaterialFileChoice(
           if (!signal.aborted && code !== "cancelled") setError(errors[code]);
         }
       }),
-    [errors, hold, run],
+    [errors, hold, run, t],
   );
 
   const remove = useCallback(() => hold(null), [hold]);

@@ -61,7 +61,10 @@ test.each(["labelled", "unlabelled"])("handles %s workspace open rejection", asy
   expect(native.notify).toHaveBeenCalledExactlyOnceWith({
     color: "danger",
     title: "Common.Error",
-    message: outcome === "labelled" ? "Engines.LoadError.RootMissing" : "native failure",
+    message:
+      outcome === "labelled"
+        ? "Engines.LoadError.RootMissing"
+        : "Common.ConfirmationError.unexpected",
   });
 });
 

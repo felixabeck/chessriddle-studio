@@ -31,7 +31,8 @@ vi.mock("@/platform/tauri", () => ({
     reconcileEngineAttachments: mocks.reconcileEngineAttachments,
   },
 }));
-vi.mock("@/components/files/notifyError", () => ({
+vi.mock("@/components/files/notifyError", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/files/notifyError")>()),
   notifyUnlessCancelled: mocks.notifyUnlessCancelled,
   runUnlessCancelled: async (title: string, action: () => Promise<unknown>) => {
     try {

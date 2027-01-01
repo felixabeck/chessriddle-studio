@@ -669,7 +669,7 @@ test("does not attach an image handle when the image picker is cancelled", async
     await Promise.resolve();
   });
 
-  expect(mocks.issueEngineImage).toHaveBeenCalledOnce();
+  expect(mocks.issueEngineImage).toHaveBeenCalledExactlyOnceWith("FilePicker.Images");
   expect(form.setFieldValue).not.toHaveBeenCalled();
   expect(mocks.notify).not.toHaveBeenCalled();
 });

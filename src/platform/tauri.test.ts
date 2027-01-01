@@ -521,7 +521,7 @@ test.each([
             case "coachOpenUsage":
                 return tauri.coachOpenUsage();
             case "scoresheetPickPhotos":
-                return tauri.scoresheetPickPhotos();
+                return tauri.scoresheetPickPhotos("Images and PDF");
             case "scoresheetPastePhoto":
                 return tauri.scoresheetPastePhoto();
             case "scoresheetTakeDroppedPhotos":
@@ -535,13 +535,13 @@ test.each([
             case "coachPastePicture":
                 return tauri.coachPastePicture();
             case "coachChoosePicture":
-                return tauri.coachChoosePicture();
+                return tauri.coachChoosePicture("Images");
             case "coachReadPosition":
                 return tauri.coachReadPosition({} as never);
             case "coachReadBookMoves":
                 return tauri.coachReadBookMoves({} as never);
             case "coachPickDocument":
-                return tauri.coachPickDocument();
+                return tauri.coachPickDocument("Documents");
             case "coachImportPart":
                 return tauri.coachImportPart({} as never);
             case "coachImportCompare":
@@ -551,9 +551,9 @@ test.each([
             case "coachReadTrackingSheetPart":
                 return tauri.coachReadTrackingSheetPart({} as never);
             case "coachAttachMaterialFile":
-                return tauri.coachAttachMaterialFile("material-1");
+                return tauri.coachAttachMaterialFile("material-1", "Documents");
             case "coachChooseMaterialFile":
-                return tauri.coachChooseMaterialFile("choice-1");
+                return tauri.coachChooseMaterialFile("choice-1", "Documents");
             case "coachAttachChosenMaterialFile":
                 return tauri.coachAttachChosenMaterialFile("material-1", "token");
             case "coachRemoveMaterialFile":
@@ -1974,19 +1974,31 @@ describe("tauri command facade", () => {
         mocks.prepareNativeRead.mockResolvedValue({ status: "ok", data: "ticket-file" });
         mocks.coachAttachMaterialFile.mockResolvedValue({ status: "ok", data: { parts: 1 } });
         const signal = new AbortController().signal;
-        await tauri.coachAttachMaterialFile("material-1", { signal });
-        expect(mocks.coachAttachMaterialFile).toHaveBeenCalledWith("material-1", "ticket-file");
+        await tauri.coachAttachMaterialFile("material-1", "Documents", { signal });
+        expect(mocks.coachAttachMaterialFile).toHaveBeenCalledWith(
+            "material-1",
+            "Documents",
+            "ticket-file",
+        );
     });
 
     test("choosing a material file passes the choice, then the read ticket", async () => {
         mocks.prepareNativeRead.mockResolvedValue({ status: "ok", data: "ticket-file" });
         mocks.coachChooseMaterialFile.mockResolvedValue({ status: "ok", data: { parts: 1 } });
         const signal = new AbortController().signal;
-        await tauri.coachChooseMaterialFile("choice-1", { signal });
-        expect(mocks.coachChooseMaterialFile).toHaveBeenCalledWith("choice-1", "ticket-file");
+        await tauri.coachChooseMaterialFile("choice-1", "Documents", { signal });
+        expect(mocks.coachChooseMaterialFile).toHaveBeenCalledWith(
+            "choice-1",
+            "Documents",
+            "ticket-file",
+        );
         // Without a signal the choice is still the command's argument, never read as options.
-        await tauri.coachChooseMaterialFile("choice-1");
-        expect(mocks.coachChooseMaterialFile).toHaveBeenLastCalledWith("choice-1", null);
+        await tauri.coachChooseMaterialFile("choice-1", "Documents");
+        expect(mocks.coachChooseMaterialFile).toHaveBeenLastCalledWith(
+            "choice-1",
+            "Documents",
+            null,
+        );
     });
 
     test("a signal reserves a ticket and passes it outside positional arguments", async () => {

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BookInfo } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { errorUnlessCancelled, isMissingOrReplacedFile, normalizeError } from "@/platform/errors";
+import { errorUnlessCancelled, isMissingOrReplacedFile } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { forgetRecentBookAtom } from "@/state/atoms";
 import {
@@ -18,13 +18,14 @@ import type { TabBook } from "@/state/workspaceTypes";
 import { effectivePage } from "@/utils/book";
 import { pickBook } from "@/utils/openBook";
 import type { Tab } from "@/utils/tabs";
+import { bookFailureMessage } from "./bookFailure";
 import { BookPages } from "./BookPages";
 
 type InfoState =
   | { status: "loading" }
   | { status: "ready"; info: BookInfo }
   | { status: "unavailable" }
-  | { status: "failed"; message: string };
+  | { status: "failed"; error: unknown };
 
 /**
  * The Book panel: the chess book open in this tab beside its board (feedback sheet row 2). It reads
@@ -67,9 +68,7 @@ function BookReader({
       (error: unknown) => {
         if (controller.signal.aborted || errorUnlessCancelled(error) === null) return;
         setInfoState(
-          isMissingOrReplacedFile(error)
-            ? { status: "unavailable" }
-            : { status: "failed", message: normalizeError(error).message },
+          isMissingOrReplacedFile(error) ? { status: "unavailable" } : { status: "failed", error },
         );
       },
     );
@@ -106,7 +105,8 @@ function BookReader({
           : current,
       );
     } catch (error) {
-      if (!controller.signal.aborted) notifyUnlessCancelled(t("Common.Error"), error);
+      if (!controller.signal.aborted)
+        notifyUnlessCancelled(t("Common.Error"), error, undefined, t("Book.Unreadable"));
     }
   }, [book.handle, forgetRecentBook, setTab, t, tab.value]);
 
@@ -142,7 +142,7 @@ function BookReader({
     return (
       <Stack p="md" gap="xs" data-testid="book-failed">
         <Text size="sm" c="danger" role="alert">
-          {infoState.message}
+          {bookFailureMessage(infoState.error, t)}
         </Text>
         <Group>
           <Button

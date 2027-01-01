@@ -786,7 +786,7 @@ export default function NewTabHome({ id }: { id: string }) {
           try {
             openBook(await pickBookForTab(store));
           } catch (error) {
-            notifyUnlessCancelled(t("Common.Error"), error);
+            notifyUnlessCancelled(t("Common.Error"), error, undefined, t("Book.Unreadable"));
           }
         },
       },

@@ -21,7 +21,7 @@ import { DiscardQuestion } from "@/components/common/DiscardQuestion";
 import SettingsSelect from "@/components/settings/SettingsSelect";
 import { useImportErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { notebookErrorCode } from "@/platform/coach";
-import { normalizeError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import { tauri } from "@/platform/tauri";
 import {
   partsToReadAgain,
@@ -505,7 +505,7 @@ function MatchingStep({ state, onRetry }: { state: MatchState; onRetry: () => vo
       <Text size="sm" c="danger" role="alert">
         {state.stage === "notes"
           ? `${t("Coach.GameImport.NotesFailed")}${formatNotebookFailureDetail(t, code)}`
-          : `${t("Coach.GameImport.ListingFailed")} ${normalizeError(state.error).message}`}
+          : `${t("Coach.GameImport.ListingFailed")} ${failureSentence(state.error, t, "database") ?? ""}`}
       </Text>
       {!fatal && (
         <Group>

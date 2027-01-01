@@ -61,6 +61,7 @@ export function useMaterialFiles({
   materials: readonly TrainingMaterial[] | null;
   onChanged: () => void;
 }): { actionsOf: (materialId: string) => MaterialFileActions; reader: ReactNode } {
+  const { t } = useTranslation();
   const showError = useShowMaterialFileError();
   const { readings, run, cancel } = useMaterialFileReadings();
   // The last opened file stays while its reader closes.
@@ -88,7 +89,7 @@ export function useMaterialFiles({
   const attach = (materialId: string) =>
     run(materialId, async (signal) => {
       try {
-        await tauri.coachAttachMaterialFile(materialId, { signal });
+        await tauri.coachAttachMaterialFile(materialId, t("FilePicker.Documents"), { signal });
       } catch (cause) {
         if (mountedRef.current && !signal.aborted) showError(cause);
       }

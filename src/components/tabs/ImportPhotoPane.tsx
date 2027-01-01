@@ -185,8 +185,8 @@ function ImportPhotoPane({
   );
 
   const handleChoosePhotos = useCallback(
-    () => runIntake(() => tauri.scoresheetPickPhotos()),
-    [runIntake],
+    () => runIntake(() => tauri.scoresheetPickPhotos(t("FilePicker.ImagesAndPdf"))),
+    [runIntake, t],
   );
 
   const handlePastePhoto = useCallback(async () => {

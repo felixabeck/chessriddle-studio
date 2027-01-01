@@ -2,12 +2,15 @@ import { notifications } from "@mantine/notifications";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import i18n from "@/i18n";
 import { catalogueI18n } from "@/tests/catalogues";
-import { markErrorReported } from "@/platform/errors";
+import { markErrorReported, normalizeError } from "@/platform/errors";
+import { bookFailureMessage } from "@/components/panels/book/bookFailure";
 import {
+    failureSentence,
     inlineFailureMessage,
     notifyListenerError,
     notifyUnlessCancelled,
     runUnlessCancelled,
+    withLead,
 } from "./notifyError";
 
 const fallbackTranslation = vi.mocked(i18n.t).getMockImplementation()!;
@@ -21,6 +24,96 @@ for (const locale of ["en-US", "de-DE"] as const) {
         });
         afterEach(() => {
             vi.mocked(i18n.t).mockImplementation(fallbackTranslation);
+        });
+
+        const backend = (category: string, message: string, detail: object = {}) => ({
+            tag: "backend-error",
+            category,
+            message,
+            ...detail,
+        });
+
+        test.each([
+            [backend("io", "I/O failure"), "Common.ConfirmationError.unexpected"],
+            [backend("database", "database failure"), "Common.ConfirmationError.unexpected"],
+            [backend("platform", "platform failure"), "Common.ConfirmationError.unexpected"],
+            [backend("permission", "I/O failure"), "Files.Refusal.Permission"],
+            [
+                backend("missing-resource", "I/O failure", { missingEntry: true }),
+                "Files.Refusal.Unavailable",
+            ],
+            [
+                backend("durability", "Committed but durability uncertain: x"),
+                "Common.DurabilityUncertain",
+            ],
+        ])("a label is replaced by a sentence and goes to the log: %j", (payload, key) => {
+            notifyUnlessCancelled("Error", payload);
+            expect(catalogue.t(key)).not.toBe(key);
+            expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ message: catalogue.t(key) }),
+            );
+            expect(failureSentence(payload)).toBe(catalogue.t(key));
+            expect(logWarn).toHaveBeenCalledExactlyOnceWith(
+                expect.stringContaining(`${payload.category}: ${payload.message}`),
+            );
+        });
+
+        test.each([
+            backend("invalid-input", "Invalid input: the name is too long"),
+            backend("missing-resource", "The file was moved to the trash"),
+            { category: "validation", message: "Ein Satz des Renderers" },
+        ])("a specific text passes unchanged and is not logged: %j", (error) => {
+            notifyUnlessCancelled("Error", error);
+            expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ message: error.message }),
+            );
+            expect(logWarn).not.toHaveBeenCalled();
+        });
+
+        test("the refused merge of players who met has its own sentence", () => {
+            const key = "Databases.Settings.MergePlayers.FacedEachOther";
+            notifyUnlessCancelled(
+                "Error",
+                backend("conflict", "These players cannot be merged", {
+                    playersFacedEachOther: true,
+                }),
+            );
+            expect(catalogue.t(key)).not.toBe(key);
+            expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ message: catalogue.t(key) }),
+            );
+        });
+
+        test("a lead stays before the sentence wherever the failure is shown later", () => {
+            const lead = catalogue.t("FileFreshness.AppendMayHaveBeenAdded");
+            for (const [payload, cause] of [
+                // "Please try again" would contradict the lead, so a label adds nothing.
+                [backend("io", "I/O failure"), ""],
+                [backend("database", "x", { databaseDiskFull: true }), "Common.DiskFull"],
+                [backend("durability", "Committed but x"), "Common.DurabilityUncertain"],
+                [backend("permission", "I/O failure"), "Files.Refusal.Permission"],
+                [
+                    backend("missing-resource", "I/O failure", { missingEntry: true }),
+                    "Files.Refusal.Unavailable",
+                ],
+                [backend("invalid-input", "Invalid input: header"), "Invalid input: header"],
+            ] as const) {
+                vi.mocked(notifications.show).mockClear();
+                const expected = cause ? `${lead} ${catalogue.t(cause)}` : lead;
+                const error = withLead(normalizeError(payload), lead);
+                expect(failureSentence(error)).toBe(expected);
+                notifyUnlessCancelled("Error", error, "files", "fallback");
+                expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ message: expected }),
+                );
+            }
+        });
+
+        test("a book that cannot be read is named in the player's language", () => {
+            expect(
+                bookFailureMessage(backend("parsing", "the book could not be read"), catalogue.t),
+            ).toBe(catalogue.t("Book.Unreadable"));
+            expect(catalogue.t("Book.Unreadable")).not.toBe("Book.Unreadable");
         });
 
         test("inline failures map known errors without exposing diagnostics or notifying", () => {
@@ -259,6 +352,11 @@ for (const locale of ["en-US", "de-DE"] as const) {
     });
 }
 
+const logWarn = vi.hoisted(() => vi.fn(async (_message: string) => undefined));
+vi.mock("@/platform/native", async (original) => ({
+    ...(await original<typeof import("@/platform/native")>()),
+    warn: logWarn,
+}));
 vi.mock("@mantine/notifications", () => ({
     notifications: { show: vi.fn() },
 }));
@@ -273,6 +371,7 @@ vi.mock("@/i18n", async (original) => ({
 
 afterEach(() => {
     vi.mocked(notifications.show).mockClear();
+    logWarn.mockClear();
 });
 
 test.each([undefined, null, new Error("Cancellation")])(
@@ -390,7 +489,7 @@ test("only explicitly marked errors skip notification, without changing equivale
     expect(notifications.show).toHaveBeenCalledExactlyOnceWith({
         color: "danger",
         title: "Common.Error",
-        message: otherFailure.message,
+        message: "Common.ConfirmationError.unexpected",
     });
     notifyUnlessCancelled("Common.Error", otherFailure, "engine");
     expect(notifications.show).toHaveBeenCalledTimes(2);
@@ -433,7 +532,7 @@ test("a caller's fallback replaces the backend label but never more specific gui
     expect(notifications.show).toHaveBeenCalledTimes(5);
     notifyUnlessCancelled("Error", io, "files", "");
     expect(notifications.show).toHaveBeenLastCalledWith(
-        expect.objectContaining({ message: "I/O failure" }),
+        expect.objectContaining({ message: "Common.ConfirmationError.unexpected" }),
     );
 });
 

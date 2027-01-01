@@ -304,7 +304,7 @@ describe("the Book panel", () => {
   test("other failures show the message with Try again", async () => {
     mocks.bookInfo.mockRejectedValueOnce(new Error("damaged")).mockResolvedValueOnce(info(2));
     await show();
-    expect(query("book-failed")).not.toBeNull();
+    expect(query("book-failed")?.textContent).toContain("Book.Unreadable");
     const button = [...document.querySelectorAll("button")].find(
       (b) => b.textContent === "Book.TryAgain",
     )!;
@@ -329,6 +329,7 @@ describe("the Book panel", () => {
     mocks.bookRenderPage.mockRejectedValueOnce(new Error("damaged"));
     await show();
     expect(mocks.bookRenderPage).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Book.Unreadable");
     const retry = [...document.querySelectorAll("button")].find(
       (b) => b.textContent === "Book.TryAgain",
     )!;
@@ -390,7 +391,7 @@ describe("the Book panel", () => {
     mocks.bookRecognizeRegion.mockRejectedValueOnce(new Error("damaged"));
     await drag();
     expect(mocks.bookRecognizeRegion).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).toContain("damaged");
+    expect(document.body.textContent).toContain("Book.Unreadable");
     mocks.bookRecognizeRegion.mockRejectedValueOnce(missing);
     await drag();
     expect(query("book-unavailable")).not.toBeNull();
@@ -1152,7 +1153,7 @@ describe("the Book panel", () => {
       await type("ddd");
       await settle();
       expect(document.querySelector('[role="search"] [role="alert"]')!.textContent).toContain(
-        "damaged",
+        "Book.Unreadable",
       );
       mocks.bookSearch.mockRejectedValueOnce(missing);
       await type("eee");
@@ -1217,7 +1218,7 @@ describe("the Book panel", () => {
       await act(async () => button("Book.Contents.Title").click());
       await act(async () => {});
       const dialog = () => document.querySelector('[role="dialog"]')!;
-      expect(dialog().textContent).toContain("damaged");
+      expect(dialog().textContent).toContain("Book.Unreadable");
       await act(async () => dialog().querySelector("button")!.click());
       await act(async () => {});
       expect(dialog().textContent).toContain("Book.Contents.Empty");

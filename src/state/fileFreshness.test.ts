@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import i18n from "@/i18n";
 import {
     changedDuringCheck,
     getFileFreshness,
@@ -352,6 +353,7 @@ test.each(["conflict", "unavailable"] as const)(
 
 test("an unchanged generic poll rejection leaves an unverified epoch untouched", async () => {
     vi.useFakeTimers();
+    vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
     const tab = fileTab("poll-same-error", "file-same-error");
     setFileFreshness(tab.value, "verified", { verifiedRevision: "r1" });
     const error = { tag: "backend-error", category: "io", message: "stat failed" };
@@ -364,7 +366,10 @@ test("an unchanged generic poll rejection leaves an unverified epoch untouched",
 
     await vi.advanceTimersByTimeAsync(2_000);
     const firstRejection = getFileFreshness(tab.value);
-    expect(firstRejection).toMatchObject({ state: "unverified", errorMessage: "stat failed" });
+    expect(firstRejection).toMatchObject({
+        state: "unverified",
+        errorMessage: "Common.ConfirmationError.unexpected",
+    });
 
     await vi.advanceTimersByTimeAsync(2_000);
 
@@ -375,6 +380,7 @@ test("an unchanged generic poll rejection leaves an unverified epoch untouched",
 
 test("an overdue poll rejection changes the tab to unverified with its error", async () => {
     vi.useFakeTimers();
+    vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
     const tab = fileTab("poll-overdue-rejected", "file-overdue-rejected");
     setFileFreshness(tab.value, "overdue");
     const revision = vi.fn<() => Promise<string>>().mockRejectedValue({
@@ -392,7 +398,7 @@ test("an overdue poll rejection changes the tab to unverified with its error", a
 
     expect(getFileFreshness(tab.value)).toMatchObject({
         state: "unverified",
-        errorMessage: "stat still fails",
+        errorMessage: "Common.ConfirmationError.unexpected",
         epoch: 2,
     });
     stop();

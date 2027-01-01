@@ -246,13 +246,15 @@ describe("MaterialFileLine", () => {
   test("reads with Cancel and holds the actions until the command settles", async () => {
     const call = deferred<MaterialFileInfo>();
     let signal: AbortSignal | undefined;
-    mocks.attach.mockImplementation((_id: string, options: { signal: AbortSignal }) => {
-      signal = options.signal;
-      return call.promise;
-    });
+    mocks.attach.mockImplementation(
+      (_id: string, _filter: string, options: { signal: AbortSignal }) => {
+        signal = options.signal;
+        return call.promise;
+      },
+    );
     render({});
     act(() => byTestId("training-material-file-attach")?.click());
-    expect(mocks.attach).toHaveBeenCalledWith("m1", expect.anything());
+    expect(mocks.attach).toHaveBeenCalledWith("m1", "FilePicker.Documents", expect.anything());
     expect(byTestId("training-material-file-reading")?.textContent).toContain(
       "Coach.Training.Materials.File.Reading",
     );
@@ -286,10 +288,12 @@ describe("MaterialFileLine", () => {
 
   test("cancels the read's ticket when the view goes away", () => {
     let signal: AbortSignal | undefined;
-    mocks.attach.mockImplementation((_id: string, options: { signal: AbortSignal }) => {
-      signal = options.signal;
-      return new Promise(() => undefined);
-    });
+    mocks.attach.mockImplementation(
+      (_id: string, _filter: string, options: { signal: AbortSignal }) => {
+        signal = options.signal;
+        return new Promise(() => undefined);
+      },
+    );
     render({});
     act(() => byTestId("training-material-file-attach")?.click());
     expect(signal?.aborted).toBe(false);

@@ -3,7 +3,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { normalizeError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
 import type { BlockingTab, QuitSaveOutcome } from "@/state/quitGate";
 import { tabLabelWithFile } from "@/utils/tabs";
@@ -66,7 +66,7 @@ function QuitConfirmModal({
           }),
         );
     } catch (error) {
-      setSaveMessage(normalizeError(error).message);
+      setSaveMessage(failureSentence(error, t) ?? null);
     } finally {
       setSavePending(false);
     }

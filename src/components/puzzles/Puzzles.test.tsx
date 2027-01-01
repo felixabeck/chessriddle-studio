@@ -3006,7 +3006,7 @@ test("a still-owned first wrong metadata failure reports once without losing ela
   expect(storedPuzzles()[0].completion).toBe("incorrect");
   expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
     title: "Common.Error",
-    message: "owned wrong metadata failed",
+    message: "Common.ConfirmationError.unexpected",
     color: "danger",
   });
   await humanMove("d7", "d5");
@@ -3238,7 +3238,15 @@ test.each(["resolve", "error"] as const)(
     expect(mocks.playSound).toHaveBeenCalledOnce();
     expect(mocks.notificationShow.mock.calls).toEqual(
       outcome === "error"
-        ? [[{ title: "Common.Error", message: "owned metadata failed", color: "danger" }]]
+        ? [
+            [
+              {
+                title: "Common.Error",
+                message: "Common.ConfirmationError.unexpected",
+                color: "danger",
+              },
+            ],
+          ]
         : [],
     );
   },
@@ -5732,7 +5740,9 @@ test.each(["workspace", "listing"] as const)(
         expect(mocks.notificationShow).toHaveBeenCalledWith({
           color: "danger",
           title: "Common.Error",
-          message: labelled ? "Puzzle.LoadError.RootMissing" : "native failure",
+          message: labelled
+            ? "Puzzle.LoadError.RootMissing"
+            : "Common.ConfirmationError.unexpected",
         }),
       );
       expect(document.querySelector('[data-testid="puzzle-database-count"]')?.textContent).toBe(
@@ -5794,7 +5804,9 @@ test.each(["permission", "child", "cancellation"] as const)(
                 color: "danger",
                 title: "Common.Error",
                 message:
-                  outcome === "permission" ? "Puzzle.LoadError.RootPermission" : "I/O failure",
+                  outcome === "permission"
+                    ? "Puzzle.LoadError.RootPermission"
+                    : "Files.Refusal.Permission",
               },
             ],
           ],
@@ -5844,7 +5856,7 @@ test("reports a current theme database failure without showing the unavailable a
   await renderPuzzles();
   await vi.waitFor(() => {
     expect(mocks.notificationShow).toHaveBeenCalledWith(
-      expect.objectContaining({ color: "danger", message: "no such table: themes" }),
+      expect.objectContaining({ color: "danger", message: "Common.ConfirmationError.unexpected" }),
     );
   });
   expect(outdatedAlert()).toBeUndefined();
@@ -5915,7 +5927,7 @@ test("reports a current puzzle request failure", async () => {
   });
   await vi.waitFor(() =>
     expect(mocks.notificationShow).toHaveBeenCalledWith(
-      expect.objectContaining({ color: "danger", message: "puzzle query failed" }),
+      expect.objectContaining({ color: "danger", message: "Common.ConfirmationError.unexpected" }),
     ),
   );
   expect(document.querySelector('[data-testid="puzzle-state"]')?.getAttribute("data-count")).toBe(
@@ -7022,7 +7034,7 @@ test("Progressive reports another failure at once and asks nothing more for a re
   await newPuzzle();
   expect(mocks.getPuzzle).toHaveBeenCalledOnce();
   expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ message: "puzzle query failed" }),
+    expect.objectContaining({ message: "Common.ConfirmationError.unexpected" }),
   );
 
   mocks.getPuzzle.mockClear();

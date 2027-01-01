@@ -3,7 +3,7 @@ import { useAtom, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { currentTabAtom, tabsAtom, updateTabById } from "@/state/atoms";
-import { normalizeError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import type { TreeStore } from "@/state/store/tree";
 import {
   isDraftGameOrigin,
@@ -116,7 +116,7 @@ function ConfirmChangesModal({
           );
         }
       } catch (error) {
-        setSaveMessage(normalizeError(error).message);
+        setSaveMessage(failureSentence(error, t) ?? null);
       } finally {
         setSavePending(false);
       }
@@ -153,7 +153,7 @@ function ConfirmChangesModal({
       return;
     }
     if (typeof result === "object" && result.status === "failed") {
-      setSaveMessage(result.error.message);
+      setSaveMessage(failureSentence(result.error, t) ?? null);
     }
     setSavePending(false);
   }

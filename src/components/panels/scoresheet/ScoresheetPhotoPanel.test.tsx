@@ -57,7 +57,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/platform/tauri", () => ({
   tauri: {
-    scoresheetPickPhotos: () => mocks.scoresheetPickPhotos(),
+    scoresheetPickPhotos: mocks.scoresheetPickPhotos,
     scoresheetStorePhotos: (photos: string[]) => mocks.scoresheetStorePhotos(photos),
     scoresheetReadPhotos: (ids: string[], opts?: { signal?: AbortSignal }) =>
       mocks.scoresheetReadPhotos(ids, opts),
@@ -1069,7 +1069,7 @@ test("Load photo again resets loading state when tabId changes mid-pick so the n
   await act(async () => {
     loadButton().click();
   });
-  expect(mocks.scoresheetPickPhotos).toHaveBeenCalledTimes(1);
+  expect(mocks.scoresheetPickPhotos).toHaveBeenCalledExactlyOnceWith("FilePicker.ImagesAndPdf");
 
   // Switch to tab-mid-b while tab-mid-a's pick is still in flight.
   await renderPanel(storeB, "tab-mid-b");

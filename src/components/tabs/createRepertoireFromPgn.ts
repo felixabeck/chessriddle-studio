@@ -4,19 +4,14 @@ import type { getDefaultStore } from "jotai";
 import type { FileWorkspaceHandle } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
 import { durabilityUncertainMessage } from "@/components/common/ConfirmModal";
-import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { failureSentence, notifyUnlessCancelled } from "@/components/files/notifyError";
 import {
     createFileErrorMessage,
     filesMutationErrorMessage,
     pgnBatchRefusalMessage,
     type CreateFileStage,
 } from "@/components/files/workspaceError";
-import {
-    errorUnlessCancelled,
-    normalizeError,
-    safeFailureContext,
-    warnSafely,
-} from "@/platform/errors";
+import { errorUnlessCancelled, safeFailureContext, warnSafely } from "@/platform/errors";
 import {
     prospectiveDocument,
     type RepertoireColor,
@@ -43,7 +38,7 @@ import type { WorkspaceListingCache } from "@/utils/workspaceListing";
 /** Maps a PGN source or read error to a translated user-facing message. */
 export function repertoireImportErrorMessage(error: unknown, t: TFunction): string {
     if (!(error instanceof RepertoireImportError)) {
-        return normalizeError(error).message;
+        return failureSentence(error, t, "files") ?? "";
     }
     switch (error.code) {
         case "too-many-games":
@@ -57,7 +52,7 @@ export function repertoireImportErrorMessage(error: unknown, t: TFunction): stri
         case "no-usable-games":
             return t("Repertoire.Import.Error.NoUsableGames");
         case "io":
-            return error.message;
+            return failureSentence(error.cause ?? error, t, "files") ?? "";
     }
 }
 

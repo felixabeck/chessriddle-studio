@@ -5,6 +5,7 @@ import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { RepertoireGamesView } from "@/components/panels/practice/RepertoireGamesView";
 import { normalizeError, type AppError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import {
   changedDuringCheck,
   getFileFreshness,
@@ -158,12 +159,12 @@ export default function TreeTabGate({
   const reportUnreadable = useCallback(
     (error: AppError) => {
       if (isUnavailableFileError(error)) {
-        setFileFreshness(tabId, "unavailable", { errorMessage: error.message });
+        setFileFreshness(tabId, "unavailable", { errorMessage: failureSentence(error, t) ?? null });
       } else {
-        setPanelError(error.message);
+        setPanelError(failureSentence(error, t) ?? null);
       }
     },
-    [tabId, setPanelError],
+    [tabId, setPanelError, t],
   );
 
   useEffect(() => {
@@ -240,17 +241,17 @@ export default function TreeTabGate({
           const document = await leaseRef.current!.refresh();
           if (!actionIsCurrent(signal)) return false;
           if (document.status !== "ready") {
-            setPanelError(document.error.message);
+            setPanelError(failureSentence(document.error, t) ?? null);
             return false;
           }
           syncGameCount(document);
           return await install(document, signal);
         } catch (error) {
-          if (actionIsCurrent(signal)) setPanelError(normalizeError(error).message);
+          if (actionIsCurrent(signal)) setPanelError(failureSentence(error, t) ?? null);
           return false;
         }
       }),
-    [runAction, actionIsCurrent, install, syncGameCount, setPanelError],
+    [runAction, actionIsCurrent, install, syncGameCount, setPanelError, t],
   );
 
   const appendAsNewGame = useSaveAsNewGame({

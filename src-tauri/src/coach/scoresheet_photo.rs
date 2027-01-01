@@ -559,11 +559,12 @@ pub(crate) fn clear_window_dropped_photos(state: &crate::StudioState, window: &s
 /// into at most 4 scoresheet images.
 pub(crate) async fn pick_photos(
     app: tauri::AppHandle,
+    filter_name: String,
     state: &crate::StudioState,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     pick_photos_with(
         state,
-        move || pick_files(&app, "Images and PDF", &PICKER_EXTENSIONS),
+        move || pick_files(&app, &filter_name, &PICKER_EXTENSIONS),
         SCORESHEET_BATCH,
     )
     .await
@@ -573,11 +574,12 @@ pub(crate) async fn pick_photos(
 /// the chosen files into the pictures of a question; the rest are counted as skipped.
 pub(crate) async fn pick_chat_pictures(
     app: tauri::AppHandle,
+    filter_name: String,
     state: &crate::StudioState,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     pick_photos_with(
         state,
-        move || pick_files(&app, "Images", &PICTURE_PICKER_EXTENSIONS),
+        move || pick_files(&app, &filter_name, &PICTURE_PICKER_EXTENSIONS),
         CHAT_BATCH,
     )
     .await
@@ -674,12 +676,13 @@ where
 /// most [`MAX_PICTURE_LONG_EDGE`] on its long edge. A dismissed picker is `Cancelled`.
 pub(crate) async fn pick_picture(
     app: tauri::AppHandle,
+    filter_name: String,
     state: &crate::StudioState,
 ) -> Result<ScoresheetPhoto, CoachError> {
     pick_picture_with(state, move || {
         app.dialog()
             .file()
-            .add_filter("Images", &PICTURE_PICKER_EXTENSIONS)
+            .add_filter(filter_name, &PICTURE_PICKER_EXTENSIONS)
             .blocking_pick_file()
             .map(tauri_plugin_dialog::FilePath::into_path)
     })

@@ -272,7 +272,9 @@ describe("the two ways in", () => {
     mocks.coachPickDocument.mockResolvedValue(document);
     await show();
     await click("note-import-choose-file");
-    expect(mocks.coachPickDocument).toHaveBeenCalledWith({ signal: expect.any(AbortSignal) });
+    expect(mocks.coachPickDocument).toHaveBeenCalledWith("FilePicker.Documents", {
+      signal: expect.any(AbortSignal),
+    });
     expect(query("note-import-file")?.textContent).toContain("Schach-Training.docx");
     expect(query("note-import-file-cut")).toBeNull();
     expect(query("note-import-summary")?.textContent).toBe(
@@ -365,7 +367,7 @@ describe("the two ways in", () => {
   test("closing the dialog while the picker is open ends the read through its signal", async () => {
     let signal: AbortSignal | undefined;
     mocks.coachPickDocument.mockImplementation(
-      (options: { signal: AbortSignal }) =>
+      (_filter: string, options: { signal: AbortSignal }) =>
         new Promise(() => {
           signal = options.signal;
         }),

@@ -824,7 +824,7 @@ for (const surface of [
         await expect(retry).toBeVisible();
         const coverageNotification = page
             .locator(".mantine-Notification-root")
-            .filter({ hasText: "Repertoire coverage query failed" });
+            .filter({ hasText: "The action could not be completed. Please try again." });
         await expect(coverageNotification).toHaveCount(1);
         await expect(coverageNotification).toBeVisible();
         await coverageNotification.locator(".mantine-Notification-closeButton").click();

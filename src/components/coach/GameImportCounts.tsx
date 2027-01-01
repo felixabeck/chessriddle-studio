@@ -1,6 +1,6 @@
 import { List, Paper, Stack, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
-import { normalizeError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import {
   type HistoryCounts,
   type HistoryReadError,
@@ -15,7 +15,7 @@ export function formatHistoryReadError(
 ): string {
   if (error.kind === "missing") return t("Databases.Game.NoLongerExists");
   if (error.kind === "notStorable") return t("Coach.GameImport.NotStorable");
-  return normalizeError(error.error).message;
+  return failureSentence(error.error, t, "database") ?? "";
 }
 
 /** How many games were looked at and why games were left out (H1). */

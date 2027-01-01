@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { FolderStatus, FolderSwitchGrant, FolderSwitchMode } from "@/bindings";
 import { useProgress } from "@/hooks/useProgress";
 import { normalizeError } from "@/platform/errors";
+import { failureSentence } from "@/components/files/notifyError";
 import { tauri } from "@/platform/tauri";
 import AppModal from "../common/AppModal";
 import {
@@ -66,7 +67,7 @@ function FolderSwitchModal({
       await tauri.cancelFolderSwitch(grant);
     } catch (error) {
       setStopping(false);
-      setErrorMessage(normalizeError(error).message);
+      setErrorMessage(failureSentence(error, t) ?? null);
     }
   }
 
@@ -106,10 +107,7 @@ function FolderSwitchModal({
         void tauri.cancelFolderSwitch(grant).catch(() => undefined);
         return;
       }
-      const message = normalized.folderSwitch
-        ? folderSwitchFailureMessage(normalized.folderSwitch, t)
-        : normalized.message;
-      setErrorMessage(message);
+      setErrorMessage(failureSentence(normalized, t) ?? null);
     } finally {
       setPendingMode(null);
       setStopping(false);

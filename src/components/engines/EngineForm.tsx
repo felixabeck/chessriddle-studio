@@ -125,7 +125,7 @@ export default function EngineForm({
           void runOwned(async (owner, draft) => {
             await draft.issue(
               "image",
-              () => tauri.issueEngineImage(),
+              () => tauri.issueEngineImage(t("FilePicker.Images")),
               (imageHandle, isCurrent) => {
                 if (owner.active && isCurrent()) form.setFieldValue("imageHandle", imageHandle);
               },

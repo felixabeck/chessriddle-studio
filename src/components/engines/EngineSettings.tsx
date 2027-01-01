@@ -26,7 +26,11 @@ import { useTranslation } from "react-i18next";
 import { match, P } from "ts-pattern";
 import DraftNumberInput from "@/components/common/DraftNumberInput";
 import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
-import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/notifyError";
+import {
+  failureSentence,
+  notifyUnlessCancelled,
+  runUnlessCancelled,
+} from "@/components/files/notifyError";
 import { enginesAtom } from "@/state/atoms";
 import type { EngineOwnerSaveReceipt } from "@/state/engineOwnerStorage";
 import { useEngineEditDraft } from "./engineEditDraft";
@@ -34,7 +38,6 @@ import { useEngineConfig } from "./useEngineConfig";
 import { AttachedEngineResources } from "./AttachedEngineResources";
 import { type EngineAttachmentDraft, replaceEngineById } from "./engineAttachments";
 import { EngineColorPicker } from "./EngineColorPicker";
-import { engineFileFailureMessage } from "./engineFileFailure";
 import { useEngineAttachments } from "./useEngineAttachments";
 import {
   isEngineLogFileOptionName,
@@ -418,9 +421,7 @@ export default function EngineSettings({
         {configFailure && (
           <Alert icon={<AlertCircle size="1rem" />} title={t("Common.Error")} color="danger">
             <Stack gap="xs" align="start">
-              <Text inherit>
-                {engineFileFailureMessage(t, configFailure) ?? configFailure.message}
-              </Text>
+              <Text inherit>{failureSentence(configFailure, t, "engine")}</Text>
               {configFailure.engineProgramUnavailable && (
                 <Button size="xs" variant="default" onClick={() => setUpgradeOpened(true)}>
                   {t("Engines.Upgrade.Title")}

@@ -528,11 +528,11 @@ vi.mock("./EvalListener", () => ({ default: () => null }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const hotkeys = vi.mocked(useHotkeyList);
 
-function expectNotification(error: AppError) {
+function expectNotification(error: AppError, shown = error.message) {
   expect(mocks.showNotification).toHaveBeenCalledWith({
     color: "danger",
     title: "Common.Error",
-    message: error.message,
+    message: shown,
   });
   expect(
     mocks.notifyUnlessCancelled.mock.calls.map(([, cause]) => normalizeError(cause)),
@@ -2380,6 +2380,7 @@ describe("BoardAnalysis", () => {
   });
 
   test("a null append stamp reports a failed game-count refresh", async () => {
+    vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
     mocks.writeGame.mockResolvedValueOnce({ stamp: null, revision: null });
     mocks.countPgnGames.mockRejectedValueOnce({
       tag: "backend-error",
@@ -2401,11 +2402,14 @@ describe("BoardAnalysis", () => {
       gameNumber: 1,
       file: { numGames: 3 },
     });
-    expectNotification({
-      category: "unexpected",
-      backendCategory: "io",
-      message: "Could not refresh the PGN game count",
-    });
+    expectNotification(
+      {
+        category: "unexpected",
+        backendCategory: "io",
+        message: "Could not refresh the PGN game count",
+      },
+      "Common.ConfirmationError.unexpected",
+    );
     expectNotification({
       category: "applied-despite-error",
       message: "FileFreshness.AddGameMayHaveBeenAdded",
@@ -2413,6 +2417,7 @@ describe("BoardAnalysis", () => {
   });
 
   test("a failed count refresh after StaleGame reports that typed error without changing count", async () => {
+    vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
     mocks.writeGame.mockRejectedValueOnce({
       tag: "backend-error",
       category: "stale-game",
@@ -2438,11 +2443,14 @@ describe("BoardAnalysis", () => {
       gameNumber: 1,
       file: { numGames: 3 },
     });
-    expectNotification({
-      category: "unexpected",
-      backendCategory: "io",
-      message: "Could not refresh the PGN game count",
-    });
+    expectNotification(
+      {
+        category: "unexpected",
+        backendCategory: "io",
+        message: "Could not refresh the PGN game count",
+      },
+      "Common.ConfirmationError.unexpected",
+    );
     expect(mocks.showNotification).not.toHaveBeenCalledWith({
       color: "danger",
       title: "Common.Error",
@@ -2469,6 +2477,7 @@ describe("BoardAnalysis", () => {
     expectNotification({
       category: "unexpected",
       message: "FileFreshness.AddGameMayHaveBeenAdded durability uncertain",
+      translated: true,
     });
   });
 
@@ -2834,6 +2843,7 @@ describe("BoardAnalysis", () => {
   test.each(["io", "resource-limit", "cancellation"] as const)(
     "production autosave presents current-owner %s failures and preserves newer dirty edits",
     async (category) => {
+      vi.spyOn(i18n, "t").mockImplementation(((key: string) => key) as typeof i18n.t);
       let rejectWrite!: (reason: unknown) => void;
       const failure = {
         tag: "backend-error",
@@ -2881,7 +2891,8 @@ describe("BoardAnalysis", () => {
                 {
                   color: "danger",
                   title: "Common.Error",
-                  message: "Autosave failed",
+                  message:
+                    category === "io" ? "Common.ConfirmationError.unexpected" : "Autosave failed",
                 },
               ],
             ],

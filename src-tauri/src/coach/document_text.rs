@@ -230,15 +230,17 @@ where
 }
 
 /// The native picker for one file with the given endings (list every ending in lower and upper
-/// case: GTK filters are case-sensitive); blocking, so run it through [`pick_and_run`].
+/// case: GTK filters are case-sensitive), shown under the translated `filter_name`; blocking, so run
+/// it through [`pick_and_run`].
 pub(crate) fn pick_one_file(
     app: &tauri::AppHandle,
+    filter_name: &str,
     extensions: &[&str],
 ) -> Option<Result<PathBuf, impl Send + 'static>> {
     use tauri_plugin_dialog::DialogExt as _;
     app.dialog()
         .file()
-        .add_filter("Documents", extensions)
+        .add_filter(filter_name, extensions)
         .blocking_pick_file()
         .map(tauri_plugin_dialog::FilePath::into_path)
 }

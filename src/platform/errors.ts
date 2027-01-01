@@ -43,6 +43,10 @@ export type AppError = {
     progress_generation?: string;
     folderSwitch?: FolderSwitchFailure;
     pgnBatch?: PgnBatchRefusal;
+    playersFacedEachOther?: true;
+    missingEntry?: true;
+    /** `message` is finished copy in the player's language: it is shown as it is, and nothing replaces it. */
+    translated?: true;
 };
 
 const reportedErrors = new WeakSet<object>();
@@ -305,6 +309,8 @@ export function normalizeError(error: unknown): AppError {
             ...(error.rootFailure == null ? {} : { rootFailure: error.rootFailure }),
             ...(error.folderSwitch == null ? {} : { folderSwitch: error.folderSwitch }),
             ...(error.pgnBatch == null ? {} : { pgnBatch: error.pgnBatch }),
+            ...(error.playersFacedEachOther === true ? { playersFacedEachOther: true } : {}),
+            ...(error.missingEntry === true ? { missingEntry: true } : {}),
             ...(error.engineFailure == null
                 ? {}
                 : { engineFailure: safeEngineFailure(error.engineFailure) }),

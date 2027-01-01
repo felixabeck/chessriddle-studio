@@ -1661,13 +1661,14 @@ where
 #[specta::specta]
 pub(crate) async fn coach_choose_material_file(
     choice: String,
+    filter_name: String,
     ticket: Option<String>,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<ChosenMaterialFile, CoachError> {
     choose_material_file(&state, window.label(), choice, ticket, move || {
-        pick_one_file(&app, &MATERIAL_PICKER_EXTENSIONS)
+        pick_one_file(&app, &filter_name, &MATERIAL_PICKER_EXTENSIONS)
     })
     .await
 }
@@ -1732,13 +1733,14 @@ pub(crate) fn clear_window_chosen_files(state: &crate::StudioState, window: &str
 #[specta::specta]
 pub(crate) async fn coach_attach_material_file(
     material_id: String,
+    filter_name: String,
     ticket: Option<String>,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<MaterialFileInfo, CoachError> {
     attach_material_file(&state, window.label(), material_id, ticket, move || {
-        pick_one_file(&app, &MATERIAL_PICKER_EXTENSIONS)
+        pick_one_file(&app, &filter_name, &MATERIAL_PICKER_EXTENSIONS)
     })
     .await
 }

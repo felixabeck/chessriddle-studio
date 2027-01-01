@@ -431,7 +431,10 @@ describe("database game deletion with real SWR revalidation", () => {
     await render();
     await clickDelete();
     expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ title: "Club games", message: "Deletion refused" }),
+      expect.objectContaining({
+        title: "Club games",
+        message: "Check the permissions of the file or folder before trying again.",
+      }),
     );
     expectRefreshes(file, 1);
     expectOtherQueriesUntouched();

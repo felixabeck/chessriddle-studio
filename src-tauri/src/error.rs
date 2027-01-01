@@ -319,6 +319,14 @@ pub struct ErrorPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub pgn_batch: Option<PgnBatchRefusal>,
+    /// The refused merge of two players who have met.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub players_faced_each_other: Option<bool>,
+    /// The I/O error says that the file or folder is not there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub missing_entry: Option<bool>,
 }
 
 /// Why a native database (ChessBase or SCID) or a ChessBase archive could not be imported. The
@@ -1544,6 +1552,9 @@ impl Error {
             progress_generation: None,
             folder_switch,
             pgn_batch: self.pgn_batch_refusal(),
+            players_faced_each_other: matches!(self.unlabelled(), Self::PlayersFacedEachOther)
+                .then_some(true),
+            missing_entry: self.unlabelled().is_missing_entry().then_some(true),
         }
     }
 }
@@ -1564,6 +1575,43 @@ mod chessbase_tests {
         }
         let other = serde_json::to_value(Error::InvalidInput("other".into()))?;
         assert!(other.get("chessBaseDatabase").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn the_refused_merge_of_players_who_met_is_marked() -> Result<(), serde_json::Error> {
+        for error in [
+            Error::PlayersFacedEachOther,
+            Error::Shared(std::sync::Arc::new(Error::PlayersFacedEachOther)),
+        ] {
+            let payload = serde_json::to_value(error)?;
+            assert_eq!(payload["category"], "conflict");
+            assert_eq!(payload["playersFacedEachOther"], true);
+        }
+        let other = serde_json::to_value(Error::Conflict("other".into()))?;
+        assert!(other.get("playersFacedEachOther").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn only_an_io_error_for_an_absent_path_is_marked_missing() -> Result<(), serde_json::Error> {
+        let io = |kind| Error::from(std::io::Error::from(kind));
+        for error in [
+            io(std::io::ErrorKind::NotFound),
+            Error::Shared(std::sync::Arc::new(io(std::io::ErrorKind::NotFound))),
+        ] {
+            let payload = serde_json::to_value(error)?;
+            assert_eq!(payload["category"], "missing-resource");
+            assert_eq!(payload["missingEntry"], true);
+        }
+        for error in [
+            io(std::io::ErrorKind::PermissionDenied),
+            io(std::io::ErrorKind::TimedOut),
+            Error::FileTrashed,
+            Error::UnknownPathCapability,
+        ] {
+            assert!(serde_json::to_value(error)?.get("missingEntry").is_none());
+        }
         Ok(())
     }
 

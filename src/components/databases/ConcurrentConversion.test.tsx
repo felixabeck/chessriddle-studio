@@ -98,7 +98,10 @@ vi.mock("@/utils/files", async () => {
   return { ...actual, pickPgnFile: mocks.pickPgnFile };
 });
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
-vi.mock("@/platform/native", () => ({ error: mocks.logError }));
+vi.mock("@/platform/native", () => ({
+  error: mocks.logError,
+  warn: async () => undefined,
+}));
 vi.mock("react-i18next", () => {
   const t = (key: string, options?: { number?: number; rate?: string }) =>
     options?.number !== undefined
@@ -1053,7 +1056,7 @@ test("AccountCard native import failure clears the conversion it owns", async ()
   expect(mocks.notify).toHaveBeenCalledWith({
     color: "danger",
     title: "Common.Error",
-    message: "convert failed",
+    message: "Common.ConfirmationError.unexpected",
   });
 });
 

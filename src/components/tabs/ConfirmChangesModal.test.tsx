@@ -986,9 +986,7 @@ test("Save shows the real Gate append failure inside the unavailable-tab modal",
     expect.any(String),
     { kind: "append" },
   );
-  expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
-    "The selected PGN cannot be written",
-  );
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Files.Refusal.Permission");
 });
 
 test("pending save ignores dialog dismiss and still completes onSaved", async () => {
