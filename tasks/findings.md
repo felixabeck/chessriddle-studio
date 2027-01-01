@@ -45995,3 +45995,34 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** A tsconfig for e2e/ that extends the root one, its existing errors repaired, and the check run beside the existing `tsgo --noEmit` in the same lanes. No new tool.
 * **Proof:** An undefined name put into a spec turns `pnpm checks:pre-review` red, and its removal green.
 * **Prior art:** f-20261111-76 (handled) turned on strictness flags for src/ only.
+
+---
+
+## 2027-01-01 — filed through the inbox spool
+
+### The keyboard focus ring in the top bar is too weak on a highlighted button or tab in Dark and Dim
+
+* **ID:** f-20270101-06 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** c940a4d2-9178-4492-baa2-39c18319f9f8
+* **Impact class:** ux
+* **Found by:** the correctness review of f-20261230-43, drain session c940a4d2-9178-4492-baa2-39c18319f9f8, 2027-01-01. Calculated from the tokens, not yet measured in the window.
+* **Where:** src/components/tabs/NavigationRow.module.css `.barAction:hover, .barAction[data-active]`, `.pinned:hover`; src/components/tabs/ClosableTab.module.css `.item:hover` with `.main:focus-visible` and `.close:focus-visible`; `bar-hover` in src/styles/theme.ts.
+* **Defect:** These controls draw their gold ring inside their own edge (`outline-offset: -2px`), on the `--cf-bar-hover` fill. There the full-strength `--cf-ring` has 2.57:1 in Dark and 2.60:1 in Dim, where 3:1 is needed.
+* **Failure scenario:** Open the personal Coach from the top bar in Dark or Dim and move to its button with Tab: the button is filled while the Coach is open, so its ring is hard to see. The same happens on a tab under the mouse pointer. Mild, keyboard users only.
+* **Fix direction:** Give the ring a surface it reads on, for example by drawing it on the bar outside the fill, or darken `bar-hover` in Dark and Dim as far as its words keep 4.5:1. Keep the gold ring of the other controls (f-20261230-43).
+* **Proof:** Add the open Coach button and a hovered tab to e2e/focus-ring.spec.ts in Dark and Dim; both must fail before the change.
+* **Prior art:** f-20261230-43 raised the other controls' rings to full strength and found the window tabs not affected, measured without a highlight.
+
+### The Linux frontend job is red: the "pattern editor" case of formDiscard.test.tsx runs into the 5 s limit
+
+* **ID:** f-20270101-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** c940a4d2-9178-4492-baa2-39c18319f9f8
+* **Impact class:** tooling
+* **CI run:** 53069544430
+* **Repair owner:** c940a4d2-9178-4492-baa2-39c18319f9f8 on tuxedo-atlas, 2027-01-01T02:10:28Z
+* **Found by:** Claude Code (Opus 5.6), remote CI check before the push of f-20261230-43, 2027-01-01.
+* **Where:** src/components/common/formDiscard.test.tsx:248 with src/components/databases/GamePatternEditor.tsx.
+* **Defect:** Job `frontend` of Test run 53069544430 on 06e08b3e1: "Test timed out in 5000ms", 22,099 other tests passed. The same file's other forms take 70 to 400 ms there, every pattern editor test about 2200 ms. The failing one opens the editor twice. Locally an open costs about 400 ms against 20 to 100 ms for the other forms.
+* **Failure scenario:** The commit of that run changes only the ledger, and the code commit before it, 63f24fa1a's successor 28668a737, changes colours. So any push can hit the limit on a slow runner, and every red run stops all pushes.
+* **Fix direction:** Lower what opening the editor costs. No longer test limit (d-20260901-36, d-20261125-13).
+* **Proof:** The file's pattern editor tests before and after with the same command; `frontend` green on the pushed commit.
