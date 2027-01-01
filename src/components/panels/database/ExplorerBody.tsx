@@ -3,7 +3,7 @@ import { Alert, SegmentedControl, Text } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 import { useAtom, useAtomValue } from "jotai";
 import { type CSSProperties, type ReactNode, useRef } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { useDragResize } from "@/hooks/useDragResize";
 import { useMeasuredElementSize } from "@/hooks/useMeasuredElementSize";
 import { useRootFontPx } from "@/hooks/useRootFontPx";
@@ -154,9 +154,11 @@ export default function ExplorerBody({
 
   const signInNotice = (
     <Alert color="warning" style={{ flexShrink: 0 }}>
-      {t("Board.Database.ExplorerAuthRequired1")}{" "}
-      <Link to="/accounts">{t("Home.Accounts.Users")}</Link>{" "}
-      {t("Board.Database.ExplorerAuthRequired2")}
+      <Trans
+        t={t}
+        i18nKey="Board.Database.ExplorerAuthRequired"
+        components={{ accountsLink: <Link to="/accounts" /> }}
+      />
     </Alert>
   );
 

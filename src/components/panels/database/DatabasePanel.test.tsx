@@ -82,7 +82,25 @@ vi.mock("react-i18next", () => {
           .map(([, value]) => value),
       ].join(" "),
   };
-  return { useTranslation: () => translation };
+  return {
+    useTranslation: () => translation,
+    Trans: ({
+      i18nKey,
+      components,
+    }: {
+      i18nKey: string;
+      components?: Record<string, React.ReactElement>;
+    }) => (
+      <>
+        {i18nKey}
+        {Object.entries(components ?? {}).map(([name, element]) => (
+          <span key={name} data-component={name}>
+            {element}
+          </span>
+        ))}
+      </>
+    ),
+  };
 });
 
 vi.mock("@tanstack/react-router", () => ({
@@ -758,6 +776,10 @@ describe("DatabasePanel", () => {
     expect(container.querySelectorAll('[role="separator"]')).toHaveLength(0);
     expect(container.querySelectorAll("section[aria-label]")).toHaveLength(0);
     expect(container.textContent?.split("Board.Database.NoReference1")).toHaveLength(2);
+    expect(container.textContent).toContain("Board.Database.NoReferenceAction");
+    expect(
+      container.querySelector('[data-component="libraryLink"] a[to="/library"]'),
+    ).not.toBeNull();
     expect(container.querySelector<HTMLInputElement>(".mantine-Select-input")?.value).toBe("");
     expect(filterButton().disabled).toBe(true);
   }
@@ -3605,7 +3627,7 @@ describe("DatabasePanel", () => {
       const panel = regionPanel("stats");
       expect(
         Array.from(panel.querySelectorAll('[role="alert"]'), (alert) => alert.textContent),
-      ).toEqual([expect.stringContaining("Board.Database.ExplorerAuthRequired1")]);
+      ).toEqual([expect.stringContaining("Board.Database.ExplorerAuthRequired")]);
       expect(panel.querySelector("table")).toBeNull();
       expect(mocks.getLichessGames).not.toHaveBeenCalled();
       expect(mocks.getMasterGames).not.toHaveBeenCalled();
@@ -3698,7 +3720,7 @@ describe("DatabasePanel", () => {
       await act(async () => choices[1].click());
       await vi.waitFor(() =>
         expect(panel.querySelector('[role="alert"]')?.textContent).toContain(
-          "Board.Database.ExplorerAuthRequired1",
+          "Board.Database.ExplorerAuthRequired",
         ),
       );
       expect(panel.querySelector("table")).toBeNull();
@@ -4211,7 +4233,10 @@ describe("DatabasePanel", () => {
     await renderPanel(store, { provider: () => new Map(), shouldRetryOnError: false });
     expect(container.querySelectorAll('[role="separator"]')).toHaveLength(0);
     expect(container.querySelectorAll("section[aria-label]")).toHaveLength(0);
-    expect(container.textContent?.split("Board.Database.ExplorerAuthRequired1")).toHaveLength(2);
+    expect(container.textContent?.split("Board.Database.ExplorerAuthRequired")).toHaveLength(2);
+    expect(
+      container.querySelector('[data-component="accountsLink"] a[to="/accounts"]'),
+    ).not.toBeNull();
   });
 
   test("unmeasured body keeps stored height unclamped and ignores divider input without writing", async () => {
