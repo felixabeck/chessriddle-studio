@@ -2715,7 +2715,7 @@
     "Engines.Settings.ExpertSettings_other": "专家设置 ({{count}})",
     "Engines.Settings.InvalidConfiguration": "配置无效",
     "Engines.Settings.NoEngine": "未选择引擎",
-    "Engines.Settings.NumOfLines": "线程数",
+    "Engines.Settings.NumOfLines": "变化数量",
     "Engines.Settings.OpenEngineSettings": "打开引擎设置",
     "Engines.Settings.Reset": "重置为默认值",
     "Engines.Settings.SearchSettings": "搜索设置",
