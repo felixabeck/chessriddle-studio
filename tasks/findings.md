@@ -45467,7 +45467,7 @@ Fixed in f87bc26a9: zh-TW now calls Studio's Library 妫嬪韩 everywhere (璩囨枡搴
 
 ### The icon table in DESIGN.md names seven icons the app does not use and cites website lines that have moved
 
-* **ID:** f-20261230-110 路 **Status:** open 路 **Area:** docs-agent-config 路 **Root:** - 路 **Entry:** inline 路 **Blocked:** none
+* **ID:** f-20261230-110 路 **Status:** handled 路 **Area:** docs-agent-config 路 **Root:** - 路 **Entry:** inline 路 **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** DESIGN.md:186-280; src/components/coach/InsightsMarks.tsx:24-26 (comment)
@@ -45476,6 +45476,9 @@ Fixed in f87bc26a9: zh-TW now calls Studio's Library 妫嬪韩 everywhere (璩囨枡搴
 * **Fix direction:** Keep the table, because d-20261029-21 places the mapping in DESIGN.md. Delete its third column and the sentences above it that explain the citations, delete the seven unused names (whole rows where nothing else is left), and delete rows whose icon is an identity in iconCatalog.ts. Correct the comment in InsightsMarks.tsx: the dash can stay drawn in CSS, only the stated reason is outdated. Do not add a checker, and do not try to list every imported icon.
 * **Proof:** Every icon name left in the table is imported from `lucide-react` by a production file; `rg` finds no `icon-catalog.json:` line citation in DESIGN.md.
 * **Prior art:** d-20261029-21 (Lucide replaces Tabler, the mapping table lives in DESIGN.md) stays in force. No ledger entry about the table. Run: a script comparing the table with all `lucide-react` imports outside tests, and a look at the five cited lines in the website checkout.
+
+Fixed in f5d2cf3379: removed the third column ("ChessRiddle web source or fallback"), its three explanatory sentences, and line numbers from the website paths in DESIGN.md's Lucide section; deleted the 7 unused icon names (Shield, GitFork, ChessPawn, MessageSquareOff, Pin, PinOff, Minus) and rows duplicating LUCIDE_IDENTITIES in src/components/common/iconCatalog.ts; updated the outdated Minus comment in src/components/coach/InsightsMarks.tsx. Proof: audit script confirmed all 65 remaining table rows (97 icon mentions) have 2 columns, every listed icon is imported from lucide-react by at least one non-catalog production file, and 0 line citations remain in DESIGN.md's Lucide section; vitest (iconCatalog.test.ts + InsightsCard.test.tsx, 39/39) and pnpm checks:pre-review passed; Claude Code review-plan (Round 2) and all 4 pre-commit lenses (review-root-cause, review-correctness, review-tests, review-code-quality) approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0d6eb5c368c5a932a88c41095419733f33a474f7b710df866bca4cc95d3bba64","header_sha256":"5ecd1fb9e11125e5cfc02fb5b33907e4c3a8ade642347770efb7a76af4e3ca55","header_status":"handled","input_sha256":"34b932b50a1b99b8f413e5e24fa46548a051fe08a0d09848a4ba7415ce003d0b","kind":"mutation-receipt","operation":"c34439771fa050e4d405304471b0bbe54f5c9a0ef8eea171b93cfa9722623117","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-110"],"target":"f-20261230-110","v":1} -->
 
 ### An unused second storage reader, an unused badge form and a few unused helpers are kept alive only by their own tests
 
