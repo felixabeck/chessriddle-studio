@@ -301,7 +301,7 @@ export default defineConfig({
             // The desktop app renders in WebKitGTK; no screenshots in this test.
             name: "second-window-webkit",
             testMatch: /second-window\.spec\.ts/,
-            grep: /hold the keyboard and give it back/,
+            grep: /hold the keyboard and give it back|comes up where the player works/,
             use: {
                 ...devices["Desktop Safari"],
                 viewport: { width: 1440, height: 900 },

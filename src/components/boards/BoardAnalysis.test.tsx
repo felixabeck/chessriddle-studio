@@ -136,7 +136,8 @@ vi.mock("react-i18next", async (importOriginal) => ({
 
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.showNotification } }));
 
-vi.mock("@mantine/hooks", () => ({
+vi.mock("@mantine/hooks", async (importOriginal) => ({
+  useMergedRef: (await importOriginal<typeof import("@mantine/hooks")>()).useMergedRef,
   setFocusDocument: () => undefined,
   useElementSize: () => ({ ref: { current: null }, width: 0, height: 0 }),
   useToggle: () => [mocks.editingMode, mocks.toggleEditingMode],
@@ -196,6 +197,7 @@ vi.mock("@mantine/core", async (importOriginal) => {
   return {
     MantineProvider: actual.MantineProvider,
     MantineThemeProvider: actual.MantineThemeProvider,
+    useMantineTheme: actual.useMantineTheme,
     ActionIcon: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
       <button type="button" {...props}>
         {children}

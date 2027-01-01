@@ -9,6 +9,7 @@ import {
     scrollbarFreeScreenshot,
     seedBoardLayouts,
     selectFilesTreeRow,
+    setSecondWindowFocused,
     test,
     waitForFontsSettled,
 } from "./fixtures";
@@ -219,6 +220,54 @@ test("file-wide-transpositions: clicking the marker on a dirty tree shows the un
     await expect(dialog).toBeHidden();
     await expect(notation.getByRole("button", { name: "a3", exact: true })).toHaveCount(1);
     expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({ gameNumber: 1 });
+});
+
+test("file-wide-transpositions: in the second window the unsaved-changes prompt opens there", async ({
+    page,
+    mockScenario,
+}) => {
+    const scenario = buildCommands();
+    await mockScenario({
+        commands: {
+            ...scenario,
+            close_second_window: { result: null },
+            focus_second_window: { result: null },
+            second_window_screen_connected: { result: true },
+        },
+    });
+    await openSecondChapterOnAnnotate(page);
+    await page.locator("#bottomRight").getByRole("button", { name: "e5", exact: true }).click();
+    await playBoardMove(page, page.locator("cg-board").first(), "a2", "a3");
+
+    // The fixture's request guard would keep the second window's style sheets from loading.
+    await page.context().unroute("**/*");
+    const popup = page.waitForEvent("popup");
+    await page
+        .locator("[data-board-area='bottomRight']")
+        .getByRole("button", { name: "Move to second window" })
+        .click();
+    const second = await popup;
+    await second.setViewportSize({ width: 1100, height: 800 });
+    await page.locator('[data-arrange-grip="topRight"]').click();
+    await page.getByRole("menuitem", { name: "Info", exact: true }).last().click();
+    const info = second.locator('[data-panel-area="info"]');
+    await expect(info).toBeVisible();
+
+    await info.getByText("2. King Knight Detour", { exact: true }).click();
+
+    const prompt = second.getByRole("dialog");
+    const ways = [
+        second.getByRole("button", { name: "Transposition in Italian Base", exact: true }),
+        info.getByText(/Italian Base/).first(),
+    ];
+    for (const way of ways) {
+        await setSecondWindowFocused(second, true);
+        await way.click();
+        await expect(prompt).toContainText("Unsaved changes");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await second.keyboard.press("Escape");
+        await expect(prompt).toHaveCount(0);
+    }
 });
 
 test("file-wide-transpositions: in a file of games the marker opens the other game in a new tab", async ({

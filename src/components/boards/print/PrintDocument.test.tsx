@@ -1,12 +1,14 @@
 import { MantineProvider } from "@mantine/core";
 import { Provider, createStore } from "jotai";
 import { act } from "react";
+import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { moveNotationTypeAtom } from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import { openSecondDocument } from "@/tests/secondDocument";
 import type { GameHeaders, TreeNode } from "@/utils/treeReducer";
 
 vi.mock("react-i18next", () => ({
@@ -154,12 +156,17 @@ function snapshot(overrides: Partial<PrintSnapshot> = {}): PrintSnapshot {
   };
 }
 
-async function render(snap: PrintSnapshot, onPaginated?: (pageCount: number) => void) {
+async function render(
+  snap: PrintSnapshot,
+  onPaginated?: (pageCount: number) => void,
+  page: Document = document,
+) {
+  const printDocument = <PagedPrintDocument snapshot={snap} zoom={1} onPaginated={onPaginated} />;
   await act(async () =>
     root.render(
       <MantineProvider env="test">
         <Provider store={jotai}>
-          <PagedPrintDocument snapshot={snap} zoom={1} onPaginated={onPaginated} />
+          {page === document ? printDocument : createPortal(printDocument, page.body)}
         </Provider>
       </MantineProvider>,
     ),
@@ -627,14 +634,14 @@ test("the paper diagram draws the move highlight, a check, an arrow and marked s
   expect(diagram.querySelectorAll("[data-print-piece]")).toHaveLength(31);
 });
 
-/** Pretends the document's web fonts are still loading until the returned promise settles. */
-function fontsLoading() {
+/** Pretends the web fonts of `page` are still loading until the returned promise settles. */
+function fontsLoading(page: Document = document) {
   let settle!: { resolve: () => void; reject: (error: Error) => void };
   const ready = new Promise<void>((resolve, reject) => {
     settle = { resolve, reject };
   });
   const fonts = { status: "loading", ready };
-  Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+  Object.defineProperty(page, "fonts", { configurable: true, value: fonts });
   return {
     resolve: async () => {
       fonts.status = "loaded";
@@ -659,6 +666,19 @@ test("pages laid out before the fonts arrive are reported only once the fonts ha
   } finally {
     Reflect.deleteProperty(document, "fonts");
   }
+});
+
+test("a preview in the second window waits for the fonts of that window", async () => {
+  const second = openSecondDocument();
+  onTestFinished(second.close);
+  const fonts = fontsLoading(second.page);
+  play("e4");
+  const onPaginated = vi.fn();
+  await render(snapshot(), onPaginated, second.page);
+  expect(second.page.querySelectorAll("[data-print-page]")).toHaveLength(1);
+  expect(onPaginated).not.toHaveBeenCalled();
+  await fonts.resolve();
+  expect(onPaginated).toHaveBeenCalledWith(1);
 });
 
 test("a font that fails to load still lets the pages be reported, measured with what is there", async () => {

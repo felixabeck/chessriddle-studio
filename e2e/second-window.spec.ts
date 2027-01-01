@@ -8,6 +8,7 @@ import {
     preserveStorageForReload,
     recordClipboardWrites,
     seedAnalysisEngines,
+    setSecondWindowFocused,
     test,
 } from "./fixtures";
 
@@ -411,4 +412,66 @@ test("second-window: dialogs, popovers and menus there hold the keyboard and giv
     await second.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await expect(options).toBeFocused();
+});
+
+test("second-window: a dialog the board or the app opens comes up where the player works", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+}) => {
+    await mockScenario({ commands: COMMANDS });
+    await openAnalysisBoard(page);
+    const board = page.locator("[data-board-surface] cg-board").first();
+    await dragBoard(page, board, "e2", "e4", "left");
+    const popup = page.waitForEvent("popup");
+    await page
+        .locator("[data-board-area='bottomRight']")
+        .getByRole("button", { name: "Move to second window" })
+        .click();
+    const second = await popup;
+    await second.setViewportSize({ width: 1100, height: 800 });
+    const move = second.getByRole("button", { name: "e4", exact: true });
+    await expect(move).toBeVisible();
+
+    // By shortcut, from either window.
+    for (const [here, other] of [
+        [second, page],
+        [page, second],
+    ]) {
+        await setSecondWindowFocused(second, here === second);
+        await here.keyboard.press("Control+p");
+        await expect(here.getByRole("dialog")).toContainText("Print");
+        await expect(other.getByRole("dialog")).toHaveCount(0);
+        await expect(here.locator("[data-print-page-count]")).toBeVisible();
+        await here.keyboard.press("Escape");
+        await expect(here.getByRole("dialog")).toHaveCount(0);
+    }
+
+    // From the notation's move menu. Text typed there reaches the note.
+    await setSecondWindowFocused(second, true);
+    await move.click({ button: "right" });
+    await second.getByRole("menuitem", { name: "Add takeaway", exact: true }).click();
+    const note = second.getByTestId("game-note-dialog");
+    await expect(note).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect
+        .poll(() =>
+            second
+                .getByRole("dialog")
+                .evaluate((element) => element.contains(element.ownerDocument.activeElement)),
+        )
+        .toBe(true);
+    await note.getByTestId("game-note-takeaway-text-0").click();
+    await second.keyboard.type("Take the centre");
+    await expect(note.getByTestId("game-note-takeaway-text-0")).toHaveValue("Take the centre");
+    await second.screenshot({ path: test.info().outputPath("note-in-second-window.png") });
+
+    // The window closes under the dialog: the note goes on in the main window.
+    await emitTauriEvent({
+        event: "second-window-changed",
+        payload: { change: { kind: "closed" } },
+    });
+    await expect(
+        page.getByTestId("game-note-dialog").getByTestId("game-note-takeaway-text-0"),
+    ).toHaveValue("Take the centre");
 });

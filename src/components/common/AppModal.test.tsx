@@ -1,13 +1,21 @@
-import { MantineProvider } from "@mantine/core";
-import { act } from "react";
+import { MantineProvider, Popover } from "@mantine/core";
+import { createStore, Provider } from "jotai";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, onTestFinished, vi } from "vitest";
+import { installRealmBridge } from "@/secondWindow/realm";
+import SecondWindowScope from "@/secondWindow/SecondWindowScope";
+import { secondWindowViewAtom } from "@/state/secondWindow";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { dispatchEscape } from "@/tests/keyboard";
+import { openSecondDocument } from "@/tests/secondDocument";
 import AppModal from "./AppModal";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (value: string) => value }) }));
+
+// As the app does at its start: keys pressed in a second window reach the main window's listeners.
+installRealmBridge();
 
 let root: Root;
 let host: HTMLDivElement;
@@ -466,4 +474,143 @@ test("re-opening a mounted modal after another modal opens puts it on top for Es
   dispatchEscape(document.body);
   expect(xClose).toHaveBeenCalledTimes(1);
   expect(yClose).not.toHaveBeenCalled();
+});
+
+function openSecondWindow() {
+  const { page, view, close: detach } = openSecondDocument();
+  onTestFinished(detach);
+  const focus = vi.spyOn(page, "hasFocus").mockReturnValue(true);
+  const portalRoot = page.body.appendChild(page.createElement("div"));
+  const store = createStore();
+  store.set(secondWindowViewAtom, {
+    window: view,
+    root: page.createElement("div"),
+    portalRoot,
+    slot: () => page.createElement("div"),
+  });
+  return {
+    page,
+    store,
+    setFocused: (focused: boolean) => focus.mockReturnValue(focused),
+    close: () => act(async () => store.set(secondWindowViewAtom, null)),
+  };
+}
+
+const dialogsIn = (page: Document) => page.querySelectorAll('[aria-modal="true"]').length;
+
+/** Mantine draws in place of a portal under `env="test"`, so these tests use the real one. */
+function renderWithStore(
+  store: ReturnType<typeof createStore>,
+  content: React.ReactNode,
+): Promise<void> {
+  return act(async () =>
+    root.render(
+      <Provider store={store}>
+        <MantineProvider>{content}</MantineProvider>
+      </Provider>,
+    ),
+  );
+}
+
+function NoteDialog({ opened, onClose = vi.fn() }: { opened: boolean; onClose?: () => void }) {
+  const [text, setText] = useState("");
+  return (
+    <AppModal opened={opened} onClose={onClose} title="Note" transitionProps={{ duration: 0 }}>
+      <input value={text} onChange={(event) => setText(event.currentTarget.value)} />
+      <Popover opened transitionProps={{ duration: 0 }}>
+        <Popover.Target>
+          <button type="button">List</button>
+        </Popover.Target>
+        <Popover.Dropdown>
+          <span data-list="" />
+        </Popover.Dropdown>
+      </Popover>
+    </AppModal>
+  );
+}
+
+test("each opening goes to the window the player works in and stays there until it closes", async () => {
+  const second = openSecondWindow();
+  await renderWithStore(second.store, <NoteDialog opened={false} />);
+  await renderWithStore(second.store, <NoteDialog opened />);
+  expect([dialogsIn(document), dialogsIn(second.page)]).toEqual([0, 1]);
+  expect(second.page.querySelectorAll("[data-list]")).toHaveLength(1);
+  second.setFocused(false);
+  await renderWithStore(second.store, <NoteDialog opened />);
+  expect([dialogsIn(document), dialogsIn(second.page)]).toEqual([0, 1]);
+
+  await renderWithStore(second.store, <NoteDialog opened={false} />);
+  await renderWithStore(second.store, <NoteDialog opened />);
+  expect([dialogsIn(document), dialogsIn(second.page)]).toEqual([1, 0]);
+  expect(document.querySelectorAll("[data-list]")).toHaveLength(1);
+
+  second.setFocused(true);
+  await renderWithStore(second.store, <NoteDialog opened={false} />);
+  await renderWithStore(second.store, <NoteDialog opened />);
+  expect([dialogsIn(document), dialogsIn(second.page)]).toEqual([0, 1]);
+});
+
+test("a dialog mounted open goes to the window the player works in", async () => {
+  const second = openSecondWindow();
+  await renderWithStore(second.store, <NoteDialog opened />);
+  expect([dialogsIn(document), dialogsIn(second.page)]).toEqual([0, 1]);
+});
+
+test.each([true, false])(
+  "a dialog of a panel in the second window opens there, focused: %s",
+  async (focused) => {
+    const second = openSecondWindow();
+    second.setFocused(focused);
+    await renderWithStore(
+      second.store,
+      <SecondWindowScope>
+        <NoteDialog opened />
+      </SecondWindowScope>,
+    );
+    expect([dialogsIn(document), dialogsIn(second.page)]).toEqual([0, 1]);
+  },
+);
+
+test("the second window closes: its open dialog comes back with the typed text", async () => {
+  const second = openSecondWindow();
+  await renderWithStore(second.store, <NoteDialog opened />);
+  const field = second.page.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(field) as HTMLInputElement,
+      "value",
+    )!.set!.call(field, "good plan");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await second.close();
+  expect(dialogsIn(document)).toBe(1);
+  expect(document.querySelector<HTMLInputElement>('[aria-modal="true"] input')!.value).toBe(
+    "good plan",
+  );
+});
+
+test("Escape closes the dialog of the window it is pressed in, not the one opened last", async () => {
+  const second = openSecondWindow();
+  const closeSecond = vi.fn();
+  const closeMain = vi.fn();
+  const dialogs = (mainOpened: boolean) => (
+    <>
+      <NoteDialog opened onClose={closeSecond} />
+      <NoteDialog opened={mainOpened} onClose={closeMain} />
+    </>
+  );
+  await renderWithStore(second.store, dialogs(false));
+  second.setFocused(false);
+  await renderWithStore(second.store, dialogs(true));
+  expect([dialogsIn(document), dialogsIn(second.page)]).toEqual([1, 1]);
+
+  dispatchEscape(second.page.body);
+  expect([closeSecond.mock.calls.length, closeMain.mock.calls.length]).toEqual([1, 0]);
+  dispatchEscape(document.body);
+  expect([closeSecond.mock.calls.length, closeMain.mock.calls.length]).toEqual([1, 1]);
+
+  // A window without a dialog of its own: the key goes to the other window's.
+  await renderWithStore(second.store, dialogs(false));
+  dispatchEscape(document.body);
+  expect([closeSecond.mock.calls.length, closeMain.mock.calls.length]).toEqual([2, 1]);
 });

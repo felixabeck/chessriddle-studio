@@ -1,5 +1,7 @@
-import { afterEach, expect, test, vi } from "vitest";
-import { trainingHotkeyOptions } from "./trainingHotkeys";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { focusedDialogButton } from "@/tests/keyboard";
+import { openSecondDocument } from "@/tests/secondDocument";
+import { isDialogOpen, trainingHotkeyOptions } from "./trainingHotkeys";
 
 afterEach(() => document.body.replaceChildren());
 
@@ -57,4 +59,13 @@ test("an open choice owns Enter only, not Space on a button", () => {
     };
     expect(ignored("Enter")).toBe(false);
     expect(ignored(" ")).toBe(true);
+});
+
+test("a dialog in the second window stops the keys as one in the main window does", () => {
+    const second = openSecondDocument();
+    onTestFinished(second.close);
+    expect(isDialogOpen()).toBe(false);
+    focusedDialogButton(second.page.body);
+    expect(isDialogOpen()).toBe(true);
+    expect(leavesAlone("div", "a", false)).toBe(true);
 });

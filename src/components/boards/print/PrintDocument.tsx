@@ -346,9 +346,10 @@ export function measureFlow(flow: HTMLElement): FlowMetrics & { extents: Span[] 
 /** The pages of one set of rows, with the measured extent of each row. */
 type Pagination = { rows: ReactNode[]; extents: Span[]; pages: PrintPage[] };
 
-function fontsSettled(): boolean {
-  const fonts = document.fonts as FontFaceSet | undefined;
-  return !fonts || fonts.status === "loaded";
+/** The fonts `flow` still waits for. Its own document's: the preview can be in the second window. */
+function pendingFonts(flow: HTMLElement | null): FontFaceSet | null {
+  const fonts = (flow?.ownerDocument ?? document).fonts as FontFaceSet | undefined;
+  return fonts && fonts.status !== "loaded" ? fonts : null;
 }
 
 function playerLine(headers: GameHeaders, t: (key: string) => string): string {
@@ -391,12 +392,13 @@ export function PagedPrintDocument({
 
   // Line boxes change when a web font arrives: measure again once every font has loaded.
   useEffect(() => {
-    if (fontsSettled()) return;
+    const fonts = pendingFonts(flowRef.current);
+    if (!fonts) return;
     let cancelled = false;
     const settle = () => {
       if (!cancelled) setFontsSettledCount((count) => count + 1);
     };
-    document.fonts.ready.then(settle, settle);
+    fonts.ready.then(settle, settle);
     return () => {
       cancelled = true;
     };
@@ -425,7 +427,8 @@ export function PagedPrintDocument({
   const pages = current?.pages;
   // Pages measured before the fonts arrived are provisional: the measurement after them reports.
   useEffect(() => {
-    if (pages && (fontsSettledCount > 0 || fontsSettled())) onPaginatedRef.current?.(pages.length);
+    if (pages && (fontsSettledCount > 0 || !pendingFonts(flowRef.current)))
+      onPaginatedRef.current?.(pages.length);
   }, [pages, fontsSettledCount]);
 
   const players = playerLine(snapshot.headers, t);

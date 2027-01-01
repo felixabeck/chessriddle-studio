@@ -3492,3 +3492,10 @@ export async function recordClipboardWrites(page: Page): Promise<() => Promise<s
     });
     return () => copied.jsonValue();
 }
+
+/** Headless browsers report the focus for both windows at once; this says if the second has it. */
+export async function setSecondWindowFocused(second: Page, focused: boolean) {
+    await second.evaluate((value) => {
+        document.hasFocus = () => value;
+    }, focused);
+}

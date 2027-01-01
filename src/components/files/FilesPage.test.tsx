@@ -1,6 +1,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { secondWindowViewAtom } from "@/state/secondWindow";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -96,6 +97,7 @@ vi.mock("jotai", async (original) => ({
     if (atom === stateAtoms.fontSizeAtom) return 100;
     if (atom === stateAtoms.tabsAtom) return mocks.tabs;
     if (atom === stateAtoms.trainingPauseRevisionAtom) return 0;
+    if (atom === secondWindowViewAtom) return null;
     throw new Error("Unexpected atom");
   },
   useSetAtom: (atom: object) => {

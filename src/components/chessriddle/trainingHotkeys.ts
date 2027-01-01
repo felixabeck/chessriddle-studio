@@ -1,3 +1,4 @@
+import { openDocuments } from "@/secondWindow/realm";
 import {
     isEngineLinePreviewOpen,
     isHotkeySuppressed,
@@ -5,7 +6,8 @@ import {
 } from "@/utils/keyboardOwnership";
 
 /** A dialog is open anywhere: it stops the training's keys wherever the focus is. */
-export const isDialogOpen = () => document.querySelector('[aria-modal="true"]') !== null;
+export const isDialogOpen = () =>
+    openDocuments().some((page) => page.querySelector('[aria-modal="true"]') !== null);
 
 /**
  * `useHotkeys` options shared by the trainings: a key is left
