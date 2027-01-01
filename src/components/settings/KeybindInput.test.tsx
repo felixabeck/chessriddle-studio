@@ -185,7 +185,7 @@ async function recordForNextMove(press: KeyboardEventInit) {
 test("a shortcut another action holds is named, cannot be saved, and can be swapped", async () => {
   const { store, row, button } = await recordForNextMove({ key: "ArrowLeft", code: "ArrowLeft" });
 
-  expect(row.querySelector('[role="status"]')?.textContent).toBe("Already used by: Previous move");
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("←Already used by: Previous move");
   expect(button("Save")?.disabled).toBe(true);
   expect(store.get(keyMapAtom).NEXT_MOVE.keys).toBe("arrowright");
 
@@ -204,7 +204,7 @@ test.each([
 ])("a fixed shortcut %o is named, cannot be saved and offers no swap", async (press, holder) => {
   const { store, row, button } = await recordForNextMove(press);
 
-  expect(row.querySelector('[role="status"]')?.textContent).toBe(`Already used by: ${holder}`);
+  expect(row.querySelector('[role="status"]')?.textContent).toContain(`Already used by: ${holder}`);
   expect(button("Save")?.disabled).toBe(true);
   expect(button("Swap shortcuts")).toBeUndefined();
   expect(store.get(keyMapAtom).NEXT_MOVE.keys).toBe("arrowright");
@@ -213,7 +213,7 @@ test.each([
 test("a free shortcut is saved without a note or a swap", async () => {
   const { store, row, button } = await recordForNextMove({ key: "j", code: "KeyJ" });
 
-  expect(row.querySelector('[role="status"]')?.textContent).toBe("");
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("j");
   expect(button("Swap shortcuts")).toBeUndefined();
   await act(async () => button("Save")!.click());
 
@@ -230,7 +230,7 @@ test("a taken shortcut offers no swap when the swap would leave a clash", async 
     }));
   });
 
-  expect(row.querySelector('[role="status"]')?.textContent).toBe("Already used by: Previous move");
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("←Already used by: Previous move");
   expect(button("Save")?.disabled).toBe(true);
   expect(button("Swap shortcuts")).toBeUndefined();
 });
@@ -325,11 +325,6 @@ test("a recorded press runs no shortcut, and a key that cannot be one keeps the 
   const { row } = await recordForNextMove({ key: "j", code: "KeyJ" });
   const elsewhere = vi.fn();
   document.addEventListener("keydown", elsewhere);
-  const press = async (init: KeyboardEventInit) => {
-    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
-    await act(async () => void document.body.dispatchEvent(event));
-    return event;
-  };
   try {
     expect((await press({ key: "h", code: "KeyH" })).defaultPrevented).toBe(true);
     await press({ key: "AltGraph", code: "AltRight" });
@@ -349,4 +344,124 @@ test("a second press replaces the first", async () => {
   });
   expect([...row.querySelectorAll("kbd")].map((keycap) => keycap.textContent)).toEqual(["h"]);
   expect(button("Save")?.disabled).toBe(false);
+});
+
+/** Presses a key where the focus is and returns the event. */
+async function press(init: KeyboardEventInit) {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  await act(async () => void (document.activeElement ?? document.body).dispatchEvent(event));
+  return event;
+}
+
+const TAB = { key: "Tab", code: "Tab" };
+const ENTER = { key: "Enter", code: "Enter" };
+const SHIFT = { key: "Shift", code: "ShiftLeft", shiftKey: true };
+const keycaps = (row: Element) => [...row.querySelectorAll("kbd")].map((cap) => cap.textContent);
+
+test("recording focuses the row's named recorder, and a press puts the keys in its status", async () => {
+  const { row } = await recordForNextMove(SHIFT);
+  const recorder = row.querySelector('[role="group"]')!;
+
+  expect(document.activeElement).toBe(recorder);
+  expect(recorder.getAttribute("aria-label")).toBe("Next move");
+  await press({ key: "Y", code: "KeyY", ctrlKey: true, shiftKey: true });
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("ctrl+shift+y");
+});
+
+test("Tab is recorded first, also after Shift alone, and then moves on", async () => {
+  const { row } = await recordForNextMove(SHIFT);
+
+  expect((await press({ ...TAB, shiftKey: true })).defaultPrevented).toBe(true);
+  expect(keycaps(row)).toEqual(["shift", "tab"]);
+
+  expect((await press(TAB)).defaultPrevented).toBe(false);
+  await press(SHIFT);
+  expect((await press({ ...TAB, shiftKey: true })).defaultPrevented).toBe(false);
+  expect(keycaps(row)).toEqual(["shift", "tab"]);
+
+  expect((await press({ ...TAB, ctrlKey: true })).defaultPrevented).toBe(true);
+  expect(keycaps(row)).toEqual(["ctrl", "tab"]);
+});
+
+test("Enter presses a control reached with the keyboard, any other press still replaces", async () => {
+  const { row, button } = await recordForNextMove({ key: "j", code: "KeyJ" });
+  await act(async () => button("Save")!.focus());
+
+  expect((await press(ENTER)).defaultPrevented).toBe(false);
+  expect((await press({ key: " ", code: "Space" })).defaultPrevented).toBe(false);
+  expect(keycaps(row)).toEqual(["j"]);
+
+  await press({ key: "ArrowLeft", code: "ArrowLeft" });
+  expect(button("Save")?.disabled).toBe(true);
+  // Save went out of reach with the focus on it.
+  expect(document.activeElement).toBe(row.querySelector('[role="group"]'));
+  await press(ENTER);
+  expect(keycaps(row)).toEqual(["enter"]);
+});
+
+test("a key still held down is not recorded", async () => {
+  const { row } = await recordForNextMove(SHIFT);
+  expect((await press({ ...ENTER, repeat: true })).defaultPrevented).toBe(true);
+  expect(keycaps(row)).toEqual(["shift"]);
+  await press(TAB);
+  expect((await press({ ...TAB, repeat: true })).defaultPrevented).toBe(true);
+});
+
+test.each(["Save", "Cancel", "Swap shortcuts", "Escape"])(
+  "%s gives the focus back to the row's button",
+  async (end) => {
+    const { row, button } = await recordForNextMove(
+      end === "Swap shortcuts"
+        ? { key: "ArrowLeft", code: "ArrowLeft" }
+        : { key: "j", code: "KeyJ" },
+    );
+    if (end === "Escape") await press({ key: "Escape", code: "Escape" });
+    else await act(async () => button(end)!.click());
+
+    expect(button("Next move")).toBeDefined();
+    expect(document.activeElement).toBe(row.querySelector("button"));
+  },
+);
+
+test("starting a second row ends the first without taking the focus back", async () => {
+  const { row } = await recordForNextMove({ key: "j", code: "KeyJ" });
+  const other = host.querySelector<HTMLElement>('[data-action="PREVIOUS_MOVE"]')!;
+  await act(async () => other.querySelector("button")!.click());
+
+  expect(row.querySelector('[role="group"]')).toBeNull();
+  expect(document.activeElement).toBe(other.querySelector('[role="group"]'));
+  await press({ key: "h", code: "KeyH" });
+  expect(keycaps(row)).toEqual(["→"]);
+  expect(keycaps(other)).toEqual(["h"]);
+});
+
+test("a pointer press inside the recorder keeps recording, one outside ends it after its click", async () => {
+  const { row } = await recordForNextMove({ key: "j", code: "KeyJ" });
+  const pointer = (type: string, target: Element) =>
+    act(async () => void target.dispatchEvent(new Event(type, { bubbles: true })));
+  const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+  const isRecording = () => row.querySelector('[role="group"]') !== null;
+
+  await pointer("pointerdown", row.querySelector("kbd")!);
+  await pointer("pointerup", row.querySelector("kbd")!);
+  await settle();
+  expect(isRecording()).toBe(true);
+
+  await pointer("pointerdown", document.body);
+  expect(isRecording()).toBe(true);
+  await pointer("pointerup", document.body);
+  await settle();
+  expect(isRecording()).toBe(false);
+  expect(document.activeElement).toBe(document.body);
+  expect((await press({ key: "a", code: "KeyA" })).defaultPrevented).toBe(false);
+});
+
+test("a key pressed after a pointer press outside without a release is not recorded", async () => {
+  const { row } = await recordForNextMove({ key: "j", code: "KeyJ" });
+  await act(
+    async () =>
+      void document.documentElement.dispatchEvent(new Event("pointerdown", { bubbles: true })),
+  );
+  expect((await press({ key: "a", code: "KeyA" })).defaultPrevented).toBe(false);
+  expect(row.querySelector('[role="group"]')).toBeNull();
 });

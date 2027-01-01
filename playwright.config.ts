@@ -555,6 +555,17 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 320, height: 720 }, colorScheme: "light" },
         },
         {
+            // The desktop app renders in WebKitGTK, where focus moves differently; no screenshots.
+            name: "settings-shortcut-webkit",
+            testMatch: /settings-responsive\.spec\.ts/,
+            grep: /a shortcut is recorded, saved and swapped without a mouse|a shortcut is no longer recorded after a click elsewhere/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1280, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "font-scaled-breakpoints",
             testMatch: /font-scaled-breakpoints\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1000, height: 720 }, colorScheme: "light" },

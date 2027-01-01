@@ -101,6 +101,16 @@ export function shortcutParts(shortcut: string): string[] {
         .map((key) => (key === "control" ? "ctrl" : key));
 }
 
+/** The keys of a shortcut's parts without its modifiers; none for a modifier alone. */
+function keysWithoutModifiers(parts: string[]): string[] {
+    return parts.filter((part) => part !== "mod" && !MODIFIERS.includes(part as Modifier));
+}
+
+/** Whether a shortcut is more than modifiers alone; false for an empty one, whose only part is "". */
+export function hasNonModifierKey(shortcut: string): boolean {
+    return keysWithoutModifiers(shortcutParts(shortcut)).some((key) => key !== "");
+}
+
 function matchesShortcut(shortcut: string, event: KeyboardEvent, ignoreModifiers: boolean) {
     const parts = shortcutParts(shortcut);
     if (!ignoreModifiers) {
@@ -113,7 +123,7 @@ function matchesShortcut(shortcut: string, event: KeyboardEvent, ignoreModifiers
             if (parts.includes(modifier) !== held.has(modifier)) return false;
         }
     }
-    const keys = parts.filter((part) => part !== "mod" && !MODIFIERS.includes(part as Modifier));
+    const keys = keysWithoutModifiers(parts);
     const pressed = pressedKey(event);
     if (keys.length === 0) return Boolean(MODIFIER_KEYS[event.key]);
     // A shortcut may also name the character itself, like "?".

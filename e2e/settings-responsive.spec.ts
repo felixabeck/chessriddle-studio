@@ -206,6 +206,83 @@ test("settings-responsive: a fixed shortcut is named and can be neither saved no
     await capture("settings-fixed-shortcut");
 });
 
+test("settings-responsive: a shortcut is recorded, saved and swapped without a mouse", async ({
+    page,
+    assertAccessible,
+    capture,
+}) => {
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: /shortcuts/i }).click();
+    const nextMove = page.getByRole("button", { name: "Next move", exact: true });
+    const previousMove = page.getByRole("button", { name: "Previous move", exact: true });
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    const recorder = page.getByRole("group", { name: "Next move", exact: true });
+
+    await nextMove.focus();
+    await page.keyboard.press("Enter");
+    await expect(recorder).toBeFocused();
+    await page.keyboard.press("Control+Shift+Y");
+    await expect(recorder.getByRole("status")).toHaveText("ctrl+shift+y");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(save).toBeFocused();
+    await assertAccessible();
+    await capture("settings-shortcut-keyboard");
+    await page.keyboard.press("Enter");
+    await expect(nextMove).toBeFocused();
+    await expect(nextMove).toHaveText("ctrl+shift+y");
+
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("j");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(save).toBeFocused();
+    // The clash disables Save, which replaces the focused element; the recording goes on.
+    await page.keyboard.press("ArrowLeft");
+    await expect(save).toBeDisabled();
+    await expect(recorder).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Swap shortcuts" })).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(nextMove).toBeFocused();
+    await expect(nextMove).toHaveText("←");
+    await expect(previousMove).toHaveText("ctrl+shift+y");
+
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(recorder.getByRole("status")).toContainText("tab");
+    await page.keyboard.press("Escape");
+    await expect(nextMove).toBeFocused();
+    await expect(nextMove).toHaveText("←");
+});
+
+test("settings-responsive: a shortcut is no longer recorded after a click elsewhere", async ({
+    page,
+}) => {
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: /shortcuts/i }).click();
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    const row = (name: string) => page.getByRole("button", { name, exact: true });
+
+    // The note and Swap make the first row taller, so the second one moves up when it ends.
+    await row("Next move").click();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("button", { name: "Swap shortcuts" })).toBeVisible();
+    await row("Previous move").click();
+    await expect(page.getByRole("group", { name: "Previous move", exact: true })).toBeFocused();
+    await page.keyboard.press("j");
+    await expect(save).toHaveCount(1);
+    await expect(row("Next move")).toHaveText("→");
+
+    const search = page.getByRole("textbox", { name: /search/i });
+    await search.click();
+    await expect(save).toHaveCount(0);
+    await page.keyboard.type("sound");
+    await expect(search).toHaveValue("sound");
+});
+
 test("settings-responsive: uses the fixed accent and retains scheme selection", async ({
     page,
 }) => {
