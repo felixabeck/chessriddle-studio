@@ -24771,3 +24771,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** the latest game is what the player looks for. Repertoires, tournaments and puzzle sets have an order of their own. The preference lives in `src/components/library/memory.ts`, because the start code had 29 B left under its ceiling. Reversal path: drop `newestFirst` in `FileWorkspaceDetail.tsx`; the list then is in file order again.
 * **Decided by:** Felix (behaviour), Claude Code (Opus 5.6) (technique), 2027-01-02 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"306ea7d5a3f07ff44e9e72db7cff8a1293d02d061fb960e9c814ee4ef6fc7506","input_sha256":"1a250fe059bf76f416ecb0adfc1430f57a2972501970d84984c30e8273752c06","kind":"mutation-receipt","operation":"8e34dc0231a9355a51c9a8fda1f69c7f3133c2d6e61d2fbd682a3935c7052ddf","options":{"section":null},"request_id_sha256":null,"results":["d-20270102-16"],"target":"decisions-ledger","v":1} -->
+
+### d-20270102-17 — Which Entry ceiling holds the command that lists a games file by date?
+
+* **Question:** the newest-first Library list of d-20270102-16 adds one native command. Its wrapper in `src/bindings/generated.ts` and its line in the facade of `src/platform/tauri.ts` load with the start code, which had 21 B left under 692,000 B. May the ceiling rise?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry 692,500 B; largest lazy stays at 950,000 B. Measured 2027-01-02 with the same installed dependencies (`vite build`, `buildBundleReport`): published base `a78422c20` 691,979 B Entry and 948,963 B largest lazy, candidate 692,071 B and 949,813 B. Deltas: +92 B Entry, +850 B largest lazy.
+* **Rejected:** loading the wrapper later: every command's wrapper is in the one generated object. Reading the order through `get_games` instead: it returns whole games with their moves in pages, for a list that needs only their places. The feature's preference was moved out of the start code first.
+* **Reason:** the growth is the command itself, and no library was added. About 430 B stay free, so the next command does not need a decision of its own. Reversal path: restore 692,000 B together with the command.
+* **Decided by:** Claude Code (Opus 5.6), 2027-01-02 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"49d7a7a80123f41c634c0c99e00fa5b517e2f94f6ffe814fa9b7dc4fdd0a1d71","input_sha256":"60e10e9ccea77f1a13e1c6b640df3224c449518aca7c493ad2a5f068b9e29c1d","kind":"mutation-receipt","operation":"341dcf4e7cb8bc67b2b4933989c409472457968f5f2ae7ad483ee0e68ed5fde4","options":{"section":null},"request_id_sha256":null,"results":["d-20270102-17"],"target":"decisions-ledger","v":1} -->
