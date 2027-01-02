@@ -47415,3 +47415,22 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Proven:** Stryker limited to the changed functions, with the 452 tests of `tabStorage*.test.ts` and `workspace.test.ts`: 133 mutants killed, two survived, and none of the 14 is left. The two, both on line 948, are not among the 14: the full daily run, which has more tests, reported none there. The whole package was not run again; the next daily run does that.
 * **Review:** correctness, root-cause, persisted-state and tests as read-only Claude Opus reviewers without family separation, because agy's quota was used up.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"af50374c317d718024a26d0984ac49d566a6928965c187a649c10e43da1ce9e4","header_sha256":"006e7c8a7be9ca1dbb0c329e168c2ddb511288be2ef1c163e21b15b40e3c3ac1","header_status":"handled","input_sha256":"cdaa6bb4506b80d9edefe68b710da89ddaaf801e82c4cb85abe36de51c9e8d8e","kind":"mutation-receipt","operation":"e537b5a42c87dcf00c3864f4ecbf8ebc8e19d4fab838756c44838f9e611d80c7","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-76"],"target":"f-20270102-76","v":1} -->
+
+---
+
+## 2027-01-02 — filed through the inbox spool
+
+### A Windows test of the engine archive staging fails when renaming the folder is answered with "Access is denied"
+
+* **ID:** f-20270102-77 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 51f16ca9-171a-4dd2-8ba1-cdb8bc6c7a6a
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2027-01-02, drain session 51f16ca9-171a-4dd2-8ba1-cdb8bc6c7a6a, remote CI check at the push of f-20270102-18.
+* **CI run:** 53313190372
+* **First red:** the same run, job `rust-windows-test` (165104780334) on `451d1629b`. The run before it, 53303914856 on `2eb071fba`, was green. The only Rust change between them is `ff3ec194c` (an engine is installed again after its program file was lost).
+* **Where:** `src-tauri/src/fs/tests.rs:6391` (the swap hook of the archive replacement fixture), `src-tauri/src/fs/tests.rs:6427` (`assert_finished`)
+* **Defect:** `fs::tests::archive_staging_authority_different_directory_during_gzip_has_zero_replacement_writes` renames the authority root while the archive is unpacked. On Windows it accepts a refused rename only as a sharing or lock violation (`is_windows_sharing_or_lock_violation`). In this run Windows answered `Access is denied. (os error 5)`, the hook panicked, and the test ended with "root rename was attempted".
+* **Failure scenario:** `rust-windows-test` is red, which refuses every code push until this entry is handled.
+* **Evidence:** read from the job log; not reproduced, there is no Windows here. Not determined: whether `ff3ec194c` leaves another handle open below the root, or whether the test only meets a second answer that Windows can give for a folder with open files below it. One failure in one run.
+* **Fix direction:** first settle that question from `ff3ec194c` and the handles open at the gzip hook. If the refusal still protects the root, accept access denied in the fixture as a protected outcome, and keep the checks that the replacement folder received no writes. If the new install path holds a handle too long, repair that instead.
+* **Proof:** `rust-windows-test` green on the repaired commit.
