@@ -48,12 +48,74 @@ impl PathAuthority {
     }
 }
 
+/// Whether an object at `path` can have another number than the recorded one and still be the same.
+pub(super) fn may_get_another_number(path: &Path, recorded: &Identity) -> bool {
+    has_stand_in(recorded) || !crate::infra::volume_numbers::is_lasting(recorded.a, path)
+}
+
+/// The current number of the file or folder a folder move recorded, when `path` still leads to it
+/// and its drive has given it another one.
+///
+/// A file on FAT or exFAT has to have the recorded creation time, unless none was recorded. Where
+/// only the number of the volume changes, as on a network share, the inode has to be the same.
+#[cfg(unix)]
+pub(super) fn found_again(
+    path: &Path,
+    recorded: &Identity,
+    is_dir: bool,
+    creation: Option<u64>,
+) -> Option<Identity> {
+    if has_stand_in(recorded) {
+        return on_made_up_inodes(path, recorded, is_dir, creation);
+    }
+    if !may_get_another_number(path, recorded) {
+        return None;
+    }
+    let metadata = fs::symlink_metadata(path).ok()?;
+    let found = resolved::file_identity(&metadata);
+    let same_kind = if is_dir {
+        metadata.is_dir()
+    } else {
+        metadata.is_file()
+    };
+    (same_kind && found.b == recorded.b && has_no_link(path)).then_some(found)
+}
+
+/// Windows records lasting numbers.
+#[cfg(not(unix))]
+pub(super) fn found_again(_: &Path, _: &Identity, _: bool, _: Option<u64>) -> Option<Identity> {
+    None
+}
+
+/// A link in the path could lead to another object that looks like the recorded one.
+#[cfg(unix)]
+fn has_no_link(path: &Path) -> bool {
+    matches!(
+        classify_canonical_binding(path),
+        CanonicalBindingStatus::Canonical
+    )
+}
+
 #[cfg(target_os = "linux")]
-pub(super) use linux::{adopt_raw_inodes, may_need_renewal, record, renew};
+pub(super) use linux::{adopt_raw_inodes, may_need_renewal, of_file, record, renew};
+#[cfg(target_os = "linux")]
+use linux::{has_stand_in, on_made_up_inodes};
 
 #[cfg(not(target_os = "linux"))]
 fn may_need_renewal(_: &StoredEntry) -> bool {
     false
+}
+#[cfg(not(target_os = "linux"))]
+fn has_stand_in(_: &Identity) -> bool {
+    false
+}
+#[cfg(all(unix, not(target_os = "linux")))]
+fn on_made_up_inodes(_: &Path, _: &Identity, _: bool, _: Option<u64>) -> Option<Identity> {
+    None
+}
+#[cfg(not(target_os = "linux"))]
+pub(super) fn of_file(_: &Path, _: &Identity) -> Option<u64> {
+    None
 }
 #[cfg(not(target_os = "linux"))]
 pub(super) fn renew(_: &mut StoredEntry) {}
@@ -102,14 +164,8 @@ mod linux {
             })
         }
 
-        /// A link in the path could lead to another object that looks like the stored one.
         fn without_links(path: &Path) -> Option<Self> {
-            Self::at(path).filter(|_| {
-                matches!(
-                    classify_canonical_binding(path),
-                    CanonicalBindingStatus::Canonical
-                )
-            })
+            Self::at(path).filter(|_| has_no_link(path))
         }
 
         fn is_folder_on(&self, volume: u64) -> bool {
@@ -122,11 +178,39 @@ mod linux {
     }
 
     pub(in super::super) fn may_need_renewal(stored: &StoredEntry) -> bool {
-        is_stand_in(stored.identity.b)
-            || stored
-                .parent_identity
-                .as_ref()
-                .is_some_and(|parent| is_stand_in(parent.b))
+        has_stand_in(&stored.identity) || stored.parent_identity.as_ref().is_some_and(has_stand_in)
+    }
+
+    pub(super) fn has_stand_in(recorded: &Identity) -> bool {
+        is_stand_in(recorded.b)
+    }
+
+    pub(super) fn on_made_up_inodes(
+        path: &Path,
+        recorded: &Identity,
+        is_dir: bool,
+        creation: Option<u64>,
+    ) -> Option<Identity> {
+        Found::without_links(path)
+            .filter(|found| {
+                if is_dir {
+                    found.is_folder_on(recorded.a)
+                } else {
+                    found.is_file_on(recorded.a)
+                        && (creation.is_none() || found.centiseconds == creation)
+                }
+            })
+            .map(|found| found.identity)
+    }
+
+    /// The creation time of the file `expected` at `path`, when its number does not last.
+    pub(in super::super) fn of_file(path: &Path, expected: &Identity) -> Option<u64> {
+        if !has_stand_in(expected) {
+            return None;
+        }
+        Found::at(path)
+            .filter(|found| found.identity == *expected)?
+            .centiseconds
     }
 
     /// Gives an entry the current numbers of its file or folder and of the folder it is in.

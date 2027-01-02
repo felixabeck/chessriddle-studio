@@ -524,3 +524,216 @@ fn raw_inodes_are_taken_over_while_they_match() {
     drive.remount(fat);
     assert_eq!(entries.refused(&mut drive.open()), ["pgn"]);
 }
+
+/// A rename of `games.db3` and `club` from `databases` to `moved` that stopped after the first of
+/// them, with the drive plugged in again since.
+struct StoppedRename {
+    drive: Drive,
+    journal: folder_switch::FolderSwitchJournal,
+}
+
+impl StoppedRename {
+    fn new(commit: bool) -> Self {
+        let drive = Drive::new();
+        fs::create_dir(drive.path("moved")).unwrap();
+        let mut authority = drive.open();
+        let root = authority
+            .get_or_create_database_root(&drive.path("databases"), "Databases", None)
+            .unwrap();
+        authority.set_active_database_root(&root).unwrap();
+        let identity = |relative: &str| {
+            resolved::file_identity(&fs::symlink_metadata(drive.path(relative)).unwrap())
+        };
+        let item = |leaf: &str, is_dir| {
+            let source_identity = identity(&format!("databases/{leaf}"));
+            folder_switch::JournalItem {
+                leaf: NativePath::from_path(Path::new(leaf)),
+                is_dir,
+                is_primary_db: !is_dir,
+                creation: creation::of_file(&drive.path("databases").join(leaf), &source_identity)
+                    .filter(|_| !is_dir),
+                source_identity,
+                target_identity: None,
+            }
+        };
+        let mut journal = folder_switch::FolderSwitchJournal {
+            version: folder_switch::JOURNAL_VERSION,
+            kind: FolderSwitchKind::Database,
+            mode: folder_switch::TransferMode::Rename,
+            source_root_path: NativePath::from_path(&drive.path("databases")),
+            source_root_identity: identity("databases"),
+            target_root_path: NativePath::from_path(&drive.path("moved")),
+            target_root_identity: identity("moved"),
+            stage: folder_switch::JournalStage::Transferring,
+            copying_began: None,
+            items: vec![item("games.db3", false), item("club", true)],
+        };
+        assert!(journal.items[0].creation.is_some());
+        fs::rename(
+            drive.path("databases/games.db3"),
+            drive.path("moved/games.db3"),
+        )
+        .unwrap();
+        journal.items[0].target_identity = Some(journal.items[0].source_identity.clone());
+        if commit {
+            fs::rename(drive.path("databases/club"), drive.path("moved/club")).unwrap();
+            let root = authority
+                .get_or_create_database_root(&drive.path("moved"), "Moved", None)
+                .unwrap();
+            authority.set_active_database_root(&root).unwrap();
+        }
+        authority.write_journal_file(&journal).unwrap();
+        Self { drive, journal }
+    }
+
+    /// Starts Studio again. Whether the journal is settled then.
+    fn recover(&self) -> bool {
+        let mut authority = self.drive.open();
+        let home = || Err(Error::InvalidInput("no home".into()));
+        let app_data = || Err(Error::InvalidInput("no app data".into()));
+        authority.recover_folder_switch_journals(&DefaultDirLookups::new(&home, &app_data));
+        !authority.has_unresolved_journal(FolderSwitchKind::Database)
+    }
+
+    fn holds(&self, files: [&str; 2]) -> bool {
+        files.iter().all(|file| self.drive.path(file).is_file())
+    }
+}
+
+#[test]
+fn a_stopped_rename_is_undone_after_the_drive_was_plugged_in_again() {
+    let stopped = StoppedRename::new(false);
+    replug("second");
+    assert!(stopped.recover());
+    assert!(stopped.holds(["databases/games.db3", "databases/club/league.db3"]));
+}
+
+#[test]
+fn a_committed_rename_stays_after_the_drive_was_plugged_in_again() {
+    let stopped = StoppedRename::new(true);
+    replug("second");
+    assert!(stopped.recover());
+    assert!(stopped.holds(["moved/games.db3", "moved/club/league.db3"]));
+}
+
+/// Released versions noted no creation time.
+#[test]
+fn a_rename_journal_without_creation_times_is_settled_by_name() {
+    let mut stopped = StoppedRename::new(false);
+    stopped.journal.items[0].creation = None;
+    stopped
+        .drive
+        .open()
+        .write_journal_file(&stopped.journal)
+        .unwrap();
+    replug("second");
+    assert!(stopped.recover());
+    assert!(stopped.holds(["databases/games.db3", "databases/club/league.db3"]));
+}
+
+#[test]
+fn a_stopped_rename_with_a_replaced_or_doubled_file_stays_blocked() {
+    let replaced = StoppedRename::new(false);
+    std::thread::sleep(CREATION_STEP);
+    replaced.drive.replace("moved/games.db3");
+    replug("second");
+    assert!(!replaced.recover());
+    assert!(replaced.holds(["moved/games.db3", "databases/club/league.db3"]));
+
+    let doubled = StoppedRename::new(false);
+    fs::write(doubled.drive.path("databases/games.db3"), b"another").unwrap();
+    replug("second");
+    assert!(!doubled.recover());
+    assert!(doubled.holds(["moved/games.db3", "databases/games.db3"]));
+}
+
+/// Where inodes last, a folder that replaced the recorded one is not taken for it.
+#[test]
+fn a_replaced_folder_on_another_filesystem_stays_blocked() {
+    let mut stopped = StoppedRename::new(false);
+    stopped
+        .drive
+        .remount(|app_data, device| Some(start_with_volume(app_data, device, STICK)));
+    for (relative, identity) in [
+        ("databases", &mut stopped.journal.source_root_identity),
+        ("moved", &mut stopped.journal.target_root_identity),
+    ] {
+        let found = fs::symlink_metadata(stopped.drive.path(relative)).unwrap();
+        *identity = resolved::file_identity(&found);
+    }
+    fs::rename(stopped.drive.path("moved"), stopped.drive.path("aside")).unwrap();
+    fs::create_dir(stopped.drive.path("moved")).unwrap();
+    fs::rename(
+        stopped.drive.path("aside/games.db3"),
+        stopped.drive.path("moved/games.db3"),
+    )
+    .unwrap();
+    stopped
+        .drive
+        .open()
+        .write_journal_file(&stopped.journal)
+        .unwrap();
+    assert!(!stopped.recover());
+    assert!(stopped.holds(["moved/games.db3", "databases/club/league.db3"]));
+}
+
+#[test]
+fn a_rename_journals_the_creation_time_of_a_file() {
+    let drive = Drive::new();
+    fs::create_dir(drive.path("moved")).unwrap();
+    let authority = SharedPathAuthority::installed(drive.open());
+    let (grant, path) = authority
+        .with_mut(|authority| {
+            let root = authority.get_or_create_database_root(
+                &drive.path("databases"),
+                "Databases",
+                None,
+            )?;
+            authority.set_active_database_root(&root)?;
+            let choice = authority.choose_folder_switch(
+                FolderSwitchKind::Database,
+                &drive.path("moved"),
+                "Moved".into(),
+                None,
+                &[],
+            )?;
+            let path = authority.journal_path(FolderSwitchKind::Database);
+            Ok::<_, Error>((choice.expect("a question").0, path))
+        })
+        .unwrap()
+        .unwrap();
+    let prepared = authority
+        .with_mut(|authority| authority.prepare_folder_move(&grant))
+        .unwrap()
+        .unwrap()
+        .expect("a live grant");
+    let journal = Arc::new(std::sync::Mutex::new(None));
+    let seen = Arc::clone(&journal);
+    let never = CancellationToken::new();
+    let mut control = folder_switch::FolderMoveControl::new(
+        folder_switch::FolderMoveStop::new(&never),
+        move |_| *seen.lock().unwrap() = Some(fs::read(&path).unwrap()),
+    );
+    let home = || Err(Error::InvalidInput("no home".into()));
+    let app_data = || Err(Error::InvalidInput("no app data".into()));
+    let _ = folder_switch::execute_folder_move_blocking(
+        &authority,
+        Some(&grant),
+        &prepared,
+        &DefaultDirLookups::new(&home, &app_data),
+        &never,
+        &mut control,
+    );
+    let journal = journal
+        .lock()
+        .unwrap()
+        .take()
+        .expect("a report before the commit");
+    let journal: folder_switch::FolderSwitchJournal = serde_json::from_slice(&journal).unwrap();
+    let noted: Vec<_> = journal
+        .items
+        .iter()
+        .map(|item| (item.is_dir, item.creation.is_some()))
+        .collect();
+    assert_eq!(noted, [(false, true), (true, false)]);
+}

@@ -59,6 +59,7 @@ mod folder_switch;
 mod folder_switch_tests;
 mod handoff_endpoint;
 mod listing;
+mod move_proof;
 mod registry;
 mod registry_load;
 mod shared;
@@ -2608,6 +2609,12 @@ impl NativePath {
 pub(crate) struct Identity {
     a: u64,
     b: u64,
+}
+
+impl Identity {
+    fn pair(&self) -> (u64, u64) {
+        (self.a, self.b)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

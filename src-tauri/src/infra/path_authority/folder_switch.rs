@@ -18,6 +18,8 @@ use specta::Type;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use super::answering::Answers;
+use super::move_proof::{copies_without_original, remove_partial_copy, CopiedOriginals, CopyProof};
 use super::*;
 use crate::error::{Error, FolderSwitchFailure, RootFailure};
 use crate::infra::fs::{
@@ -36,7 +38,7 @@ const COPY_FLUSH_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_COPY_PERCENT: f32 = 99.0;
 const COMMIT_PERCENT: f32 = 100.0;
 const MAX_ANCESTOR_WALK_DEPTH: usize = 256;
-const MAX_COPY_TREE_DEPTH: usize = 64;
+pub(super) const MAX_COPY_TREE_DEPTH: usize = 64;
 
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize, Type,
@@ -620,6 +622,8 @@ pub(crate) enum TransferMode {
     Copy,
 }
 
+/// Recovery asks the registry whether a move was committed. `Committed` beside a registry that still
+/// names the previous folder means that the commit did not survive a power loss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum JournalStage {
@@ -636,7 +640,22 @@ pub(crate) struct JournalItem {
     pub(crate) is_primary_db: bool,
     pub(crate) source_identity: Identity,
     pub(crate) target_identity: Option<Identity>,
-    pub(crate) transferred: bool,
+    /// Of a file on a drive without lasting inodes, to recognise it after the drive was unplugged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) creation: Option<u64>,
+}
+
+impl JournalItem {
+    fn new(leaf: &OsStr, is_dir: bool, is_primary_db: bool, (a, b): (u64, u64)) -> Self {
+        Self {
+            leaf: NativePath::from_path(Path::new(leaf)),
+            is_dir,
+            is_primary_db,
+            source_identity: Identity { a, b },
+            target_identity: None,
+            creation: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -644,15 +663,16 @@ pub(crate) struct JournalItem {
 pub(crate) struct FolderSwitchJournal {
     pub(crate) version: u32,
     pub(crate) kind: FolderSwitchKind,
-    pub(crate) grant_id: String,
     pub(crate) mode: TransferMode,
-    pub(crate) source_root_id: PathRef,
     pub(crate) source_root_path: NativePath,
     pub(crate) source_root_identity: Identity,
     pub(crate) target_root_path: NativePath,
     pub(crate) target_root_identity: Identity,
-    pub(crate) target_display_name: String,
     pub(crate) stage: JournalStage,
+    /// When the copying began, by the clock of the previous folder. Journals of earlier versions
+    /// have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) copying_began: Option<SystemTime>,
     pub(crate) items: Vec<JournalItem>,
 }
 
@@ -706,6 +726,7 @@ pub(crate) enum FolderSwitchTestFault {
     FailCopyMidTree,
     FailTargetFolderSync,
     FailCommit,
+    UncertainCommit,
     FailRollback,
     FailCleanup,
     SimulateExdevOnFirstRename,
@@ -866,6 +887,13 @@ pub(crate) fn fold_leaf_name_for_collision(leaf: &OsStr) -> Vec<u8> {
     }
 }
 
+#[cfg(test)]
+std::thread_local! {
+    /// The entries whose folders `relative_from_ancestor_identity` opened.
+    pub(super) static WALKED_FROM: std::cell::RefCell<Vec<PathBuf>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Computes `entry_path` relative to `root_identity` by live directory identity rather than
 /// textual path spelling, so case- or normalization-variant root spellings still match.
 fn relative_from_ancestor_identity(
@@ -879,6 +907,8 @@ fn relative_from_ancestor_identity(
     let mut reversed_components: Vec<OsString> = Vec::new();
     let mut current: &Path = entry_path;
     let mut depth = 0usize;
+    #[cfg(test)]
+    WALKED_FROM.with(|walked| walked.borrow_mut().push(entry_path.to_path_buf()));
     while depth < MAX_ANCESTOR_WALK_DEPTH {
         depth += 1;
         let leaf = current.file_name()?;
@@ -990,11 +1020,13 @@ fn open_directory_nofollow_writable(path: &Path) -> Result<fs::File, Error> {
     open_windows_nofollow(path, true)
 }
 
-/// Proves that entries can be created in `dir`. A probe file that cannot be removed is only logged.
-fn probe_writable(dir: &fs::File) -> Result<(), Error> {
+/// Proves that entries can be created in `dir`, and returns when, by the clock of its file system. A
+/// probe file that cannot be removed is only logged.
+fn probe_writable(dir: &fs::File) -> Result<SystemTime, Error> {
     let probe_name = format!(".chessriddle-probe-{}", Uuid::new_v4());
     let leaf = OsStr::new(&probe_name);
     let (file, identity) = create_regular_at(dir, leaf, NewEntryAccess::Private)?;
+    let written = file.metadata().and_then(|metadata| metadata.modified());
     drop(file);
     if let Err(error) = remove_entry_at(dir, leaf, identity, false) {
         log::warn!(
@@ -1002,10 +1034,10 @@ fn probe_writable(dir: &fs::File) -> Result<(), Error> {
             error.diagnostic()
         );
     }
-    Ok(())
+    Ok(written?)
 }
 
-fn is_db3_leaf(leaf: &OsStr) -> bool {
+pub(super) fn is_db3_leaf(leaf: &OsStr) -> bool {
     Path::new(leaf)
         .extension()
         .and_then(OsStr::to_str)
@@ -1027,13 +1059,8 @@ pub(crate) fn db3_sidecar_candidates(db_leaf: &OsStr) -> Vec<OsString> {
     candidates
 }
 
-/// Checks a tree for links and unreadable entries, as a move would meet them, and reports every
-/// regular file to `on_file` (a database folder counts its databases with it).
-fn verify_tree_has_no_links(
-    dir: &fs::File,
-    depth: usize,
-    on_file: &mut dyn FnMut(&OsStr),
-) -> Result<(), Error> {
+/// Checks a tree for links and unreadable entries, as a move would meet them.
+fn verify_tree_has_no_links(dir: &fs::File, depth: usize) -> Result<(), Error> {
     if depth >= MAX_COPY_TREE_DEPTH {
         return Err(Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable));
     }
@@ -1055,9 +1082,9 @@ fn verify_tree_has_no_links(
                 {
                     return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
                 }
-                verify_tree_has_no_links(&child_dir, depth + 1, on_file)?;
+                verify_tree_has_no_links(&child_dir, depth + 1)?;
             }
-            DirectoryEntryKind::RegularFile => on_file(&entry.name),
+            DirectoryEntryKind::RegularFile => {}
             DirectoryEntryKind::Other => {
                 return Err(Error::FolderSwitch(FolderSwitchFailure::SymlinkInTree));
             }
@@ -1066,9 +1093,43 @@ fn verify_tree_has_no_links(
     Ok(())
 }
 
-pub(crate) struct MovablePlan {
-    pub(crate) item_count: u32,
-    pub(crate) items: Vec<JournalItem>,
+/// How many databases at the top of `source_dir` and, with `include_folders`, in its visible folders
+/// the player is asked about. Unlike the move, the question passes over what cannot be moved:
+/// using the new folder without moving anything must stay possible.
+fn count_databases(source_dir: &fs::File, include_folders: bool) -> Result<u32, Error> {
+    let entries =
+        read_directory_entries_at(source_dir, &CancellationToken::new(), None, &mut |_| true)
+            .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable))?;
+    let mut count: u32 = 0;
+    for entry in entries {
+        if entry.kind != DirectoryEntryKind::Directory {
+            count = count.saturating_add(u32::from(is_db3_leaf(&entry.name)));
+        } else if include_folders && !super::database_tree::is_hidden_leaf(&entry.name) {
+            count = count.saturating_add(count_databases_below(source_dir, &entry.name, 1));
+        }
+    }
+    Ok(count)
+}
+
+fn count_databases_below(parent: &fs::File, leaf: &OsStr, depth: usize) -> u32 {
+    if depth >= MAX_COPY_TREE_DEPTH {
+        return 0;
+    }
+    let entries = open_directory_at(parent, leaf, false).and_then(|folder| {
+        let entries =
+            read_directory_entries_at(&folder, &CancellationToken::new(), None, &mut |_| true)?;
+        Ok((folder, entries))
+    });
+    let Ok((folder, entries)) = entries else {
+        return 0;
+    };
+    entries.iter().fold(0, |count: u32, entry| {
+        count.saturating_add(match entry.kind {
+            DirectoryEntryKind::RegularFile => u32::from(is_db3_leaf(&entry.name)),
+            DirectoryEntryKind::Directory => count_databases_below(&folder, &entry.name, depth + 1),
+            DirectoryEntryKind::Other => 0,
+        })
+    })
 }
 
 /// The databases at the top of `source_dir` with their sidecars and, with `include_folders`
@@ -1077,7 +1138,7 @@ pub(crate) struct MovablePlan {
 fn enumerate_database_movable(
     source_dir: &fs::File,
     include_folders: bool,
-) -> Result<MovablePlan, Error> {
+) -> Result<Vec<JournalItem>, Error> {
     let entries =
         read_directory_entries_at(source_dir, &CancellationToken::new(), None, &mut |_| true)
             .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable))?;
@@ -1115,14 +1176,7 @@ fn enumerate_database_movable(
             }
         })?;
         if seen_leaves.insert(db_leaf.clone()) {
-            items.push(JournalItem {
-                leaf: NativePath::from_path(Path::new(db_leaf)),
-                is_dir: false,
-                is_primary_db: true,
-                source_identity: Identity { a: id.0, b: id.1 },
-                target_identity: None,
-                transferred: false,
-            });
+            items.push(JournalItem::new(db_leaf, false, true, id));
         }
         for sidecar in db3_sidecar_candidates(db_leaf) {
             if !seen_leaves.insert(sidecar.clone()) {
@@ -1130,17 +1184,7 @@ fn enumerate_database_movable(
             }
             match entry_identity_at(source_dir, &sidecar, false) {
                 Ok(sidecar_id) => {
-                    items.push(JournalItem {
-                        leaf: NativePath::from_path(Path::new(&sidecar)),
-                        is_dir: false,
-                        is_primary_db: false,
-                        source_identity: Identity {
-                            a: sidecar_id.0,
-                            b: sidecar_id.1,
-                        },
-                        target_identity: None,
-                        transferred: false,
-                    });
+                    items.push(JournalItem::new(&sidecar, false, false, sidecar_id));
                 }
                 Err(error) if error.is_missing_entry() => {}
                 Err(error) if matches!(error.unlabelled(), Error::InvalidInput(_)) => {
@@ -1152,7 +1196,6 @@ fn enumerate_database_movable(
             }
         }
     }
-    let mut item_count = u32::try_from(db_leaves.len()).unwrap_or(u32::MAX);
     folders.sort_by(|left, right| left.name.cmp(&right.name));
     for folder in folders {
         let directory = open_directory_at(source_dir, &folder.name, false).map_err(|error| {
@@ -1167,24 +1210,10 @@ fn enumerate_database_movable(
         if identity != folder.identity {
             return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
         }
-        verify_tree_has_no_links(&directory, 1, &mut |name| {
-            if is_db3_leaf(name) {
-                item_count = item_count.saturating_add(1);
-            }
-        })?;
-        items.push(JournalItem {
-            leaf: NativePath::from_path(Path::new(&folder.name)),
-            is_dir: true,
-            is_primary_db: false,
-            source_identity: Identity {
-                a: identity.0,
-                b: identity.1,
-            },
-            target_identity: None,
-            transferred: false,
-        });
+        verify_tree_has_no_links(&directory, 1)?;
+        items.push(JournalItem::new(&folder.name, true, false, identity));
     }
-    Ok(MovablePlan { item_count, items })
+    Ok(items)
 }
 
 /// The bytes a copy of `leaf` reads, with everything below a folder.
@@ -1235,6 +1264,9 @@ pub(super) struct CopyRun<'a> {
     total: Option<u64>,
     done: u64,
     reported_at: Option<Instant>,
+    originals: CopiedOriginals,
+    /// The folder that is being copied, below the previous folder.
+    folder: PathBuf,
 }
 
 impl<'a> CopyRun<'a> {
@@ -1248,6 +1280,8 @@ impl<'a> CopyRun<'a> {
             total: None,
             done: 0,
             reported_at: None,
+            originals: CopiedOriginals::default(),
+            folder: PathBuf::new(),
         }
     }
 
@@ -1321,6 +1355,8 @@ fn copy_and_verify_file_at(
             ));
         }
     }
+    run.originals
+        .note_file(run.folder.join(leaf), &source_file)?;
     #[cfg(unix)]
     let source_mode = {
         use std::os::unix::fs::PermissionsExt;
@@ -1398,14 +1434,14 @@ fn copy_and_verify_file_at(
         Ok(())
     })();
     if let Err(error) = write_and_verify {
-        if let Err(cleanup_err) = remove_entry_at(target_parent, leaf, dest_identity, false) {
-            if !cleanup_err.is_missing_entry() {
-                log::warn!(
-                    "could not immediately remove partial destination file: {}",
-                    cleanup_err.diagnostic()
-                );
-            }
-        }
+        remove_partial_copy(
+            source_parent,
+            target_parent,
+            leaf,
+            actual_source,
+            dest_identity,
+            false,
+        );
         return Err(error);
     }
     Ok(dest_identity)
@@ -1431,16 +1467,17 @@ pub(super) fn copy_and_verify_tree_at(
             error
         }
     })?;
-    if let Some(expected) = expected_source {
-        if opened_file_identity(&source_dir)? != expected {
-            return Err(Error::Conflict(
-                "source directory identity changed during copy".into(),
-            ));
-        }
+    let source_id = opened_file_identity(&source_dir)?;
+    if expected_source.is_some_and(|expected| source_id != expected) {
+        return Err(Error::Conflict(
+            "source directory identity changed during copy".into(),
+        ));
     }
     create_dir_at(target_parent, leaf, NewEntryAccess::Private)?;
     let target_dir = open_directory_at(target_parent, leaf, true)?;
     let target_id = opened_file_identity(&target_dir)?;
+    run.folder.push(leaf);
+    run.originals.note_folder(run.folder.clone());
 
     let populate = (|| -> Result<(), Error> {
         on_created(target_id)?;
@@ -1493,15 +1530,16 @@ pub(super) fn copy_and_verify_tree_at(
         Ok(())
     })();
     drop(target_dir);
+    run.folder.pop();
     if let Err(error) = populate {
-        if let Err(cleanup_err) = remove_entry_at(target_parent, leaf, target_id, true) {
-            if !cleanup_err.is_missing_entry() {
-                log::warn!(
-                    "could not immediately remove partial destination tree: {}",
-                    cleanup_err.diagnostic()
-                );
-            }
-        }
+        remove_partial_copy(
+            source_parent,
+            target_parent,
+            leaf,
+            source_id,
+            target_id,
+            true,
+        );
         return Err(error);
     }
     Ok(target_id)
@@ -1534,7 +1572,9 @@ fn check_collisions(target_dir: &fs::File, items: &[JournalItem]) -> Result<(), 
 }
 
 /// Explicit, error-returning rollback of a transfer before commit. A rename stops at the first
-/// item it cannot put back. A copy removes every copy it can and returns the first failure.
+/// item it cannot put back. A copy removes every copy it can and returns the first failure. A copy
+/// whose original is gone stays and is no failure: the previous folder then is as the player or
+/// another program left it.
 pub(super) fn rollback_transfer(
     journal: &mut FolderSwitchJournal,
     source_dir: &fs::File,
@@ -1547,14 +1587,25 @@ pub(super) fn rollback_transfer(
         ))));
     }
     let mut first_copy_failure = None;
-    for item in journal.items.iter_mut().rev() {
+    let kept_copies = match journal.mode {
+        TransferMode::Rename => HashSet::new(),
+        TransferMode::Copy => copies_without_original(&journal.items, source_dir, target_dir)?,
+    };
+    if !kept_copies.is_empty() {
+        log::warn!(
+            "the undo of a folder move for {:?} leaves {} copies whose originals are gone",
+            journal.kind,
+            kept_copies.len()
+        );
+    }
+    for (position, item) in journal.items.iter_mut().enumerate().rev() {
         let leaf_path = item.leaf.to_path()?;
         let leaf = leaf_path.as_os_str();
         match journal.mode {
             TransferMode::Rename => {
-                // Same-volume rename preserves `source_identity`. Check `target_dir` regardless of
-                // `item.transferred` so a crash between `rename_entry_at` and `write_journal_file`
-                // still recovers the item back to `source_dir`.
+                // Same-volume rename preserves `source_identity`. Check `target_dir` also for an
+                // item without `target_identity`, so a crash between `rename_entry_at` and
+                // `write_journal_file` still recovers the item back to `source_dir`.
                 let expected_target = item
                     .target_identity
                     .as_ref()
@@ -1571,7 +1622,6 @@ pub(super) fn rollback_transfer(
                             leaf,
                         )?;
                         let _ = outcome;
-                        item.transferred = false;
                         item.target_identity = None;
                     }
                     Err(error) if error.is_missing_entry() => {
@@ -1582,7 +1632,6 @@ pub(super) fn rollback_transfer(
                                 "source entry identity mismatch during rename rollback".into(),
                             ));
                         }
-                        item.transferred = false;
                         item.target_identity = None;
                     }
                     Ok(_) => {
@@ -1597,13 +1646,14 @@ pub(super) fn rollback_transfer(
                 let Some(target_id) = item.target_identity.as_ref() else {
                     continue;
                 };
+                if kept_copies.contains(&position) {
+                    continue;
+                }
                 match remove_entry_at(target_dir, leaf, (target_id.a, target_id.b), item.is_dir) {
                     Ok(()) => {
-                        item.transferred = false;
                         item.target_identity = None;
                     }
                     Err(error) if error.is_missing_entry() => {
-                        item.transferred = false;
                         item.target_identity = None;
                     }
                     Err(error) => {
@@ -1616,6 +1666,41 @@ pub(super) fn rollback_transfer(
     first_copy_failure.map_or(Ok(()), Err)
 }
 
+/// Gives a rename journal the current numbers of its folders and items where a drive has changed
+/// them since. What is not found again keeps its old number, and the undo then refuses it.
+fn renew_journal(
+    journal: &mut FolderSwitchJournal,
+    source_path: &Path,
+    target_path: &Path,
+) -> Result<(), Error> {
+    for (path, identity) in [
+        (source_path, &mut journal.source_root_identity),
+        (target_path, &mut journal.target_root_identity),
+    ] {
+        if let Some(current) = creation::found_again(path, identity, true, None) {
+            *identity = current;
+        }
+    }
+    for item in &mut journal.items {
+        let leaf = item.leaf.to_path()?;
+        let current = [target_path, source_path].into_iter().find_map(|folder| {
+            creation::found_again(
+                &folder.join(&leaf),
+                &item.source_identity,
+                item.is_dir,
+                item.creation,
+            )
+        });
+        if let Some(current) = current {
+            if let Some(target_identity) = &mut item.target_identity {
+                *target_identity = current.clone();
+            }
+            item.source_identity = current;
+        }
+    }
+    Ok(())
+}
+
 fn live_legacy_default_identity(
     lookups: &DefaultDirLookups<'_>,
     kind: FolderSwitchKind,
@@ -1626,8 +1711,11 @@ fn live_legacy_default_identity(
     opened_file_identity(&file).ok()
 }
 
+/// Deletes the originals `proof` covers. An original without a proof stays, which is an error once
+/// everything else is deleted. `proof` is `None` after a rename, which leaves no originals.
 fn cleanup_after_commit(
     journal: &FolderSwitchJournal,
+    proof: Option<&CopyProof<'_>>,
     source_dir: VerifiedDir,
     source_path: &Path,
     lookups: &DefaultDirLookups<'_>,
@@ -1638,32 +1726,8 @@ fn cleanup_after_commit(
             "injected cleanup failure",
         ))));
     }
-    // One original that cannot be deleted does not keep the others, except the sidecars listed
-    // after a database: without them its original could lose its latest changes.
-    let mut first_failure = None;
-    let mut keep_sidecars = false;
-    if journal.mode == TransferMode::Copy {
-        for item in &journal.items {
-            if item.is_primary_db || item.is_dir {
-                keep_sidecars = false;
-            } else if keep_sidecars {
-                continue;
-            }
-            let leaf_path = item.leaf.to_path()?;
-            let leaf = leaf_path.as_os_str();
-            let expected = (item.source_identity.a, item.source_identity.b);
-            match remove_entry_at(source_dir.as_file(), leaf, expected, item.is_dir) {
-                Ok(()) => {}
-                Err(error) if error.is_missing_entry() => {}
-                Err(error) => {
-                    keep_sidecars = item.is_primary_db;
-                    first_failure.get_or_insert(error);
-                }
-            }
-        }
-    }
-    if let Some(error) = first_failure {
-        return Err(error);
+    if let Some(proof) = proof {
+        proof.remove_originals(source_dir.as_file(), &journal.items)?;
     }
 
     // Remove the old root directory ONLY if it is the legacy app-data default (by identity),
@@ -2168,128 +2232,219 @@ impl PathAuthority {
     /// idempotently (rollback if active root is still source; finish cleanup if active root is
     /// target).
     ///
-    /// Two failures leave the active folder complete: an uncommitted copy, whose originals were
-    /// never touched, and the cleanup after a commit. Both get this one attempt. Then the journal
-    /// goes and the leftover copies or originals stay where they are, because a journal that outlives the next
-    /// switch could delete the wrong copies. A half-done rename, an unreadable journal or an
+    /// The move itself never touches the originals of an uncommitted copy, and after a commit the new
+    /// folder is complete. Undoing the one and cleaning up after the other therefore get this one
+    /// attempt, and delete only what the other folder still has (`move_proof`). A copy whose commit
+    /// did not survive is left in both folders. Then the journal goes, because a journal that
+    /// outlives the next switch could delete the wrong copies. A half-done rename, an unreadable journal or an
     /// unknown active folder marks the kind unresolved, so it surfaces as
     /// `RootFailure::InterruptedMove` and retries on the next start.
     pub fn recover_folder_switch_journals(&mut self, lookups: &DefaultDirLookups<'_>) {
-        for kind in FolderSwitchKind::ALL {
-            let path = self.journal_path(kind);
-            if !path.exists() {
-                continue;
-            }
-            let raw = match fs::read(&path) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    log::error!(
-                        "could not read folder switch journal for {kind:?} during startup recovery: {error}"
-                    );
-                    self.unresolved_journals.insert(kind);
-                    continue;
+        self.recover_folder_switch_journals_asking(lookups, &Answers::new());
+    }
+
+    /// The window opens after this, so a folder that does not answer counts as one that cannot be
+    /// opened (`d-20261222-22`). `answers` bounds the wait, for all journals together.
+    pub(super) fn recover_folder_switch_journals_asking(
+        &mut self,
+        lookups: &DefaultDirLookups<'_>,
+        answers: &Answers,
+    ) {
+        let journals: Vec<_> = FolderSwitchKind::ALL
+            .into_iter()
+            .filter_map(|kind| self.read_journal_for_recovery(kind))
+            .collect();
+        let silent = self.silent_journal_folders(&journals, answers);
+        for journal in journals {
+            self.settle_journal(journal, lookups, &silent);
+        }
+    }
+
+    /// `None` without a journal, and for one that cannot be read, which marks the kind unresolved.
+    fn read_journal_for_recovery(&mut self, kind: FolderSwitchKind) -> Option<FolderSwitchJournal> {
+        let path = self.journal_path(kind);
+        if !path.exists() {
+            return None;
+        }
+        let refusal = match fs::read(&path) {
+            Ok(raw) => match serde_json::from_slice::<FolderSwitchJournal>(&raw) {
+                Ok(journal) if journal.version == JOURNAL_VERSION && journal.kind == kind => {
+                    return Some(journal);
                 }
-            };
-            let mut journal: FolderSwitchJournal = match serde_json::from_slice(&raw) {
-                Ok(journal) => journal,
-                Err(error) => {
-                    log::error!(
-                        "corrupt folder switch journal for {kind:?} during startup recovery: {error}"
-                    );
-                    self.unresolved_journals.insert(kind);
-                    continue;
-                }
-            };
-            if journal.version != JOURNAL_VERSION || journal.kind != kind {
-                log::error!("unsupported folder switch journal metadata for {kind:?}");
-                self.unresolved_journals.insert(kind);
-                continue;
-            }
-            let active_is_target = self
-                .active_root_id_for_kind(kind)
-                .and_then(|id| self.persistent.get(&id.id))
-                .is_some_and(|entry| entry.stored.identity == journal.target_root_identity);
-            let active_is_source = self
-                .active_root_id_for_kind(kind)
-                .and_then(|id| self.persistent.get(&id.id))
-                .is_some_and(|entry| entry.stored.identity == journal.source_root_identity);
-            if !active_is_target && !active_is_source && self.active_root_may_be_lost(kind) {
-                // A committed switch would look uncommitted, and its rollback would move the
-                // user's files out of the folder they chose. An active source proves it was not.
+                Ok(_) => "unsupported metadata".to_owned(),
+                Err(error) => format!("corrupt: {error}"),
+            },
+            Err(error) => format!("could not be read: {error}"),
+        };
+        log::error!("folder switch journal for {kind:?} during startup recovery: {refusal}");
+        self.unresolved_journals.insert(kind);
+        None
+    }
+
+    fn silent_journal_folders(
+        &self,
+        journals: &[FolderSwitchJournal],
+        answers: &Answers,
+    ) -> HashSet<PathBuf> {
+        let folders: Vec<PathBuf> = journals
+            .iter()
+            .flat_map(|journal| [&journal.source_root_path, &journal.target_root_path])
+            .filter_map(|folder| folder.to_path().ok())
+            .collect();
+        let places: Vec<_> = folders.iter().map(|folder| Place::Picked(folder)).collect();
+        match answers.silent(
+            self.whereabouts(&places),
+            answers.deadline(),
+            &CancellationToken::new(),
+        ) {
+            Ok(silent) => silent.into_iter().map(|asked| asked.into_path()).collect(),
+            Err(error) => {
                 log::error!(
-                    "folder switch journal for {kind:?} left unresolved: the active folder is unknown"
+                    "the folders of an interrupted move could not be asked: {}",
+                    error.diagnostic()
                 );
-                self.unresolved_journals.insert(kind);
-                continue;
-            }
-
-            let outcome: Result<(), Error> = (|| {
-                let source_path = journal.source_root_path.to_path()?;
-                let target_path = journal.target_root_path.to_path()?;
-                if active_is_target {
-                    match open_verified_directory(
-                        &source_path,
-                        (
-                            journal.source_root_identity.a,
-                            journal.source_root_identity.b,
-                        ),
-                    ) {
-                        Ok(source_dir) => {
-                            cleanup_after_commit(&journal, source_dir, &source_path, lookups)?;
-                        }
-                        Err(error) if error.is_missing_entry() => {
-                            // Source directory already gone (e.g. empty legacy default removed).
-                        }
-                        Err(error) => return Err(error),
-                    }
-                    Ok(())
-                } else {
-                    let source_dir = open_verified_directory(
-                        &source_path,
-                        (
-                            journal.source_root_identity.a,
-                            journal.source_root_identity.b,
-                        ),
-                    )?;
-                    let target_dir = open_verified_directory(
-                        &target_path,
-                        (
-                            journal.target_root_identity.a,
-                            journal.target_root_identity.b,
-                        ),
-                    )?;
-                    rollback_transfer(&mut journal, source_dir.as_file(), target_dir.as_file())
-                }
-            })();
-
-            match outcome {
-                Ok(()) => {
-                    self.remove_journal_file(kind);
-                    log::info!(
-                        "recovered interrupted folder switch for {kind:?} (committed={active_is_target})"
-                    );
-                }
-                Err(error) if active_is_target || journal.mode == TransferMode::Copy => {
-                    log::warn!(
-                        "folder switch recovery for {kind:?} left {} behind: {}",
-                        if active_is_target {
-                            "originals in the previous folder"
-                        } else {
-                            "copies in the folder that was chosen"
-                        },
-                        error.diagnostic()
-                    );
-                    self.remove_journal_file(kind);
-                }
-                Err(error) => {
-                    log::error!(
-                        "startup folder switch recovery failed for {kind:?} (committed={active_is_target}): {}",
-                        error.diagnostic()
-                    );
-                    self.unresolved_journals.insert(kind);
-                }
+                folders.into_iter().collect()
             }
         }
+    }
+
+    /// Whether `kind`'s active root is the folder a journal recorded as `path` with `identity`. The
+    /// registry renews the number of a folder on a drive without lasting inodes, a journal keeps the
+    /// old one.
+    fn active_root_is(
+        &self,
+        kind: FolderSwitchKind,
+        path: &NativePath,
+        identity: &Identity,
+    ) -> bool {
+        self.active_root_id_for_kind(kind)
+            .and_then(|id| self.persistent.get(&id.id))
+            .is_some_and(|entry| {
+                entry.stored.identity == *identity
+                    || path.to_path().is_ok_and(|path| {
+                        creation::may_get_another_number(&path, identity)
+                            && entry
+                                .stored
+                                .path
+                                .to_path()
+                                .is_ok_and(|active| active == path)
+                    })
+            })
+    }
+
+    fn settle_journal(
+        &mut self,
+        mut journal: FolderSwitchJournal,
+        lookups: &DefaultDirLookups<'_>,
+        silent: &HashSet<PathBuf>,
+    ) {
+        let kind = journal.kind;
+        let active_is_target = self.active_root_is(
+            kind,
+            &journal.target_root_path,
+            &journal.target_root_identity,
+        );
+        let active_is_source = self.active_root_is(
+            kind,
+            &journal.source_root_path,
+            &journal.source_root_identity,
+        );
+        if !active_is_target && !active_is_source && self.active_root_may_be_lost(kind) {
+            // A committed switch would look uncommitted, and its rollback would move the
+            // user's files out of the folder they chose. An active source proves it was not.
+            log::error!(
+                "folder switch journal for {kind:?} left unresolved: the active folder is unknown"
+            );
+            self.unresolved_journals.insert(kind);
+            return;
+        }
+
+        let outcome: Result<(), Error> = (|| {
+            let source_path = journal.source_root_path.to_path()?;
+            let target_path = journal.target_root_path.to_path()?;
+            if silent.contains(&source_path) || silent.contains(&target_path) {
+                return Err(does_not_answer());
+            }
+            if active_is_target {
+                return self.finish_committed_move(&journal, &source_path, &target_path, lookups);
+            }
+            if journal.mode == TransferMode::Copy && journal.stage == JournalStage::Committed {
+                log::warn!(
+                    "the commit of a folder move for {kind:?} did not survive, both folders keep their files"
+                );
+                return Ok(());
+            }
+            if journal.mode == TransferMode::Rename {
+                renew_journal(&mut journal, &source_path, &target_path)?;
+            }
+            let source_dir =
+                open_verified_directory(&source_path, journal.source_root_identity.pair())?;
+            let target_dir =
+                open_verified_directory(&target_path, journal.target_root_identity.pair())?;
+            rollback_transfer(&mut journal, source_dir.as_file(), target_dir.as_file())
+        })();
+
+        match outcome {
+            Ok(()) => {
+                self.remove_journal_file(kind);
+                log::info!(
+                    "recovered interrupted folder switch for {kind:?} (committed={active_is_target})"
+                );
+            }
+            Err(error) if active_is_target || journal.mode == TransferMode::Copy => {
+                log::warn!(
+                    "folder switch recovery for {kind:?} left {} behind: {}",
+                    if active_is_target {
+                        "originals in the previous folder"
+                    } else {
+                        "copies in the folder that was chosen"
+                    },
+                    error.diagnostic()
+                );
+                self.remove_journal_file(kind);
+            }
+            Err(error) => {
+                log::error!(
+                    "startup folder switch recovery failed for {kind:?} (committed={active_is_target}): {}",
+                    error.diagnostic()
+                );
+                self.unresolved_journals.insert(kind);
+            }
+        }
+    }
+
+    fn finish_committed_move(
+        &self,
+        journal: &FolderSwitchJournal,
+        source_path: &Path,
+        target_path: &Path,
+        lookups: &DefaultDirLookups<'_>,
+    ) -> Result<(), Error> {
+        let source_dir =
+            match open_verified_directory(source_path, journal.source_root_identity.pair()) {
+                Ok(source_dir) => source_dir,
+                // Source directory already gone (e.g. empty legacy default removed).
+                Err(error) if error.is_missing_entry() => return Ok(()),
+                Err(error) => return Err(error),
+            };
+        if journal.mode == TransferMode::Rename {
+            return cleanup_after_commit(journal, None, source_dir, source_path, lookups);
+        }
+        let target_dir = open_verified_directory(target_path, journal.target_root_identity.pair())?;
+        let copying_began = match journal.copying_began {
+            Some(began) => began,
+            // An earlier version wrote the journal, last of all after the copying. An original of
+            // exactly that time still counts as older, hence the smallest step all systems have.
+            None => {
+                fs::metadata(self.journal_path(journal.kind))?.modified()?
+                    + Duration::from_micros(1)
+            }
+        };
+        let proof = CopyProof::Found {
+            copies: target_dir.as_file(),
+            copying_began,
+        };
+        cleanup_after_commit(journal, Some(&proof), source_dir, source_path, lookups)
     }
 
     pub(super) fn issue_folder_switch_grant(
@@ -2455,13 +2610,10 @@ impl PathAuthority {
             open_verified_directory(&source_path, (source_identity.a, source_identity.b))
                 .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable))?;
 
-        let plan = self.enumerate_movable_for_kind(
-            kind,
-            source_dir.as_file(),
-            (source_identity.a, source_identity.b),
-        )?;
+        let item_count =
+            self.count_movable_for_kind(kind, source_dir.as_file(), source_identity.clone())?;
 
-        if plan.item_count == 0 {
+        if item_count == 0 {
             self.activate_root_directly(
                 kind,
                 &target_acquired.path,
@@ -2482,7 +2634,7 @@ impl PathAuthority {
                 Identity { a, b }
             }),
         )?;
-        Ok(Some((grant, target_display_name, plan.item_count)))
+        Ok(Some((grant, target_display_name, item_count)))
     }
 
     pub(crate) fn activate_root_directly(
@@ -2554,12 +2706,35 @@ impl PathAuthority {
         source.stored.path.to_path().map_err(|_| changed())
     }
 
+    fn count_movable_for_kind(
+        &self,
+        kind: FolderSwitchKind,
+        source_dir: &fs::File,
+        source_identity: Identity,
+    ) -> Result<u32, Error> {
+        match kind {
+            FolderSwitchKind::Database => count_databases(source_dir, true),
+            FolderSwitchKind::Puzzle => count_databases(source_dir, false),
+            FolderSwitchKind::Engine => {
+                let installed = self
+                    .catalog_install_leaves_for_root(source_identity)
+                    .into_iter()
+                    .filter(|leaf| {
+                        !entry_identity_at(source_dir, leaf, true)
+                            .is_err_and(|error| error.is_missing_entry())
+                    })
+                    .count();
+                Ok(u32::try_from(installed).unwrap_or(u32::MAX))
+            }
+        }
+    }
+
     pub(crate) fn enumerate_movable_for_kind(
         &self,
         kind: FolderSwitchKind,
         source_dir: &fs::File,
         source_identity: (u64, u64),
-    ) -> Result<MovablePlan, Error> {
+    ) -> Result<Vec<JournalItem>, Error> {
         match kind {
             FolderSwitchKind::Database => enumerate_database_movable(source_dir, true),
             FolderSwitchKind::Puzzle => enumerate_database_movable(source_dir, false),
@@ -2580,18 +2755,8 @@ impl PathAuthority {
                                         Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable)
                                     }
                                 })?;
-                            verify_tree_has_no_links(&child_dir, 0, &mut |_| {})?;
-                            items.push(JournalItem {
-                                leaf: NativePath::from_path(Path::new(&leaf)),
-                                is_dir: true,
-                                is_primary_db: false,
-                                source_identity: Identity {
-                                    a: dir_id.0,
-                                    b: dir_id.1,
-                                },
-                                target_identity: None,
-                                transferred: false,
-                            });
+                            verify_tree_has_no_links(&child_dir, 0)?;
+                            items.push(JournalItem::new(&leaf, true, false, dir_id));
                         }
                         Err(error) if error.is_missing_entry() => {}
                         Err(error) if matches!(error.unlabelled(), Error::InvalidInput(_)) => {
@@ -2602,8 +2767,7 @@ impl PathAuthority {
                         }
                     }
                 }
-                let item_count = u32::try_from(items.len()).unwrap_or(u32::MAX);
-                Ok(MovablePlan { item_count, items })
+                Ok(items)
             }
         }
     }
@@ -2704,6 +2868,9 @@ impl PathAuthority {
     /// `copied_from` is the still present source folder of a copied move, and `None` after a
     /// rename. After a copy, a file that differs from the registry or an install inventory in the
     /// target must differ in the source the same way. Otherwise the commit is refused.
+    ///
+    /// After an uncertain commit the old registry can come back with a power loss, so the caller
+    /// must not delete the originals.
     pub(crate) fn commit_folder_move(
         &mut self,
         grant: Option<&FolderSwitchGrant>,
@@ -2711,7 +2878,7 @@ impl PathAuthority {
         moved_items: &[JournalItem],
         copied_from: Option<&fs::File>,
         lookups: &DefaultDirLookups<'_>,
-    ) -> Result<FolderStatus, Error> {
+    ) -> Result<(FolderStatus, CommitDurability), Error> {
         #[cfg(test)]
         if take_test_fault(FolderSwitchTestFault::FailCommit) {
             return Err(Error::Io(Box::new(std::io::Error::other(
@@ -2769,6 +2936,14 @@ impl PathAuthority {
             let Ok(old_path) = entry.stored.path.to_path() else {
                 continue;
             };
+            // The walk opens every folder above the entry, and one on a drive that no longer
+            // answers would hold the authority lock. The previous folder's own volume has just
+            // answered. An entry on another volume is only below it when a drive is mounted there.
+            if entry.stored.identity.a != prepared.source_identity.0
+                && !old_path.starts_with(&prepared.source_path)
+            {
+                continue;
+            }
             let Some(rel) = relative_from_ancestor_identity(
                 &old_path,
                 entry.stored.parent_identity.as_ref(),
@@ -2880,19 +3055,30 @@ impl PathAuthority {
             self.pending_artifacts.clone(),
             None,
         );
-        if let Err(error) = commit_result {
-            if kind == FolderSwitchKind::Engine {
-                self.catalog_installs = prev_catalog_installs;
-                self.catalog_uses = prev_catalog_uses;
+        let durability = match commit_result {
+            Ok(durability) => durability,
+            Err(error) => {
+                if kind == FolderSwitchKind::Engine {
+                    self.catalog_installs = prev_catalog_installs;
+                    self.catalog_uses = prev_catalog_uses;
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
+        };
+        #[cfg(test)]
+        let durability = if take_test_fault(FolderSwitchTestFault::UncertainCommit) {
+            CommitDurability::DurabilityUncertain(
+                crate::error::DurabilityStage::RegistryReplacement,
+            )
+        } else {
+            durability
+        };
 
         let status = self.folder_status_for_kind(kind, lookups)?;
         if let Some(grant) = grant {
             self.mark_folder_switch_grant_committed(grant, status.clone());
         }
-        Ok(status)
+        Ok((status, durability))
     }
 
     pub fn mark_unresolved_journal(&mut self, kind: FolderSwitchKind) {
@@ -2993,7 +3179,7 @@ pub(crate) fn execute_folder_move_blocking(
     probe_writable(target_dir.as_file())
         .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::TargetUnwritable))?;
 
-    let plan = authority.with_paths(&[Place::ActiveRoot(prepared.kind)], |auth| {
+    let mut items = authority.with_paths(&[Place::ActiveRoot(prepared.kind)], |auth| {
         auth.enumerate_movable_for_kind(
             prepared.kind,
             source_dir.as_file(),
@@ -3001,7 +3187,7 @@ pub(crate) fn execute_folder_move_blocking(
         )
     })??;
 
-    check_collisions(target_dir.as_file(), &plan.items)?;
+    check_collisions(target_dir.as_file(), &items)?;
 
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
@@ -3032,19 +3218,21 @@ pub(crate) fn execute_folder_move_blocking(
             Error::FolderSwitch(FolderSwitchFailure::TransferFailedRolledBack)
         })
     };
-    if initial_mode == TransferMode::Copy {
-        probe_source_writable()?;
+    let copying_began = match initial_mode {
+        TransferMode::Copy => Some(probe_source_writable()?),
+        TransferMode::Rename => None,
+    };
+    for item in items.iter_mut().filter(|item| !item.is_dir) {
+        item.creation = creation::of_file(
+            &prepared.source_path.join(item.leaf.to_path()?),
+            &item.source_identity,
+        );
     }
 
-    let grant_id = grant
-        .map(|g| g.id.id.clone())
-        .unwrap_or_else(|| format!("legacy-migration-{:?}", prepared.kind));
     let mut journal = FolderSwitchJournal {
         version: JOURNAL_VERSION,
         kind: prepared.kind,
-        grant_id,
         mode: initial_mode,
-        source_root_id: prepared.source_root.clone(),
         source_root_path: NativePath::from_path(&prepared.source_path),
         source_root_identity: Identity {
             a: prepared.source_identity.0,
@@ -3055,9 +3243,9 @@ pub(crate) fn execute_folder_move_blocking(
             a: prepared.target_identity.0,
             b: prepared.target_identity.1,
         },
-        target_display_name: prepared.target_display_name.clone(),
         stage: JournalStage::Prepared,
-        items: plan.items,
+        copying_began,
+        items,
     };
 
     // 4. Write durable write-ahead journal BEFORE the first filesystem mutation.
@@ -3066,7 +3254,7 @@ pub(crate) fn execute_folder_move_blocking(
     let mut backstop = MoveBackstopGuard::new(prepared.kind);
 
     // 5. Perform transfer.
-    let transfer_result: Result<(), Error> = (|| {
+    let transfer_result: Result<CopiedOriginals, Error> = (|| {
         journal.stage = JournalStage::Transferring;
         let mut run = CopyRun::new(cancellation, control);
         let mut idx = 0usize;
@@ -3126,7 +3314,6 @@ pub(crate) fn execute_folder_move_blocking(
                     );
                     match rename_res {
                         Ok(_outcome) => {
-                            journal.items[idx].transferred = true;
                             journal.items[idx].target_identity =
                                 Some(journal.items[idx].source_identity.clone());
                             authority.with_mut(|auth| auth.write_journal_file(&journal))??;
@@ -3134,7 +3321,7 @@ pub(crate) fn execute_folder_move_blocking(
                         }
                         Err(error) if idx == 0 && is_cross_device_error(&error) => {
                             // Cross-device fallback on first rename -> switch to verified Copy mode.
-                            probe_source_writable()?;
+                            journal.copying_began = Some(probe_source_writable()?);
                             journal.mode = TransferMode::Copy;
                             authority.with_mut(|auth| auth.write_journal_file(&journal))??;
                             // Retry same idx in Copy mode.
@@ -3172,7 +3359,6 @@ pub(crate) fn execute_folder_move_blocking(
                             &mut record_created,
                         )?
                     };
-                    journal.items[idx].transferred = true;
                     journal.items[idx].target_identity = Some(Identity {
                         a: target_id.0,
                         b: target_id.1,
@@ -3209,7 +3395,7 @@ pub(crate) fn execute_folder_move_blocking(
             }
             crate::infra::fs::sync_file(target_dir.as_file())?;
         }
-        Ok(())
+        Ok(run.originals)
     })();
 
     let abandon_cancelled_move = |phase: &str, backstop: &mut MoveBackstopGuard| -> Error {
@@ -3225,20 +3411,23 @@ pub(crate) fn execute_folder_move_blocking(
     // If transfer failed, explicitly roll back in-process.
     // When the app closes, leave the durable write-ahead journal on disk so next-start recovery
     // settles the tree without blocking shutdown. A move the player stopped is rolled back here.
-    if let Err(primary) = transfer_result {
-        if matches!(primary.unlabelled(), Error::Cancellation) && !control.stop.is_requested() {
-            return Err(abandon_cancelled_move("during transfer", &mut backstop));
+    let originals = match transfer_result {
+        Ok(originals) => originals,
+        Err(primary) => {
+            if matches!(primary.unlabelled(), Error::Cancellation) && !control.stop.is_requested() {
+                return Err(abandon_cancelled_move("during transfer", &mut backstop));
+            }
+            return Err(settle_failed_move(
+                authority,
+                "transfer",
+                primary,
+                &mut journal,
+                source_dir.as_file(),
+                target_dir.as_file(),
+                &mut backstop,
+            ));
         }
-        return Err(settle_failed_move(
-            authority,
-            "transfer",
-            primary,
-            &mut journal,
-            source_dir.as_file(),
-            target_dir.as_file(),
-            &mut backstop,
-        ));
-    }
+    };
 
     if !control.stop.close_before_commit() {
         return Err(settle_failed_move(
@@ -3275,8 +3464,8 @@ pub(crate) fn execute_folder_move_blocking(
         auth.commit_folder_move(grant, prepared, &journal.items, copied_from, lookups)
     })?;
 
-    let mut status = match commit_result {
-        Ok(status) => status,
+    let (mut status, durability) = match commit_result {
+        Ok(committed) => committed,
         Err(primary) => {
             return Err(settle_failed_move(
                 authority,
@@ -3296,7 +3485,20 @@ pub(crate) fn execute_folder_move_blocking(
     if cancellation.is_cancelled() {
         return Err(abandon_cancelled_move("before cleanup", &mut backstop));
     }
-    if let Err(error) = cleanup_after_commit(&journal, source_dir, &prepared.source_path, lookups) {
+    let proof = (journal.mode == TransferMode::Copy).then_some(CopyProof::Noted(&originals));
+    let cleanup = match durability {
+        CommitDurability::DurabilityUncertain(stage) if proof.is_some() => {
+            Err(Error::CommittedDurabilityUncertain(stage))
+        }
+        _ => cleanup_after_commit(
+            &journal,
+            proof.as_ref(),
+            source_dir,
+            &prepared.source_path,
+            lookups,
+        ),
+    };
+    if let Err(error) = cleanup {
         // The new folder is complete and active. A journal kept for a later attempt would block the
         // kind, and after another switch it could delete the wrong copies.
         log::warn!(

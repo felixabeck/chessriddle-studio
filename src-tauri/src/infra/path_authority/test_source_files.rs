@@ -56,6 +56,10 @@ pub(crate) const PRODUCTION_FILES: &[(&str, &str)] = &[
         include_str!("listing.rs"),
     ),
     (
+        "infra/path_authority/move_proof.rs",
+        include_str!("move_proof.rs"),
+    ),
+    (
         "infra/path_authority/registry.rs",
         include_str!("registry.rs"),
     ),

@@ -1349,9 +1349,14 @@ fn windows_rename_and_remove_children_carry_delete() {
     );
     let remove = compact(&source[braced_body(source, "pub(super) fn remove_entry_at_counted(")]);
     assert!(
-        remove.contains("child_delete_access(false)")
-            || remove.contains("child_delete_access(true)"),
+        remove.contains("remove_file_unflushed_at(parent,name,expected)"),
         "{remove}"
+    );
+    let remove_file =
+        compact(&source[braced_body(source, "pub(super) fn remove_file_unflushed_at(")]);
+    assert!(
+        remove_file.contains("child_delete_access(false)"),
+        "{remove_file}"
     );
 }
 

@@ -779,50 +779,6 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
     }
 }
 
-#[cfg(unix)]
-#[test]
-fn symlink_inside_moved_tree_is_refused() {
-    use std::os::unix::fs::symlink;
-    let tmp = TempDir::new().unwrap();
-    let home = tmp.path().join("home");
-    let app_data = tmp.path().join("app");
-    let source = tmp.path().join("src-link");
-    let target = tmp.path().join("dst-link");
-    let outside = tmp.path().join("outside.db3");
-    fs::create_dir_all(&home).unwrap();
-    fs::create_dir_all(&app_data).unwrap();
-    fs::create_dir_all(&source).unwrap();
-    fs::create_dir_all(&target).unwrap();
-    fs::write(&outside, b"outside").unwrap();
-    symlink(&outside, source.join("linked.db3")).unwrap();
-
-    let authority = open_test_authority(&tmp);
-    authority
-        .with_mut(|auth| {
-            let root = auth.get_or_create_database_root(&source, "src-link", None)?;
-            auth.set_active_database_root(&root)
-        })
-        .unwrap()
-        .unwrap();
-
-    let err = authority
-        .with_mut(|auth| {
-            auth.choose_folder_switch(
-                FolderSwitchKind::Database,
-                &target,
-                "dst-link".into(),
-                None,
-                &[],
-            )
-        })
-        .unwrap()
-        .unwrap_err();
-    assert_eq!(
-        err.folder_switch_failure(),
-        Some(FolderSwitchFailure::SymlinkInTree)
-    );
-}
-
 #[test]
 fn transfer_failure_rolls_back_and_rollback_failure_returns_closed_reason() {
     let tmp = TempDir::new().unwrap();
@@ -978,14 +934,12 @@ fn rename_mode_crash_before_journal_write_recovers_item_to_source() {
     )
     .unwrap();
 
-    // Simulate crash AFTER rename_entry_at succeeded and BEFORE write_journal_file recorded transferred=true!
+    // Simulate crash AFTER rename_entry_at succeeded and BEFORE write_journal_file recorded the target identity!
     fs::rename(source.join("window.db3"), target.join("window.db3")).unwrap();
     let journal = FolderSwitchJournal {
         version: JOURNAL_VERSION,
         kind: FolderSwitchKind::Database,
-        grant_id: "g-window".into(),
         mode: TransferMode::Rename,
-        source_root_id: root.path_ref().clone(),
         source_root_path: NativePath::from_path(&source),
         source_root_identity: Identity {
             a: src_id.0,
@@ -996,8 +950,8 @@ fn rename_mode_crash_before_journal_write_recovers_item_to_source() {
             a: dst_id.0,
             b: dst_id.1,
         },
-        target_display_name: "dst-crash".into(),
         stage: JournalStage::Transferring,
+        copying_began: None,
         items: vec![JournalItem {
             leaf: NativePath::from_path(Path::new("window.db3")),
             is_dir: false,
@@ -1007,7 +961,7 @@ fn rename_mode_crash_before_journal_write_recovers_item_to_source() {
                 b: file_id.1,
             },
             target_identity: None,
-            transferred: false,
+            creation: None,
         }],
     };
     auth.write_journal_file(&journal).unwrap();
@@ -1102,7 +1056,7 @@ fn copy_mode_mid_copy_failure_and_crash_after_creation_leave_target_clean() {
     assert!(fs::read_dir(&target).unwrap().next().is_none());
     assert!(source.join("big.db3").exists());
 
-    // 2. Crash after destination file creation (transferred=false, target_identity=Some) recovers clean.
+    // 2. Crash after destination file creation (target_identity=Some) recovers clean.
     fs::write(target.join("big.db3"), b"partial").unwrap();
     let partial_id = entry_identity_at(
         &open_directory_nofollow_readonly(&target).unwrap(),
@@ -1119,9 +1073,7 @@ fn copy_mode_mid_copy_failure_and_crash_after_creation_leave_target_clean() {
     let journal = FolderSwitchJournal {
         version: JOURNAL_VERSION,
         kind: FolderSwitchKind::Database,
-        grant_id: "g-partial".into(),
         mode: TransferMode::Copy,
-        source_root_id: prepared.source_root.clone(),
         source_root_path: NativePath::from_path(&source),
         source_root_identity: Identity {
             a: prepared.source_identity.0,
@@ -1132,8 +1084,8 @@ fn copy_mode_mid_copy_failure_and_crash_after_creation_leave_target_clean() {
             a: prepared.target_identity.0,
             b: prepared.target_identity.1,
         },
-        target_display_name: "dst-mid".into(),
         stage: JournalStage::Transferring,
+        copying_began: None,
         items: vec![JournalItem {
             leaf: NativePath::from_path(Path::new("big.db3")),
             is_dir: false,
@@ -1146,7 +1098,7 @@ fn copy_mode_mid_copy_failure_and_crash_after_creation_leave_target_clean() {
                 a: partial_id.0,
                 b: partial_id.1,
             }),
-            transferred: false,
+            creation: None,
         }],
     };
     authority
@@ -1196,12 +1148,10 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
     )
     .unwrap();
 
-    let make_journal = |mode, stage, target_identity, transferred| FolderSwitchJournal {
+    let make_journal = |mode, stage, target_identity| FolderSwitchJournal {
         version: JOURNAL_VERSION,
         kind: FolderSwitchKind::Database,
-        grant_id: "g1".into(),
         mode,
-        source_root_id: root.path_ref().clone(),
         source_root_path: NativePath::from_path(&source),
         source_root_identity: Identity {
             a: src_id.0,
@@ -1212,8 +1162,8 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
             a: dst_id.0,
             b: dst_id.1,
         },
-        target_display_name: "dst-rec".into(),
         stage,
+        copying_began: None,
         items: vec![JournalItem {
             leaf: NativePath::from_path(Path::new("r.db3")),
             is_dir: false,
@@ -1223,7 +1173,7 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
                 b: file_id.1,
             },
             target_identity,
-            transferred,
+            creation: None,
         }],
     };
 
@@ -1232,7 +1182,6 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
         TransferMode::Rename,
         JournalStage::Prepared,
         None,
-        false,
     ))
     .unwrap();
     auth.recover_folder_switch_journals(&lookups);
@@ -1248,7 +1197,6 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
             a: file_id.0,
             b: file_id.1,
         }),
-        true,
     ))
     .unwrap();
     assert_eq!(
@@ -1291,7 +1239,6 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
             a: copy_id.0,
             b: copy_id.1,
         }),
-        true,
     ))
     .unwrap();
     auth.recover_folder_switch_journals(&lookups);
@@ -1308,11 +1255,7 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
     auth.write_journal_file(&make_journal(
         TransferMode::Copy,
         JournalStage::Committed,
-        Some(Identity {
-            a: copy_id.0,
-            b: copy_id.1,
-        }),
-        true,
+        Some(file_identity(&target, "r.db3")),
     ))
     .unwrap();
     auth.recover_folder_switch_journals(&lookups);
@@ -1540,7 +1483,7 @@ fn engine_kind_move_copies_catalog_install_verifies_inventory_and_rebases_uses()
         fs::write(&outside, b"x").unwrap();
         let bad_link = source.join("sf-17/bad-link");
         symlink(&outside, &bad_link).unwrap();
-        let err = authority
+        let (grant, _, count) = authority
             .with_mut(|auth| {
                 auth.choose_folder_switch(
                     FolderSwitchKind::Engine,
@@ -1551,7 +1494,24 @@ fn engine_kind_move_copies_catalog_install_verifies_inventory_and_rebases_uses()
                 )
             })
             .unwrap()
-            .unwrap_err();
+            .unwrap()
+            .expect("Pending");
+        assert_eq!(count, 1);
+        let prepared = authority
+            .with_mut(|auth| auth.prepare_folder_move(&grant))
+            .unwrap()
+            .unwrap()
+            .ok()
+            .unwrap();
+        let err = execute_folder_move_blocking(
+            &authority,
+            Some(&grant),
+            &prepared,
+            &lookups,
+            &CancellationToken::new(),
+            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
+        )
+        .unwrap_err();
         fs::remove_file(&bad_link).unwrap();
         assert_eq!(
             err.folder_switch_failure(),
@@ -1804,7 +1764,7 @@ fn descendant_matching_by_identity_works_with_variant_root_spelling() {
             a: file_id.0,
             b: file_id.1,
         }),
-        transferred: true,
+        creation: None,
     }];
     // A directory that has replaced the target since the move holds none of the moved files.
     let aside = tmp.path().join("target-aside");
@@ -4515,7 +4475,38 @@ impl NestedDatabases {
             })
     }
 
+    /// The player is asked about `count` databases, the move is refused before it changes anything,
+    /// and the new folder can still be used without moving.
+    fn refuses_only_the_move(&self, count: u32, failure: FolderSwitchFailure) {
+        let (grant, asked) = self.choose().unwrap();
+        assert_eq!(asked, count);
+        assert_eq!(
+            self.execute(&grant).unwrap_err().folder_switch_failure(),
+            Some(failure)
+        );
+        assert!(self.source.join("top.db3").symlink_metadata().is_ok());
+        assert!(fs::read_dir(&self.target).unwrap().next().is_none());
+        let (h, a) = make_lookups(&self.home, &self.app_data);
+        let status = self
+            .authority
+            .with_mut(|auth| {
+                auth.apply_folder_switch_use_only(&grant, &DefaultDirLookups::new(&h, &a))
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(status.display_name, "dst");
+    }
+
     fn execute(&self, grant: &FolderSwitchGrant) -> Result<FolderStatus, Error> {
+        self.execute_then(grant, || {})
+    }
+
+    /// Calls `before_commit` once everything is transferred.
+    fn execute_then(
+        &self,
+        grant: &FolderSwitchGrant,
+        before_commit: impl FnOnce() + Send + 'static,
+    ) -> Result<FolderStatus, Error> {
         let (h, a) = make_lookups(&self.home, &self.app_data);
         let lookups = DefaultDirLookups::new(&h, &a);
         let prepared = self
@@ -4525,13 +4516,14 @@ impl NestedDatabases {
             .unwrap()
             .ok()
             .unwrap();
+        let stop = FolderMoveStop::new(&CancellationToken::new());
         execute_folder_move_blocking(
             &self.authority,
             Some(grant),
             &prepared,
             &lookups,
             &CancellationToken::new(),
-            &mut FolderMoveControl::unwatched(&CancellationToken::new()),
+            &mut control_acting_at(&stop, 100.0, before_commit).0,
         )
     }
 }
@@ -4690,28 +4682,28 @@ fn a_failed_transfer_puts_moved_folders_back() {
 
 #[cfg(unix)]
 #[test]
-fn a_link_or_an_unreadable_folder_inside_a_database_folder_refuses_the_switch() {
+fn a_link_or_an_unreadable_folder_refuses_the_move_and_not_the_question() {
     use std::os::unix::fs::{symlink, PermissionsExt};
     let linked = nested_databases("nested-link");
-    symlink(
-        linked.target.clone(),
-        linked.source.join("Online games/2025/away"),
-    )
-    .unwrap();
-    assert_eq!(
-        linked.choose().unwrap_err().folder_switch_failure(),
-        Some(FolderSwitchFailure::SymlinkInTree)
-    );
+    let away = linked.source.join("Online games/2025/away");
+    symlink(linked.target.clone(), &away).unwrap();
+    linked.refuses_only_the_move(2, FolderSwitchFailure::SymlinkInTree);
 
+    let linked_database = nested_databases("linked-database");
+    fs::remove_file(linked_database.source.join("top.db3")).unwrap();
+    fs::remove_dir_all(linked_database.source.join("Online games")).unwrap();
+    symlink("elsewhere.db3", linked_database.source.join("top.db3")).unwrap();
+    linked_database.refuses_only_the_move(1, FolderSwitchFailure::SymlinkInTree);
+
+    // SAFETY: no arguments and no memory; root ignores the permissions this case relies on.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
     let locked = nested_databases("nested-locked");
     let folder = locked.source.join("Online games/2025");
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o000)).unwrap();
-    let outcome = locked.choose();
+    locked.refuses_only_the_move(1, FolderSwitchFailure::SourceUnreadable);
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(
-        outcome.unwrap_err().folder_switch_failure(),
-        Some(FolderSwitchFailure::SourceUnreadable)
-    );
     assert!(folder.join("archive.db3").is_file());
 }
 
@@ -4752,13 +4744,11 @@ fn crash_recovery_puts_a_journalled_database_folder_back() {
         let journal = FolderSwitchJournal {
             version: JOURNAL_VERSION,
             kind: FolderSwitchKind::Database,
-            grant_id: "g-folder".into(),
             mode: if copy {
                 TransferMode::Copy
             } else {
                 TransferMode::Rename
             },
-            source_root_id: root.path_ref().clone(),
             source_root_path: NativePath::from_path(&source),
             source_root_identity: Identity {
                 a: src_id.0,
@@ -4769,8 +4759,8 @@ fn crash_recovery_puts_a_journalled_database_folder_back() {
                 a: dst_id.0,
                 b: dst_id.1,
             },
-            target_display_name: "dst-folder-crash".into(),
             stage: JournalStage::Transferring,
+            copying_began: None,
             items: vec![JournalItem {
                 leaf: NativePath::from_path(Path::new("Online games")),
                 is_dir: true,
@@ -4780,7 +4770,7 @@ fn crash_recovery_puts_a_journalled_database_folder_back() {
                     b: folder_id.1,
                 },
                 target_identity: target_identity.map(|id| Identity { a: id.0, b: id.1 }),
-                transferred: false,
+                creation: None,
             }],
         };
         auth.write_journal_file(&journal).unwrap();
@@ -4802,17 +4792,14 @@ fn crash_recovery_puts_a_journalled_database_folder_back() {
 
 #[cfg(windows)]
 #[test]
-fn a_junction_inside_a_database_folder_refuses_the_switch() {
+fn a_junction_refuses_the_move_and_not_the_question() {
     let tree = nested_databases("nested-junction");
     let outside = TempDir::new().unwrap();
     crate::infra::fs::windows_test_junction(
         &tree.source.join("Online games/2025/away"),
         outside.path(),
     );
-    assert_eq!(
-        tree.choose().unwrap_err().folder_switch_failure(),
-        Some(FolderSwitchFailure::SymlinkInTree)
-    );
+    tree.refuses_only_the_move(2, FolderSwitchFailure::SymlinkInTree);
     assert!(tree.source.join("Online games/2025/archive.db3").is_file());
 }
 
@@ -5130,7 +5117,6 @@ fn file_identity(dir: &Path, leaf: &str) -> Identity {
 
 fn interrupted_journal(
     mode: TransferMode,
-    root: &PathRef,
     source: &Path,
     target: &Path,
     items: Vec<JournalItem>,
@@ -5139,15 +5125,13 @@ fn interrupted_journal(
     FolderSwitchJournal {
         version: JOURNAL_VERSION,
         kind: FolderSwitchKind::Database,
-        grant_id: "g-interrupted".into(),
         mode,
-        source_root_id: root.clone(),
         source_root_path: NativePath::from_path(source),
         source_root_identity: identity(dir_identity(source)),
         target_root_path: NativePath::from_path(target),
         target_root_identity: identity(dir_identity(target)),
-        target_display_name: "dst".into(),
         stage: JournalStage::Transferring,
+        copying_began: None,
         items,
     }
 }
@@ -5186,10 +5170,10 @@ fn interrupted_move(mode: TransferMode) -> InterruptedMove {
             is_primary_db: true,
             source_identity,
             target_identity: Some(file_identity(&target, leaf)),
-            transferred: true,
+            creation: None,
         });
     }
-    let journal = interrupted_journal(mode, root.path_ref(), &source, &target, items);
+    let journal = interrupted_journal(mode, &source, &target, items);
     InterruptedMove {
         tmp,
         source,
@@ -5290,11 +5274,14 @@ fn an_original_that_cannot_be_deleted_keeps_only_its_own_sidecars() {
     copy.auth.set_active_database_root(&root).unwrap();
     copy.journal.stage = JournalStage::Committed;
     for (position, leaf) in [(1, "one.db3-wal"), (3, "two.db3-wal")] {
-        fs::write(copy.source.join(leaf), b"wal").unwrap();
+        for folder in [&copy.source, &copy.target] {
+            fs::write(folder.join(leaf), b"wal").unwrap();
+        }
         let mut wal = copy.journal.items[0].clone();
         wal.leaf = NativePath::from_path(Path::new(leaf));
         wal.is_primary_db = false;
         wal.source_identity = file_identity(&copy.source, leaf);
+        wal.target_identity = Some(file_identity(&copy.target, leaf));
         copy.journal.items.insert(position, wal);
     }
     copy.journal.items[0].source_identity = file_identity(&copy.target, "one.db3");
@@ -5347,12 +5334,11 @@ fn each_rebound_sidecar_is_journaled_before_the_next_one_is_replaced() {
     fs::create_dir_all(&target).unwrap();
     let authority = open_test_authority(&tmp);
     let repo = crate::db::DatabaseRepository::default();
-    let (root, handle) = authority
+    let handle = authority
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "src", None)?;
             auth.set_active_database_root(&root)?;
-            let handle = auth.create_database_child(&root, None, OsStr::new("a.db3"))?;
-            Ok::<_, Error>((root, handle))
+            auth.create_database_child(&root, None, OsStr::new("a.db3"))
         })
         .unwrap()
         .unwrap();
@@ -5378,13 +5364,12 @@ fn each_rebound_sidecar_is_journaled_before_the_next_one_is_replaced() {
             is_primary_db: leaf == "a.db3",
             source_identity: file_identity(&source, leaf),
             target_identity: Some(file_identity(&target, leaf)),
-            transferred: true,
+            creation: None,
         });
     }
     fs::create_dir(target.join("a.db3.integrity")).unwrap();
     let copied = file_identity(&target, "a.db3.ecsi");
-    let mut journal =
-        interrupted_journal(TransferMode::Copy, root.path_ref(), &source, &target, items);
+    let mut journal = interrupted_journal(TransferMode::Copy, &source, &target, items);
 
     let target_dir = open_verified_directory(&target, dir_identity(&target)).unwrap();
     rebind_copied_database_sidecars(
@@ -5788,4 +5773,548 @@ fn a_watched_move_reports_under_the_id_of_its_grant() {
         .unwrap()
         .complete(crate::progress::ProgressState::Cancelled);
     assert!(item().finished);
+}
+
+fn set_modified(path: &Path, modified: SystemTime) {
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+}
+
+/// Puts another file of the same content in the place of `path`.
+fn replace_file(path: &Path) {
+    let other = path.with_extension("other");
+    fs::copy(path, &other).unwrap();
+    fs::rename(&other, path).unwrap();
+}
+
+impl InterruptedMove {
+    fn commit(&mut self) {
+        let root = self
+            .auth
+            .get_or_create_database_root(&self.target, "dst", None)
+            .unwrap();
+        self.auth.set_active_database_root(&root).unwrap();
+        self.journal.stage = JournalStage::Committed;
+    }
+
+    fn is_settled(&self) -> bool {
+        !self.auth.has_unresolved_journal(FolderSwitchKind::Database)
+    }
+
+    /// Adds the folder `games` with `inner/a.pgn` and `b.pgn`, copied completely.
+    fn add_copied_folder(&mut self) {
+        for root in [&self.source, &self.target] {
+            fs::create_dir_all(root.join("games/inner")).unwrap();
+            fs::write(root.join("games/inner/a.pgn"), b"a").unwrap();
+            fs::write(root.join("games/b.pgn"), b"b").unwrap();
+        }
+        let identity = |root: &Path| {
+            let (a, b) = dir_identity(&root.join("games"));
+            Identity { a, b }
+        };
+        let mut folder = self.journal.items[0].clone();
+        folder.leaf = NativePath::from_path(Path::new("games"));
+        folder.is_dir = true;
+        folder.is_primary_db = false;
+        folder.source_identity = identity(&self.source);
+        folder.target_identity = Some(identity(&self.target));
+        self.journal.items.push(folder);
+    }
+}
+
+#[test]
+fn an_undone_copy_keeps_what_the_player_removed_from_the_previous_folder() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    copy.add_copied_folder();
+    for root in [&copy.source, &copy.target] {
+        fs::write(root.join("one.db3-wal"), b"wal").unwrap();
+    }
+    let mut wal = copy.journal.items[0].clone();
+    wal.leaf = NativePath::from_path(Path::new("one.db3-wal"));
+    wal.is_primary_db = false;
+    wal.source_identity = file_identity(&copy.source, "one.db3-wal");
+    wal.target_identity = Some(file_identity(&copy.target, "one.db3-wal"));
+    copy.journal.items.insert(1, wal);
+    fs::remove_file(copy.source.join("one.db3")).unwrap();
+    fs::remove_file(copy.source.join("games/inner/a.pgn")).unwrap();
+    copy.recover();
+    assert!(copy.is_settled());
+    assert!(copy.target.join("one.db3").is_file());
+    assert!(
+        copy.target.join("one.db3-wal").is_file(),
+        "a log stays with its database"
+    );
+    assert!(!copy.target.join("two.db3").exists());
+    assert!(copy.target.join("games/inner/a.pgn").is_file());
+    assert!(
+        copy.target.join("games/b.pgn").is_file(),
+        "a folder stays whole"
+    );
+}
+
+#[test]
+fn an_undone_copy_keeps_a_database_whose_log_is_gone() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    fs::write(copy.target.join("one.db3-wal"), b"wal").unwrap();
+    let mut wal = copy.journal.items[0].clone();
+    wal.leaf = NativePath::from_path(Path::new("one.db3-wal"));
+    wal.is_primary_db = false;
+    wal.target_identity = Some(file_identity(&copy.target, "one.db3-wal"));
+    copy.journal.items.insert(1, wal);
+    copy.recover();
+    assert!(copy.is_settled());
+    assert!(copy.target.join("one.db3").is_file());
+    assert!(copy.target.join("one.db3-wal").is_file());
+    assert!(!copy.target.join("two.db3").exists());
+}
+
+#[test]
+fn an_undone_copy_of_a_complete_folder_is_removed() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    copy.add_copied_folder();
+    fs::remove_file(copy.target.join("games/b.pgn")).unwrap();
+    copy.recover();
+    assert!(copy.is_settled());
+    assert!(fs::read_dir(&copy.target).unwrap().next().is_none());
+}
+
+#[test]
+fn a_committed_copy_whose_new_folder_is_gone_keeps_the_originals() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    copy.commit();
+    fs::rename(&copy.target, copy.tmp.path().join("away")).unwrap();
+    copy.recover();
+    assert!(copy.is_settled());
+    for leaf in INTERRUPTED_LEAVES {
+        assert!(copy.source.join(leaf).is_file());
+    }
+}
+
+#[test]
+fn a_committed_copy_deletes_only_originals_that_have_their_copy() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    copy.add_copied_folder();
+    copy.commit();
+    fs::remove_file(copy.target.join("one.db3")).unwrap();
+    fs::write(copy.source.join("games/late.pgn"), b"late").unwrap();
+    fs::write(copy.source.join("games/b.pgn"), b"longer").unwrap();
+    copy.recover();
+    assert!(copy.is_settled());
+    assert!(copy.source.join("one.db3").is_file());
+    assert!(!copy.source.join("two.db3").exists());
+    assert!(copy.source.join("games/late.pgn").is_file());
+    assert!(copy.source.join("games/b.pgn").is_file());
+    assert!(!copy.source.join("games/inner").exists());
+}
+
+#[test]
+fn a_committed_copy_asks_for_the_recorded_files_and_not_for_the_length_of_an_index() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    copy.commit();
+    for (root, index) in [(&copy.source, "short"), (&copy.target, "rebound")] {
+        fs::write(root.join("two.db3.ecsi"), index).unwrap();
+    }
+    let mut index = copy.journal.items[1].clone();
+    index.leaf = NativePath::from_path(Path::new("two.db3.ecsi"));
+    index.is_primary_db = false;
+    index.source_identity = file_identity(&copy.source, "two.db3.ecsi");
+    index.target_identity = Some(file_identity(&copy.target, "two.db3.ecsi"));
+    copy.journal.items.push(index);
+    replace_file(&copy.target.join("one.db3"));
+    copy.recover();
+    assert!(copy.is_settled());
+    assert_eq!(visible_tree(&copy.source), ["one.db3"]);
+}
+
+#[test]
+fn an_undone_copy_of_a_replaced_original_stays() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    replace_file(&copy.source.join("one.db3"));
+    copy.recover();
+    assert!(copy.is_settled());
+    assert_eq!(visible_tree(&copy.target), ["one.db3"]);
+}
+
+/// Linux gives a network share another device number at the next mount.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_rename_on_a_share_with_another_number_is_undone_unless_a_folder_was_replaced() {
+    for replaced in [false, true] {
+        let mut rename = interrupted_move(TransferMode::Rename);
+        let journal = &mut rename.journal;
+        let roots = [
+            &mut journal.source_root_identity,
+            &mut journal.target_root_identity,
+        ];
+        for identity in roots.into_iter().chain(
+            journal
+                .items
+                .iter_mut()
+                .flat_map(|item| {
+                    [
+                        Some(&mut item.source_identity),
+                        item.target_identity.as_mut(),
+                    ]
+                })
+                .flatten(),
+        ) {
+            identity.a ^= 1;
+        }
+        if replaced {
+            let aside = rename.tmp.path().join("aside");
+            fs::rename(&rename.target, &aside).unwrap();
+            fs::create_dir(&rename.target).unwrap();
+            for leaf in INTERRUPTED_LEAVES {
+                fs::rename(aside.join(leaf), rename.target.join(leaf)).unwrap();
+            }
+        }
+        rename.recover();
+        assert_eq!(rename.is_settled(), !replaced);
+        let holder = if replaced {
+            &rename.target
+        } else {
+            &rename.source
+        };
+        assert_eq!(visible_tree(holder), INTERRUPTED_LEAVES);
+    }
+}
+
+#[test]
+fn a_copy_journals_when_the_copying_began() {
+    for fault in [
+        FolderSwitchTestFault::ForceCopyMode,
+        FolderSwitchTestFault::SimulateExdevOnFirstRename,
+    ] {
+        let tree = nested_databases("began");
+        let long_ago = SystemTime::now() - Duration::from_secs(60);
+        set_modified(&tree.source.join("top.db3"), long_ago);
+        let (grant, _) = tree.choose().unwrap();
+        let path = tree
+            .authority
+            .with_mut(|auth| auth.journal_path(FolderSwitchKind::Database))
+            .unwrap();
+        let began = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let seen = std::sync::Arc::clone(&began);
+        let copied = tree.target.join("top.db3");
+        let _fault = install_folder_switch_fault(fault);
+        tree.execute_then(&grant, move || {
+            let journal: FolderSwitchJournal =
+                serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+            let first_copy = fs::metadata(copied).unwrap().modified().unwrap();
+            *seen.lock().unwrap() = Some((journal.copying_began, first_copy));
+        })
+        .unwrap();
+        let (began, first_copy) = began.lock().unwrap().take().unwrap();
+        let began = began.expect("a copy notes its start");
+        assert!(long_ago < began && began <= first_copy, "{fault:?}");
+    }
+}
+
+/// The player empties the previous folder while it is copied, and the copy then fails.
+#[test]
+fn a_failed_copy_keeps_the_part_whose_originals_are_gone() {
+    let tree = nested_databases("partial");
+    fs::remove_file(tree.source.join("top.db3")).unwrap();
+    fs::write(tree.source.join("Empty/a.pgn"), b"a").unwrap();
+    let (grant, _) = tree.choose().unwrap();
+    let prepared = tree
+        .authority
+        .with_mut(|auth| auth.prepare_folder_move(&grant))
+        .unwrap()
+        .unwrap()
+        .ok()
+        .unwrap();
+    let (h, a) = make_lookups(&tree.home, &tree.app_data);
+    let original = tree.source.join("Empty/a.pgn");
+    let stop = FolderMoveStop::new(&CancellationToken::new());
+    // The first report comes while `a.pgn` is copied.
+    let (mut control, _) =
+        control_acting_at(&stop, 0.0, move || fs::remove_file(original).unwrap());
+    let _faults = install_folder_switch_faults(&[
+        FolderSwitchTestFault::ForceCopyMode,
+        FolderSwitchTestFault::FailCopyMidTree,
+    ]);
+    let error = execute_folder_move_blocking(
+        &tree.authority,
+        Some(&grant),
+        &prepared,
+        &DefaultDirLookups::new(&h, &a),
+        &CancellationToken::new(),
+        &mut control,
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.folder_switch_failure(),
+        Some(FolderSwitchFailure::TransferFailedRolledBack)
+    );
+    assert_eq!(fs::read(tree.target.join("Empty/a.pgn")).unwrap(), b"a");
+    assert!(tree.source.join("Online games/2025/archive.db3").is_file());
+}
+
+#[test]
+fn a_committed_copy_keeps_an_original_written_after_the_copying_began() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    copy.commit();
+    let began = SystemTime::now() - Duration::from_secs(60);
+    copy.journal.copying_began = Some(began);
+    for (leaf, modified) in INTERRUPTED_LEAVES.into_iter().zip([
+        began - Duration::from_secs(1),
+        began + Duration::from_secs(1),
+    ]) {
+        set_modified(&copy.source.join(leaf), modified);
+    }
+    copy.recover();
+    assert!(copy.is_settled());
+    assert!(!copy.source.join("one.db3").exists());
+    assert!(copy.source.join("two.db3").is_file());
+}
+
+#[test]
+fn a_commit_that_did_not_survive_leaves_both_folders() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    copy.journal.stage = JournalStage::Committed;
+    copy.recover();
+    assert!(copy.is_settled());
+    for leaf in INTERRUPTED_LEAVES {
+        assert!(copy.source.join(leaf).is_file());
+        assert!(copy.target.join(leaf).is_file());
+    }
+}
+
+/// A rename left the files in one place only, so they go back.
+#[test]
+fn a_rename_whose_commit_did_not_survive_is_undone() {
+    let mut rename = interrupted_move(TransferMode::Rename);
+    rename.journal.stage = JournalStage::Committed;
+    rename.recover();
+    assert!(rename.is_settled());
+    for leaf in INTERRUPTED_LEAVES {
+        assert!(rename.source.join(leaf).is_file());
+        assert!(!rename.target.join(leaf).exists());
+    }
+}
+
+#[test]
+fn a_journal_of_an_earlier_version_is_settled() {
+    let mut copy = interrupted_move(TransferMode::Copy);
+    let mut journal = serde_json::to_value(&copy.journal).unwrap();
+    let fields = journal.as_object_mut().unwrap();
+    fields.insert("grantId".into(), "legacy-migration-Database".into());
+    fields.insert("sourceRootId".into(), serde_json::json!({ "id": "root" }));
+    fields.insert("targetDisplayName".into(), "dst".into());
+    assert!(!fields.contains_key("copyingBegan"));
+    for item in fields["items"].as_array_mut().unwrap() {
+        let item = item.as_object_mut().unwrap();
+        item.insert("transferred".into(), true.into());
+        assert!(!item.contains_key("creation"));
+    }
+    fs::write(
+        copy.auth.journal_path(FolderSwitchKind::Database),
+        journal.to_string(),
+    )
+    .unwrap();
+    let (home, app_data) = (copy.tmp.path().join("home"), copy.tmp.path().join("app"));
+    let (h, a) = make_lookups(&home, &app_data);
+    copy.auth
+        .recover_folder_switch_journals(&DefaultDirLookups::new(&h, &a));
+    assert!(copy.is_settled());
+    for leaf in INTERRUPTED_LEAVES {
+        assert!(copy.source.join(leaf).is_file());
+        assert!(!copy.target.join(leaf).exists());
+    }
+}
+
+/// The names below `folder` that are not hidden, folders with a slash at the end.
+fn visible_tree(folder: &Path) -> Vec<String> {
+    fn collect(root: &Path, folder: &Path, names: &mut Vec<String>) {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(root).unwrap().to_str().unwrap();
+            let name = name.replace(std::path::MAIN_SEPARATOR, "/");
+            if name.starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                names.push(format!("{name}/"));
+                collect(root, &path, names);
+            } else {
+                names.push(name);
+            }
+        }
+    }
+    let mut names = Vec::new();
+    collect(folder, folder, &mut names);
+    names.sort();
+    names
+}
+
+#[test]
+fn files_that_arrive_or_change_during_a_copy_stay_in_the_previous_folder() {
+    let tree = nested_databases("late-files");
+    for leaf in ["top.db3", "Online games/a.pgn", "Online games/2025/b.pgn"] {
+        fs::write(tree.source.join(leaf), b"before").unwrap();
+    }
+    fs::write(tree.source.join("open.db3"), b"database").unwrap();
+    let (grant, _) = tree.choose().unwrap();
+    let _fault = install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode);
+    let source = tree.source.clone();
+    tree.execute_then(&grant, move || {
+        // Of the same length, so only the times tell.
+        // Windows has no other time, and two writes can fall into one step of its clock.
+        for leaf in ["Online games/a.pgn", "top.db3"] {
+            fs::write(source.join(leaf), b"after!").unwrap();
+            set_modified(
+                &source.join(leaf),
+                SystemTime::now() + Duration::from_secs(2),
+            );
+        }
+        fs::write(source.join("Online games/2025/late.pgn"), b"late").unwrap();
+        fs::create_dir(source.join("Empty/late")).unwrap();
+        // Another program has written to this database, so far only into its log.
+        fs::write(source.join("open.db3-wal"), b"log").unwrap();
+    })
+    .unwrap();
+
+    assert_eq!(
+        visible_tree(&tree.source),
+        [
+            "Empty/",
+            "Empty/late/",
+            "Online games/",
+            "Online games/2025/",
+            "Online games/2025/late.pgn",
+            "Online games/a.pgn",
+            "open.db3",
+            "open.db3-wal",
+            "top.db3",
+        ]
+    );
+    assert_eq!(
+        fs::read(tree.target.join("Online games/a.pgn")).unwrap(),
+        b"before"
+    );
+    assert!(tree.target.join("Online games/2025/archive.db3").is_file());
+    let active = tree
+        .authority
+        .with_mut(|auth| {
+            let root = auth.active_root_id_for_kind(FolderSwitchKind::Database);
+            assert!(!auth.has_unresolved_journal(FolderSwitchKind::Database));
+            auth.persistent[&root.unwrap().id].stored.identity.clone()
+        })
+        .unwrap();
+    assert_eq!((active.a, active.b), dir_identity(&tree.target));
+}
+
+#[test]
+fn a_commit_that_may_not_survive_keeps_the_originals() {
+    let tree = nested_databases("uncertain");
+    let before = visible_tree(&tree.source);
+    let (grant, _) = tree.choose().unwrap();
+    let _faults = install_folder_switch_faults(&[
+        FolderSwitchTestFault::ForceCopyMode,
+        FolderSwitchTestFault::UncertainCommit,
+    ]);
+    tree.execute(&grant).unwrap();
+    assert_eq!(visible_tree(&tree.source), before);
+    assert_eq!(visible_tree(&tree.target), before);
+    assert!(!tree
+        .authority
+        .with_mut(|auth| auth.has_unresolved_journal(FolderSwitchKind::Database))
+        .unwrap());
+}
+
+#[test]
+fn recovery_does_not_wait_for_a_folder_that_does_not_answer() {
+    use super::answering::{tests::HangingCheck, Answers};
+    for (mode, committed, settled) in [
+        (TransferMode::Copy, false, true),
+        (TransferMode::Copy, true, true),
+        (TransferMode::Rename, true, true),
+        (TransferMode::Rename, false, false),
+    ] {
+        let mut interrupted = interrupted_move(mode);
+        if committed {
+            interrupted.commit();
+        }
+        let before = [&interrupted.source, &interrupted.target].map(|folder| visible_tree(folder));
+        interrupted
+            .auth
+            .write_journal_file(&interrupted.journal)
+            .unwrap();
+        // The folder that is not active is the one that hangs.
+        let hanging = if committed {
+            &interrupted.source
+        } else {
+            &interrupted.target
+        };
+        let check = HangingCheck::on(hanging.to_str().unwrap());
+        let (home, app_data) = (
+            interrupted.tmp.path().join("home"),
+            interrupted.tmp.path().join("app"),
+        );
+        let (h, a) = make_lookups(&home, &app_data);
+        interrupted.auth.recover_folder_switch_journals_asking(
+            &DefaultDirLookups::new(&h, &a),
+            &Answers::with_limit(Duration::from_millis(300)),
+        );
+        let case = format!("{mode:?}, committed: {committed}");
+        check.wait_until_asked();
+        drop(check);
+        assert_eq!(interrupted.is_settled(), settled, "{case}");
+        assert_eq!(
+            [&interrupted.source, &interrupted.target].map(|folder| visible_tree(folder)),
+            before,
+            "{case}"
+        );
+        if settled {
+            assert!(
+                interrupted.auth.active_database_root().unwrap().is_some(),
+                "{case}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_commit_opens_no_folder_of_an_entry_on_another_volume() {
+    for (below_source, rebased) in [(false, false), (true, true)] {
+        let tree = nested_databases(if below_source { "stale" } else { "foreign" });
+        let elsewhere = tree.source.parent().unwrap().join("elsewhere.pgn");
+        fs::write(&elsewhere, b"*").unwrap();
+        let id = tree
+            .authority
+            .with_mut(|auth| {
+                let id = if below_source {
+                    tree.archive.path_ref().clone()
+                } else {
+                    auth.get_or_create_persistent_file(
+                        &elsewhere,
+                        "elsewhere",
+                        canonical_operations(EntryPurpose::PgnFile),
+                    )
+                    .unwrap()
+                    .id
+                };
+                let entry = auth.persistent.get_mut(&id.id).unwrap();
+                entry.stored.identity.a ^= 1;
+                id
+            })
+            .unwrap();
+        let path =
+            |auth: &mut PathAuthority| auth.persistent[&id.id].stored.path.to_path().unwrap();
+        let before = tree.authority.with_mut(path).unwrap();
+        let (grant, _) = tree.choose().unwrap();
+        WALKED_FROM.with(|walked| walked.borrow_mut().clear());
+        tree.execute(&grant).unwrap();
+        assert_eq!(
+            WALKED_FROM.with(|walked| walked.borrow().contains(&before)),
+            below_source
+        );
+        let after = tree.authority.with_mut(path).unwrap();
+        assert_eq!(after != before, rebased);
+    }
 }

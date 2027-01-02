@@ -4831,20 +4831,29 @@ mod win {
                 };
             }
         } else {
-            unlink_windows_child_at(
-                parent,
-                name,
-                expected,
-                false,
-                child_delete_access(false),
-                |_| Ok(()),
-            )?;
+            remove_file_unflushed_at(parent, name, expected)?;
             removed_entries = 1;
         }
         Ok(crate::error::CommittedRemoval::new(
             removed_entries,
             super::sync_parent_after_workspace_removal(parent).err(),
         ))
+    }
+
+    pub(super) fn remove_file_unflushed_at(
+        parent: &File,
+        name: &OsStr,
+        expected: (u64, u64),
+    ) -> Result<(), Error> {
+        super::single_leaf(name)?;
+        unlink_windows_child_at(
+            parent,
+            name,
+            expected,
+            false,
+            child_delete_access(false),
+            |_| Ok(()),
+        )
     }
 
     pub(super) fn remove_optional_regular_at(parent: &File, name: &OsStr) -> Result<(), Error> {
@@ -6457,6 +6466,28 @@ pub(crate) fn remove_entry_at_counted(
         removed_entries,
         sync_parent_after_workspace_removal(parent).err(),
     ))
+}
+
+/// [`remove_entry_at`] for one of many files. The caller flushes `parent` once after the last one.
+#[cfg(unix)]
+pub(crate) fn remove_file_unflushed_at(
+    parent: &File,
+    name: &OsStr,
+    expected: (u64, u64),
+) -> Result<(), Error> {
+    single_leaf(name)?;
+    assert_entry_identity(parent, name, expected, false)?;
+    rustix::fs::unlinkat(parent, name, rustix::fs::AtFlags::empty())
+        .map_err(|error| Error::Io(Box::new(error.into())))
+}
+
+#[cfg(windows)]
+pub(crate) fn remove_file_unflushed_at(
+    parent: &File,
+    name: &OsStr,
+    expected: (u64, u64),
+) -> Result<(), Error> {
+    win::remove_file_unflushed_at(parent, name, expected)
 }
 
 fn sync_parent_after_workspace_removal(parent: &File) -> Result<(), Error> {

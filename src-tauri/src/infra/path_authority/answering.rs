@@ -214,15 +214,21 @@ impl Answers {
         let hook = REFRESH_ENTRY_HOOK
             .with(|slot| slot.borrow().clone())
             .or_else(|| self.0.hook.lock().unwrap().clone())
-            .zip(asked.id.clone());
+            .map(|hook| {
+                let name = match &asked.id {
+                    Some(id) => id.id.clone(),
+                    None => asked.path.to_string_lossy().into_owned(),
+                };
+                (hook, name)
+            });
         // When the thread cannot be started, the closure is dropped and `running` ends the question.
         std::thread::Builder::new()
             .name("path-answer".into())
             .spawn(move || {
                 let running = running;
                 #[cfg(test)]
-                if let Some((hook, id)) = hook {
-                    hook(&id.id);
+                if let Some((hook, name)) = hook {
+                    hook(&name);
                 }
                 ask(&running.ticket.path);
                 running.ticket.answered.store(true, Ordering::Release);
@@ -356,6 +362,10 @@ impl Asked {
     pub(super) fn into_id(self) -> Option<PathRef> {
         self.id
     }
+
+    pub(super) fn into_path(self) -> PathBuf {
+        self.path
+    }
 }
 
 impl PathAuthority {
@@ -453,7 +463,7 @@ pub(crate) mod tests {
     /// Long enough for a loaded machine, and short enough that a test cannot hang.
     pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
-    /// Makes the check of some entries hang, as on a mount whose server is gone, until the release.
+    /// Makes the check of some entries, or of some picked paths, hang, as on a mount whose server is gone, until the release.
     /// It works on threads that [`HangingCheck::install`]ed it.
     pub(crate) struct HangingCheck {
         released: Arc<(Mutex<bool>, Condvar)>,
@@ -730,7 +740,8 @@ pub(crate) mod tests {
             .map(|n| files.pgn(&format!("{n}.pgn")))
             .collect();
         let picked = files.dir.path().join("picked.pgn");
-        let _check = HangingCheck::on_all(|_| true);
+        let hanging = ids.clone();
+        let _check = HangingCheck::on_all(move |name| hanging.iter().any(|id| id.id == name));
         let places: Vec<_> = ids.iter().map(Place::Stored).collect();
         let silent = files
             .shared
