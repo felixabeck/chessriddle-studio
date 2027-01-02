@@ -24606,3 +24606,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The hook moved and nothing was added: its new chunk is 508 B, the rest is differences in chunk compression. The two ceilings together fall by 2,000 B. Margins: Entry 747 B, largest lazy 899 B. Reversal path: restore 947,000 B once a smaller production build fits it.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2027-01-01 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e914a593738f1f4b5588d5c7aaf6c23595002e0131293bd2e3e3f42e8af67afb","input_sha256":"78330b874a20a04334bde44f1fd76a3929a720d8f044816147a560724049b3e9","kind":"mutation-receipt","operation":"460e9b25a27d86cc2887746d9a44c0f02fbcb4bc450fd2581926f649a19e1d25","options":{"section":null},"request_id_sha256":null,"results":["d-20270101-06"],"target":"decisions-ledger","v":1} -->
+
+## 2027-01-02 — recorded through the decisions lock
+
+### d-20270102-01 — What happens to a saved session that cannot be read at start?
+
+* **Question:** f-20270102-02 and f-20270102-03: a read error and a tab of an unknown kind were both treated as damage to the whole session, which put every open game aside. What counts as damage, and to what?
+* **Governs:** f-20270102-01, f-20270102-02, f-20270102-03, src-tauri/src/workspace_session.rs, src/state/workspaceSession.ts, src/state/workspaceSessionAvailability.ts
+* **Chosen:** A `workspace.json` that exists and still cannot be read after three repeats leaves the store untouched: the start goes on without the saved tabs, nothing is mirrored in that run, and the path owners of the session are not trusted. An unreadable tree, unreadable page tabs, or a tab this version does not know is put aside alone. Only an unusable `workspace.json` that was read, or one whose entries cannot be tied to a tab id, puts everything aside.
+* **Rejected:** Failing the read for a single unreadable tree as well (one permanently bad file would lock out all tabs at every start). Reading the lenient result without naming the dropped tabs' trees (their games would be deleted as abandoned).
+* **Reason:** Same principle as d-20261222-16: an I/O error says nothing about the content. Cost: a permanent permission error on `workspace.json` shows the notice at every start until "Clear saved data" is used. Reversal path: return `Skipped` for `workspace` in `read_fixed_in` and parse with `parseStoredWorkspaceStrict` in `restoreWorkspaceSessionAtStart`.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20270102-02, full auto · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"2bf2a1360a668588ebf3d2d185fb9909091688401f8329806bf2b3fc11a96c63","input_sha256":"ce4a7e1b9788d592f594369acfd8885e4ef6c7182502277b225da077e5bcdd5c","kind":"mutation-receipt","operation":"440807ce1fb0bef14443c747df2808286a65687447ef765d2d4959e181f76767","options":{"section":null},"request_id_sha256":null,"results":["d-20270102-01"],"target":"decisions-ledger","v":1} -->
