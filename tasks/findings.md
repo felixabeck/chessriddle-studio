@@ -46345,7 +46345,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### After one failed session restore, the tabs that return at the next start have lost access to their files
 
-* **ID:** f-20270102-01 · **Status:** open · **Area:** frontend-state · **Root:** saved-session-unavailable-at-start · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270102-01 · **Status:** handled · **Area:** frontend-state · **Root:** saved-session-unavailable-at-start · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; several agents found it independently, another tried to disprove it.
 * **Where:** `src/state/pathOwners.ts:66` (collectOne), `src/state/pathOwners.ts:238` (sessionWorkspace), `src/state/pathOwners.ts:263` (databaseView), `src/state/workspaceSession.ts:273` (restoreWorkspaceSessionAtStart, unreadable), `src/state/workspaceSession.ts:443` (restoreWorkspaceSessionAtStart, full storage), `src-tauri/src/infra/path_authority/mod.rs:4714` (reconcile_startup_owners)
@@ -46356,6 +46356,9 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Proof:** Test in `src/state/pathOwners.test.ts`: after a restore that rejects, and after one whose seeding hits the quota, neither family is trusted (red today); after an empty store and after a good restore both are. Add a case in which writing the marker throws.
 * **Root evidence:** `restoreWorkspaceSessionAtStart` in `src/state/workspaceSession.ts` is the one place that decides what happens to a saved session it cannot use, and the three entries are its three wrong outcomes: owners reported as gone, a read error treated as damage, one unknown tab treated as damage to all.
 * **Repair order:** First of this root: once a read error leaves the session on disk, every such start would otherwise cost the tabs their files.
+* **Resolution (2027-01-02):** the new import-free module `src/state/workspaceSessionAvailability.ts` owns the marker and an in-memory flag for the case that storage refuses the marker. It replaces the handoff field in `src/state/workspaceSession.ts`. `collectOriginalSnapshots` in `src/state/pathOwners.ts` does not trust `sessionWorkspace` and `databaseView` while the saved session stays on disk; ids of present tabs are still collected.
+* **Proof:** tests in `src/state/workspaceSession.test.ts` (rejected read, full storage that also refuses the marker, reload with the marker, empty store, good restore, complete clear) are red without the change.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"2d63311e2a30af6e82958dd1b968d4a90582059e558c8b5e80fc8c8ec9ce4252","header_sha256":"8fea9182a7c4415078b71d477187eb9f1b88f8ca0158b78f9c961571664800d4","header_status":"handled","input_sha256":"ff2220cc49e0212f0bf29d9931ff6fa9834cc05c9cd5121b947175fa1f98dd3f","kind":"mutation-receipt","operation":"03f43a5d0bd4d586a46b3b5b03306e5150443e5d30bab8e2be64894fc361b362","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-01"],"target":"f-20270102-01","v":1} -->
 
 ### One read error on the saved session at start puts all open tabs, unsaved games included, aside for good
 
