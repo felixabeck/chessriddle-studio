@@ -112,6 +112,7 @@ vi.mock("@/platform/tauri", () => ({
 
 const { NoteImportDialog } = await import("./NoteImportDialog");
 const { noteImportOpenAtom } = await import("@/state/importDialogs");
+const { askChangedForm, hasChangedForm } = await import("@/state/openForms");
 const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
 const { coachConnectionHandlesAtom } = await import("@/state/coachAvailability");
 const { MAX_IMPORT_TEXT_BYTES, splitIntoParts } = await import("@/utils/coach/importParts");
@@ -137,13 +138,16 @@ let host: HTMLDivElement;
 let root: Root;
 let store: ReturnType<typeof createStore>;
 
+/** Opens the Coach page. */
+const onShow = vi.fn();
+
 /** Renders the dialog as the root layout does: `shown` is whether the Coach page is shown. */
 async function render(shown: boolean) {
   await act(async () =>
     root.render(
       <Provider store={store}>
         <MantineProvider env="test">
-          <NoteImportDialog shown={shown} />
+          <NoteImportDialog shown={shown} onShow={onShow} />
         </MantineProvider>
       </Provider>,
     ),
@@ -589,13 +593,29 @@ describe("reading the parts (I3) and the review (I5)", () => {
 
   test("the question about discarding is hidden with its run, and Discard after the return ends it", async () => {
     await startReading();
+    onShow.mockClear();
     await click("note-import-cancel");
+    expect(onShow).not.toHaveBeenCalled();
     await leaveCoachPage();
     expect(dialogShown()).toBe(false);
     await returnToCoachPage();
     await click("note-import-discard-confirm");
     expect(store.get(noteImportOpenAtom)).toBe(false);
     expect(calls).toHaveLength(2);
+  });
+
+  test("a quit away from the Coach page opens it with the question and goes on after Discard", async () => {
+    await startReading();
+    await leaveCoachPage();
+    onShow.mockClear();
+    const quit = vi.fn();
+    await act(async () => void askChangedForm(quit));
+    expect(onShow).toHaveBeenCalledOnce();
+    await returnToCoachPage();
+    await click("note-import-discard-confirm");
+    expect(quit).toHaveBeenCalledOnce();
+    expect(hasChangedForm()).toBe(false);
+    expect(store.get(noteImportOpenAtom)).toBe(false);
   });
 
   test("closing the dialog during a call ends it, and its late answer changes nothing", async () => {
@@ -1897,6 +1917,23 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
   );
 
   test(
+    "a quit after reading on was asked for and kept back gives the plan up and reads nothing",
+    async () => {
+      await readUntilTheBound(plan);
+      await click("note-import-save");
+      await click("note-import-continue");
+      await click("note-import-discard-plan-keep");
+      const quit = vi.fn();
+      await act(async () => void askChangedForm(quit));
+      await click("note-import-discard-plan-confirm");
+      expect(quit).toHaveBeenCalledOnce();
+      expect(calls).toHaveLength(3);
+      expect(store.get(noteImportOpenAtom)).toBe(false);
+    },
+    BOUND_TEST_TIMEOUT_MS,
+  );
+
+  test(
     "a discard gives the plan up: the end view offers the parts left alone",
     async () => {
       await readUntilTheBound(plan);
@@ -2093,7 +2130,9 @@ describe("saving beside an open editor or an unopened plan (f-20261229-23)", () 
   test("leaving the Coach page keeps the end view with its unopened plan and hides its question", async () => {
     await review(plan("Reach 1800"));
     await click("note-import-save");
+    onShow.mockClear();
     await click("note-import-end-close");
+    expect(onShow).not.toHaveBeenCalled();
     expect(query("note-import-discard-plan-confirm")).not.toBeNull();
     await leaveCoachPage();
     expect(dialogShown()).toBe(false);
@@ -2101,6 +2140,21 @@ describe("saving beside an open editor or an unopened plan (f-20261229-23)", () 
     await returnToCoachPage();
     expect(query("note-import-plan")?.textContent).toContain("Reach 1800");
     await click("note-import-discard-plan-confirm");
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+  });
+
+  test("a quit over an unopened plan asks its question", async () => {
+    await review(plan("Reach 1800"));
+    await click("note-import-save");
+    await leaveCoachPage();
+    onShow.mockClear();
+    const quit = vi.fn();
+    await act(async () => void askChangedForm(quit));
+    expect(onShow).toHaveBeenCalledOnce();
+    await returnToCoachPage();
+    await click("note-import-discard-plan-confirm");
+    expect(quit).toHaveBeenCalledOnce();
+    expect(hasChangedForm()).toBe(false);
     expect(store.get(noteImportOpenAtom)).toBe(false);
   });
 

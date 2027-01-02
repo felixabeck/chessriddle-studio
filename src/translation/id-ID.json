@@ -4801,7 +4801,7 @@
     "Updater.Restarting": "Memulai ulang…",
     "Updater.RestartNow": "Mulai ulang sekarang",
     "Updater.RestartToApply": "Versi {{version}} berlaku saat Anda memulai aplikasi berikutnya. Simpan perubahan Anda, lalu mulai ulang.",
-    "Updater.SaveFirst": "Aplikasi tidak dimulai ulang karena mungkin ada tab dengan perubahan yang belum disimpan. Simpan perubahan Anda, lalu pilih “Mulai ulang sekarang” lagi.",
+    "Updater.SaveFirst": "Aplikasi tidak dimulai ulang karena mungkin ada perubahan yang belum disimpan. Simpan perubahan Anda, lalu pilih “Mulai ulang sekarang” lagi.",
     "Updater.Title": "Pembaruan tersedia",
     "VersionHistory.BeforeRestore": "Sebelum pemulihan",
     "VersionHistory.ConfirmRestore": "Pulihkan versi dari {{date}}? Studio menyimpan dulu keadaan saat ini sebagai versi, jadi Anda dapat mengurungkannya.",

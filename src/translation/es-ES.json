@@ -5143,7 +5143,7 @@
     "Updater.Restarting": "Reiniciando…",
     "Updater.RestartNow": "Reiniciar ahora",
     "Updater.RestartToApply": "La versión {{version}} entra en vigor la próxima vez que inicies la aplicación. Guarda los cambios y luego reinicia.",
-    "Updater.SaveFirst": "La aplicación no se ha reiniciado porque una pestaña podría tener cambios sin guardar. Guarda los cambios y elige de nuevo «Reiniciar ahora».",
+    "Updater.SaveFirst": "La aplicación no se ha reiniciado porque podría haber cambios sin guardar. Guarda los cambios y elige de nuevo «Reiniciar ahora».",
     "Updater.Title": "Actualización disponible",
     "VersionHistory.BeforeRestore": "Antes de una restauración",
     "VersionHistory.ConfirmRestore": "¿Restaurar la versión del {{date}}? Studio guarda primero el estado actual como versión, así que puedes deshacerlo.",

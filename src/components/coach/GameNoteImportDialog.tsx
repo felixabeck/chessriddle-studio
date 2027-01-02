@@ -10,6 +10,7 @@ import type {
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { DiscardQuestion } from "@/components/common/DiscardQuestion";
+import { useDiscardState } from "@/components/common/useDiscardGuard";
 import {
   AiModelButton,
   aiSelectionHint,
@@ -31,7 +32,7 @@ import {
   stopGameNoteRun,
   takeGameNoteEdits,
 } from "@/state/gameNoteImport";
-import { gameNoteImportOpenAtom } from "@/state/importDialogs";
+import { gameNoteImportOpenAtom, type ImportDialogProps } from "@/state/importDialogs";
 import {
   EMPTY_HISTORY_COUNTS,
   type HistoryCounts,
@@ -70,21 +71,29 @@ type ReadTarget = { connection: CoachConnectionHandle; model: string; effort: st
  * run lives only in this component: closing the dialog ends the running call and drops the run,
  * while leaving the Coach page only hides it (`ImportDialogsHost`).
  */
-export function GameNoteImportDialog({ shown }: { shown: boolean }) {
+export function GameNoteImportDialog({ shown, onShow }: ImportDialogProps) {
   const [opened, setOpened] = useAtom(gameNoteImportOpenAtom);
   const close = useCallback(() => setOpened(false), [setOpened]);
   if (!opened) return null;
-  return <GameNoteImportModal shown={shown} onClose={close} />;
+  return <GameNoteImportModal shown={shown} onShow={onShow} onClose={close} />;
 }
 
-function GameNoteImportModal({ shown, onClose }: { shown: boolean; onClose: () => void }) {
+function GameNoteImportModal({
+  shown,
+  onShow,
+  onClose,
+}: ImportDialogProps & { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errors = useGameImportErrorMessages();
   const [run, setRun] = useState<GameNoteRun | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<NotebookError | null>(null);
   const [saved, setSaved] = useState<GameNotesSaveResult | null>(null);
+  // Games still read, or proposals of the review not saved yet.
+  const unsaved = run !== null && !saved && (run.stage !== "review" || gameReviewUnfinished(run));
+  const { asking, ask, keep, discard } = useDiscardState(unsaved, () => {
+    if (!shown) onShow();
+  });
   const store = useStore();
   useCloseImportOnLeave(shown, run !== null, onClose);
   const mountedRef = useRef(true);
@@ -115,7 +124,7 @@ function GameNoteImportModal({ shown, onClose }: { shown: boolean; onClose: () =
   const next = run?.next ?? 0;
   useEffect(() => {
     const run = runRef.current;
-    if (!run || stage !== "reading" || confirmDiscard) return;
+    if (!run || stage !== "reading" || asking) return;
     const target = targetRef.current;
     const game = run.games[next];
     if (!target || !game) return;
@@ -142,7 +151,7 @@ function GameNoteImportModal({ shown, onClose }: { shown: boolean; onClose: () =
       },
     );
     return () => controller.abort();
-  }, [confirmDiscard, i18n?.language, stage, next]);
+  }, [asking, i18n?.language, stage, next]);
 
   const start = (
     outcome: Extract<HistoryScanOutcome, { status: "done" }>,
@@ -210,14 +219,13 @@ function GameNoteImportModal({ shown, onClose }: { shown: boolean; onClose: () =
    * no note switched on and no open editor is finished by closing it.
    */
   const requestClose = () => {
-    const unsaved = saved ? null : run;
-    if (!unsaved || (unsaved.stage === "review" && !gameReviewUnfinished(unsaved))) {
-      if (unsaved) rememberGames(unsaved);
-      endCall();
-      onClose();
+    if (unsaved) {
+      ask();
       return;
     }
-    setConfirmDiscard(true);
+    if (run && !saved) rememberGames(run);
+    endCall();
+    onClose();
   };
 
   const changeRun = useCallback(
@@ -262,17 +270,16 @@ function GameNoteImportModal({ shown, onClose }: { shown: boolean; onClose: () =
         )}
       </AppModal>
       <DiscardQuestion
-        opened={shown && confirmDiscard}
+        opened={shown && asking}
         title={t("Coach.GameImport.Discard.Title")}
         body={t("Coach.GameImport.Discard.Body")}
         keepLabel={t("Coach.GameImport.Discard.Keep")}
         confirmLabel={t("Coach.Import.Discard.Confirm")}
         testId="game-import-discard"
-        onKeep={() => setConfirmDiscard(false)}
+        onKeep={keep}
         onDiscard={() => {
           endCall();
-          setConfirmDiscard(false);
-          onClose();
+          discard(onClose);
         }}
       />
     </>

@@ -6,7 +6,9 @@ import {
     filesWorkspaceCommands,
     gameOpeningCommands,
     gameOpeningFixture,
+    invocationArgs,
     type MockScenario,
+    requestClose,
 } from "./fixtures";
 
 test("selecting a game row, pressing F2, editing Event, and pressing Enter updates the list row", async ({
@@ -140,6 +142,40 @@ test("presses in the calendar of the date field keep the typing focus and pick a
     await expect(date).toBeFocused();
     await expect(date).toHaveValue("1972.05.17");
     await expect(save).toBeEnabled();
+});
+
+test("closing the window over a date still being typed asks, and Discard closes it", async ({
+    page,
+    mockScenario,
+}) => {
+    const { dialog, date } = await openDateField(page, mockScenario);
+    await date.click();
+    await date.press("ControlOrMeta+a");
+    await date.pressSequentially("1972");
+
+    await requestClose(page);
+    const question = page.getByRole("dialog", { name: "Discard changes?", exact: true });
+    await expect(question).toBeVisible();
+    await question.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(question).toHaveCount(0);
+    await expect(date).toHaveValue("1972.??.??");
+    expect(await invocationArgs(page, "close_settled_window")).toEqual([]);
+
+    await requestClose(page);
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect.poll(() => invocationArgs(page, "close_settled_window")).toHaveLength(1);
+    await expect(dialog).toHaveCount(0);
+    expect(await invocationArgs(page, "write_db_game_headers")).toEqual([]);
+});
+
+test("closing the window over untouched game data closes at once", async ({
+    page,
+    mockScenario,
+}) => {
+    const { date } = await openDateField(page, mockScenario);
+    await expect(date).toBeVisible();
+    await requestClose(page);
+    await expect.poll(() => invocationArgs(page, "close_settled_window")).toHaveLength(1);
 });
 
 const tournamentRecord = (name: string, id: number, startDate: string) => ({

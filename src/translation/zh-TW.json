@@ -4801,7 +4801,7 @@
     "Updater.Restarting": "正在重新啟動…",
     "Updater.RestartNow": "立即重新啟動",
     "Updater.RestartToApply": "版本 {{version}} 將在下次啟動應用時生效。請先儲存變更，然後重新啟動。",
-    "Updater.SaveFirst": "應用沒有重新啟動，因為某個分頁可能有未儲存的變更。請先儲存變更，然後再次選擇「立即重新啟動」。",
+    "Updater.SaveFirst": "應用沒有重新啟動，因為可能有未儲存的變更。請先儲存變更，然後再次選擇「立即重新啟動」。",
     "Updater.Title": "有可用更新",
     "VersionHistory.BeforeRestore": "還原之前",
     "VersionHistory.ConfirmRestore": "要還原 {{date}} 的版本嗎？Studio 會先把目前狀態儲存為一個版本，因此可以復原。",

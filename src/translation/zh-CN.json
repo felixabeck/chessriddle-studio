@@ -4801,7 +4801,7 @@
     "Updater.Restarting": "正在重启…",
     "Updater.RestartNow": "立即重启",
     "Updater.RestartToApply": "版本 {{version}} 将在下次启动应用时生效。请先保存更改，然后重启。",
-    "Updater.SaveFirst": "应用没有重启，因为某个标签页可能有未保存的更改。请先保存更改，然后再次选择“立即重启”。",
+    "Updater.SaveFirst": "应用没有重启，因为可能有未保存的更改。请先保存更改，然后再次选择“立即重启”。",
     "Updater.Title": "有可用更新",
     "VersionHistory.BeforeRestore": "恢复之前",
     "VersionHistory.ConfirmRestore": "要恢复 {{date}} 的版本吗？Studio 会先把当前状态保存为一个版本，因此可以撤销。",

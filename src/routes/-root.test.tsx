@@ -274,7 +274,9 @@ import type { Tab } from "@/utils/tabs";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { noteImportOpenAtom } from "@/state/importDialogs";
 import { keyMapAtom } from "@/state/keybinds";
+import { registerChangedForm } from "@/state/openForms";
 import { photoGameDialogAtom } from "@/state/photoGame";
+import { isQuitGateInProgress, resetQuitGateForTests, runQuitGate } from "@/state/quitGate";
 
 beforeEach(() => {
   mocks.fileRevision.mockReset().mockResolvedValue("dev:ino:revision");
@@ -1310,5 +1312,38 @@ test("a close request takes the cursor out of the field in every window, so its 
     detach();
     await act(async () => root.unmount());
     for (const element of [host, field, frame]) element.remove();
+  }
+});
+
+test("a close request asks a changed form, and no form while a quit is already running", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  await act(async () => root.render(<RootLayout />));
+  const ask = vi.fn();
+  const unregister = registerChangedForm(ask);
+  const close = () => act(async () => void mocks.closeRequested!({ preventDefault: vi.fn() }));
+  try {
+    await close();
+    expect(ask).toHaveBeenCalledOnce();
+    expect(isQuitGateInProgress()).toBe(false);
+
+    void runQuitGate({
+      getTabs: () => [],
+      openDialog: () => true,
+      destroyWindow: () => new Promise(() => {}),
+      exitProcess: vi.fn(),
+      saveTab: vi.fn(),
+      notify: vi.fn(),
+      log: vi.fn(),
+      warn: vi.fn(),
+    });
+    expect(isQuitGateInProgress()).toBe(true);
+    await close();
+    expect(ask).toHaveBeenCalledOnce();
+  } finally {
+    resetQuitGateForTests();
+    unregister();
+    await act(async () => root.unmount());
   }
 });

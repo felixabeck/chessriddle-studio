@@ -1,5 +1,6 @@
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffectEvent, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { registerChangedForm } from "@/state/openForms";
 import { DiscardQuestion } from "./DiscardQuestion";
 
 /**
@@ -20,10 +21,51 @@ export function useFilledDraft(draft: string): { changed: boolean; markFilled: (
 }
 
 /**
+ * Whether the question before unsaved work is discarded is open, and what goes on after it. While
+ * `unsaved`, a quit asks the same question through `ask`. Work that was saved meanwhile takes the
+ * question with it. `beforeAsk` runs whenever the question is about to open.
+ */
+export function useDiscardState(
+  unsaved: boolean,
+  beforeAsk?: () => void,
+): {
+  asking: boolean;
+  ask: (then?: () => void) => void;
+  keep: () => void;
+  /** Closes the question, gives the work up through `close`, and goes on with what `ask` got. */
+  discard: (close: () => void) => void;
+} {
+  const [question, setQuestion] = useState<{ then?: () => void } | null>(null);
+  if (!unsaved && question) setQuestion(null);
+
+  const ask = (then?: () => void) => {
+    beforeAsk?.();
+    setQuestion({ then });
+  };
+  const askForQuit = useEffectEvent(ask);
+  // A layout effect: `flushSync` in the quit has to find a form that its field just made changed.
+  useLayoutEffect(() => {
+    if (!unsaved) return;
+    return registerChangedForm((then) => askForQuit(then));
+  }, [unsaved]);
+
+  return {
+    asking: unsaved && question !== null,
+    ask,
+    keep: () => setQuestion(null),
+    discard: (close) => {
+      setQuestion(null);
+      close();
+      question?.then?.();
+    },
+  };
+}
+
+/**
  * The guarded close of an editor in an `AppModal`: with unsaved changes it asks first, otherwise it
  * closes. Give `requestClose` to the modal and to Cancel, and render `question` beside the modal,
  * not in it, so that keys pressed in the question do not reach the form. A successful save calls
- * `onClose` itself.
+ * `onClose` itself. Quitting the app over unsaved changes asks the same question.
  */
 export function useDiscardGuard({
   opened,
@@ -43,13 +85,12 @@ export function useDiscardGuard({
   question: ReactNode;
 } {
   const { t } = useTranslation();
-  const [asking, setAsking] = useState<{ then: (() => void) | null } | null>(null);
   // An editor its owner closed takes the question with it.
-  if (!opened && asking) setAsking(null);
+  const { asking, ask, keep, discard } = useDiscardState(opened && changed);
 
-  const request = (then: (() => void) | null) => {
+  const request = (then?: () => void) => {
     if (changed) {
-      setAsking({ then });
+      ask(then);
       return;
     }
     onClose();
@@ -57,21 +98,17 @@ export function useDiscardGuard({
   };
 
   return {
-    requestClose: () => request(null),
+    requestClose: () => request(),
     requestLeave: request,
     question: (
       <DiscardQuestion
-        opened={opened && asking !== null}
+        opened={asking}
         title={t("Coach.Notebook.GameNote.DiscardConfirm")}
         keepLabel={t("Coach.Notebook.GameNote.KeepEditing")}
         confirmLabel={t("Coach.Notebook.GameNote.Discard")}
         testId={testId}
-        onKeep={() => setAsking(null)}
-        onDiscard={() => {
-          setAsking(null);
-          onClose();
-          asking?.then?.();
-        }}
+        onKeep={keep}
+        onDiscard={() => discard(onClose)}
       />
     ),
   };

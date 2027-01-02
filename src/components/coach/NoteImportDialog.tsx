@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { CoachError, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { DiscardQuestion } from "@/components/common/DiscardQuestion";
+import { useDiscardState } from "@/components/common/useDiscardGuard";
 import { useImportErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -53,7 +54,7 @@ import {
   startReadAll,
   takeImportEdits,
 } from "@/state/noteImport";
-import { noteImportOpenAtom } from "@/state/importDialogs";
+import { type ImportDialogProps, noteImportOpenAtom } from "@/state/importDialogs";
 import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
 import { PersonalCoachNoticeButton } from "./PersonalCoachNoticeModal";
 import type { ImportPart } from "@/utils/coach/importParts";
@@ -85,11 +86,11 @@ const queueImportCall = createCoachCallQueue(MAX_PARTS_AT_ONCE);
  * leaving the Coach page only hides it (`ImportDialogsHost`). Only the waits for those calls to
  * settle outlive it (`queueImportCall`, `positionReads`).
  */
-export function NoteImportDialog({ shown }: { shown: boolean }) {
+export function NoteImportDialog({ shown, onShow }: ImportDialogProps) {
   const [opened, setOpened] = useAtom(noteImportOpenAtom);
   const close = useCallback(() => setOpened(false), [setOpened]);
   if (!opened) return null;
-  return <NoteImportModal shown={shown} onClose={close} />;
+  return <NoteImportModal shown={shown} onShow={onShow} onClose={close} />;
 }
 
 /**
@@ -98,17 +99,16 @@ export function NoteImportDialog({ shown }: { shown: boolean }) {
  */
 type ImportEnd = { run: ImportRun; saved: number | null; offersPlan: boolean };
 
-function NoteImportModal({ shown, onClose }: { shown: boolean; onClose: () => void }) {
+function NoteImportModal({ shown, onShow, onClose }: ImportDialogProps & { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errors = useImportErrorMessages();
   const [run, setRun] = useState<ImportRun | null>(null);
   const runId = run?.id ?? 0;
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<NotebookError | null>(null);
   const [end, setEnd] = useState<ImportEnd | null>(null);
-  /** What the end view does once the player agreed to lose the plan it still offers. */
-  const [leaveEnd, setLeaveEnd] = useState<"close" | "continue" | null>(null);
+  /** Whether the end view reads on, instead of closing, once the player agreed to lose its plan. */
+  const [readOnAfterPlan, setReadOnAfterPlan] = useState(false);
   const store = useStore();
   useCloseImportOnLeave(shown, run !== null || end !== null, onClose);
   const mountedRef = useRef(true);
@@ -180,6 +180,26 @@ function NoteImportModal({ shown, onClose }: { shown: boolean; onClose: () => vo
   }, [setReadAll]);
 
   useEffect(() => stopPictureRead, [stopPictureRead]);
+
+  const runUnsaved =
+    run !== null && (run.stage !== "review" || run.proposals.length > 0 || holdsUnopenedPlan(run));
+  /**
+   * Before the question: every part call in flight is ended and those parts are asked again on Keep;
+   * answers already received stay. The notebook query and the comparison go on while it is open.
+   */
+  const runQuestion = useDiscardState(runUnsaved, () => {
+    if (!shown) onShow();
+    stopPictureRead();
+    if (run?.stage !== "reading" && run?.stage !== "failed") return;
+    endPartCalls();
+    setRun((current) => current && cancelImportParts(current));
+  });
+  const planUnopened = end !== null && end.offersPlan && holdsUnopenedPlan(end.run);
+  const planQuestion = useDiscardState(planUnopened, () => {
+    if (!shown) onShow();
+    // A quit asks here directly; an earlier "continue" that was kept must not decide for it.
+    setReadOnAfterPlan(false);
+  });
 
   const startPictureRead = useCallback(
     (id: number) => {
@@ -427,31 +447,22 @@ function NoteImportModal({ shown, onClose }: { shown: boolean; onClose: () => vo
 
   /** Closing the end view or reading on asks first while its plan was not opened. */
   const requestLeaveEnd = (leave: "close" | "continue") => {
-    if (end?.offersPlan && holdsUnopenedPlan(end.run)) setLeaveEnd(leave);
-    else if (leave === "close") onClose();
+    if (planUnopened) {
+      planQuestion.ask();
+      setReadOnAfterPlan(leave === "continue");
+    } else if (leave === "close") onClose();
     else continueReading();
   };
 
-  /**
-   * Cancel and closing ask once before discarding. Every part call in flight is ended first and
-   * those parts are asked again on Keep; answers already received stay. The notebook query and the
-   * comparison go on while the question is open.
-   */
+  /** Cancel and closing ask once before discarding. */
   const requestDiscard = () => {
     stopPictureRead();
     if (end) {
       requestLeaveEnd("close");
       return;
     }
-    if (!run || (run.stage === "review" && run.proposals.length === 0 && !holdsUnopenedPlan(run))) {
-      onClose();
-      return;
-    }
-    if (run.stage === "reading" || run.stage === "failed") {
-      endPartCalls();
-      setRun((current) => current && cancelImportParts(current));
-    }
-    setConfirmDiscard(true);
+    if (runUnsaved) runQuestion.ask();
+    else onClose();
   };
 
   const reviewing = run?.stage === "review";
@@ -544,36 +555,33 @@ function NoteImportModal({ shown, onClose }: { shown: boolean; onClose: () => vo
         )}
       </AppModal>
       <DiscardQuestion
-        opened={shown && confirmDiscard}
+        opened={shown && runQuestion.asking}
         title={t("Coach.Import.Discard.Title")}
         body={t("Coach.Import.Discard.Body")}
         keepLabel={t("Coach.Import.Discard.Keep")}
         confirmLabel={t("Coach.Import.Discard.Confirm")}
         testId="note-import-discard"
         onKeep={() => {
-          setConfirmDiscard(false);
+          runQuestion.keep();
           setRun((current) => current && keepImporting(current));
         }}
         onDiscard={() => {
           endCall();
-          setConfirmDiscard(false);
-          if (run) finishRun(run, null);
-          else onClose();
+          runQuestion.discard(() => {
+            if (run) finishRun(run, null);
+            else onClose();
+          });
         }}
       />
       <DiscardQuestion
-        opened={shown && leaveEnd !== null}
+        opened={shown && planQuestion.asking}
         title={t("Coach.Import.DiscardPlan.Title")}
         body={t("Coach.Import.DiscardPlan.Body")}
         keepLabel={t("Coach.GameImport.Discard.Keep")}
         confirmLabel={t("Coach.Import.Discard.Confirm")}
         testId="note-import-discard-plan"
-        onKeep={() => setLeaveEnd(null)}
-        onDiscard={() => {
-          setLeaveEnd(null);
-          if (leaveEnd === "continue") continueReading();
-          else onClose();
-        }}
+        onKeep={planQuestion.keep}
+        onDiscard={() => planQuestion.discard(readOnAfterPlan ? continueReading : onClose)}
       />
     </>
   );

@@ -10,6 +10,7 @@ import {
   UPDATE_CHECK_TIMEOUT_MS,
 } from "@/state/appUpdate";
 import { tabsAtom } from "@/state/atoms";
+import { registerChangedForm } from "@/state/openForms";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { UpdateNotice } from "./UpdateNotice";
 
@@ -269,6 +270,19 @@ test.each([
     await press("Updater.RestartNow");
     expect(os === "windows" ? update.install : mocks.relaunch).toHaveBeenCalledOnce();
   }
+});
+
+test("a changed form holds the restart back until it is closed", async () => {
+  mocks.platform.mockReturnValue("linux");
+  mockUpdate();
+  const closeForm = registerChangedForm(vi.fn());
+  await start();
+  await press("Updater.RestartNow");
+  expect(shownText()).toContain("Updater.SaveFirst");
+  expect(mocks.relaunch).not.toHaveBeenCalled();
+  closeForm();
+  await press("Updater.RestartNow");
+  expect(mocks.relaunch).toHaveBeenCalledOnce();
 });
 
 test("a failed download replaces the progress and can be closed", async () => {

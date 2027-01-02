@@ -1,13 +1,17 @@
-import { getDefaultZIndex, Stack, Text } from "@mantine/core";
+import { getDefaultZIndex } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useSetAtom } from "jotai";
+import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { tauriSubscriptions } from "@/platform/tauri";
 import { useTauriListener } from "@/platform/useTauriListener";
 import { chessBaseGuideAtom, pendingDatabaseImportAtom } from "./chessBaseGuideState";
+
+// The root layout mounts this component, so its text must not weigh on the start.
+const ChessBaseGuideText = lazy(() => import("./ChessBaseGuideText"));
 
 /**
  * The "Coming from ChessBase?" guide. It also listens for database files dropped on the window
@@ -55,29 +59,9 @@ export default function ChessBaseGuide() {
       zIndex={getDefaultZIndex("modal") + 1}
       className="wrap-anywhere"
     >
-      <Stack gap="md">
-        {mode === "selected" && <Text fw={500}>{t("ChessBaseGuide.Selected")}</Text>}
-        <Text>{t("ChessBaseGuide.Intro")}</Text>
-        <Stack component="ol" gap="sm" m={0} pl="lg">
-          <Text component="li">
-            {t("ChessBaseGuide.Step1", {
-              importDatabase: t("Library.AddDatabase"),
-              local: t("Common.Local"),
-            })}
-          </Text>
-          <Text component="li">{t("ChessBaseGuide.Step2")}</Text>
-          <Text component="li">
-            {t("ChessBaseGuide.Step3", { convert: t("Databases.Add.Convert") })}
-          </Text>
-        </Stack>
-        <Text fw={600}>{t("ChessBaseGuide.Tips")}</Text>
-        <Stack component="ul" gap="sm" m={0} pl="lg">
-          <Text component="li">{t("ChessBaseGuide.Tip1")}</Text>
-          <Text component="li">{t("ChessBaseGuide.Tip2")}</Text>
-          <Text component="li">{t("ChessBaseGuide.Tip3")}</Text>
-          <Text component="li">{t("ChessBaseGuide.Tip4")}</Text>
-        </Stack>
-      </Stack>
+      <Suspense fallback={null}>
+        <ChessBaseGuideText selected={mode === "selected"} />
+      </Suspense>
     </AppModal>
   );
 }

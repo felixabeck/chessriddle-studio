@@ -3,6 +3,7 @@ import i18n from "@/i18n";
 import { normalizeError, warnSafely } from "@/platform/errors";
 import { ask, check, platform, relaunch, type Update } from "@/platform/native";
 import { tabsAtom } from "./atoms";
+import { hasChangedForm } from "./openForms";
 import { isQuitGateInProgress, scanBlockingTabs, settleBeforeExit } from "./quitGate";
 
 /** Upper bound for the startup update check; a slow or unreachable endpoint must not linger. */
@@ -23,7 +24,7 @@ export type AppUpdate = { version: string } & (
           phase: "ready";
           /** False on Windows, where the installer runs only at the restart. */
           installed: boolean;
-          /** The last Restart now was held back because a tab may have unsaved changes. */
+          /** The last Restart now was held back because there may be unsaved changes. */
           heldBack: boolean;
           restart: () => void;
           dismiss: () => void;
@@ -53,6 +54,10 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 function shouldDeferUpdateRestart(): boolean {
     if (isQuitGateInProgress()) {
         warnSafely("Update restart deferred: a quit is already in progress");
+        return true;
+    }
+    if (hasChangedForm()) {
+        warnSafely("Update restart deferred: unsaved changes in an open form");
         return true;
     }
     try {
@@ -116,7 +121,7 @@ function askForRestart(
 
 /**
  * Downloads the update the player accepted and offers the restart. Studio never restarts by
- * itself: it ends only when the player presses Restart now and no tab may lose unsaved work.
+ * itself: it ends only when the player presses Restart now and no tab or form may lose unsaved work.
  * Until then this call, and with it the caller's update handle, stays open.
  */
 async function installUpdate(update: Update, signal: AbortSignal): Promise<void> {

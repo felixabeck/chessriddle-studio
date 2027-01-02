@@ -15,3 +15,10 @@ export const anyImportOpenAtom = atom(
     (get) =>
         get(noteImportOpenAtom) || get(gameNoteImportOpenAtom) || get(trackingSheetImportOpenAtom),
 );
+
+export type ImportDialogProps = {
+    /** Whether the Coach page is shown: an import is drawn only there. */
+    shown: boolean;
+    /** Opens the Coach page, for the question an import out of sight asks before a quit. */
+    onShow: () => void;
+};

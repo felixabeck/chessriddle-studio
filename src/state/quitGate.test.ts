@@ -1201,3 +1201,65 @@ test.each([
     expect(gate.warn).toHaveBeenCalledExactlyOnceWith(message);
     expect(gate.destroyWindow).toHaveBeenCalledOnce();
 });
+
+test("Save and quit leaves the tabs the dialog did not name alone", async () => {
+    const stored = uuid();
+    const named = uuid();
+    seedStoredTree(stored, true);
+    seedStoredTree(named, true);
+    const saveTab = vi.fn(async (saved: Tab) =>
+        saved.value === stored ? ("cancelled" as const) : markStoredTreeSaved(saved.value),
+    );
+    const gate = host({
+        getTabs: () => [
+            tab({ value: stored, type: "analysis" }),
+            tab({ value: named, type: "analysis" }),
+        ],
+        recovery: recovery([stored]),
+        saveTab,
+    });
+    await runQuitGate(gate);
+    await expect(saveAndQuit()).resolves.toEqual({ kind: "quit" });
+    expect(saveTab.mock.calls.map(([saved]) => saved.value)).toEqual([named]);
+});
+
+test("a second Save and quit saves what the refreshed dialog names", async () => {
+    const named = uuid();
+    const later = uuid();
+    seedStoredTree(named, true);
+    seedStoredTree(later, true);
+    const confirmed = [later];
+    const saveTab = vi.fn(async (saved: Tab) => {
+        confirmed.length = 0;
+        return markStoredTreeSaved(saved.value);
+    });
+    const gate = host({
+        getTabs: () => [
+            tab({ value: named, type: "analysis" }),
+            tab({ value: later, type: "analysis" }),
+        ],
+        recovery: recovery(confirmed),
+        saveTab,
+    });
+    await runQuitGate(gate);
+    await expect(saveAndQuit()).resolves.toMatchObject({ kind: "blocked", tab: { value: later } });
+    expect(gate.destroyWindow).not.toHaveBeenCalled();
+    await expect(saveAndQuit()).resolves.toEqual({ kind: "quit" });
+    expect(saveTab.mock.calls.map(([saved]) => saved.value)).toEqual([named, later]);
+});
+
+test("a named tab stored while the dialog is open is still saved", async () => {
+    const id = uuid();
+    seedStoredTree(id, true);
+    const confirmed: string[] = [];
+    const saveTab = vi.fn(async (saved: Tab) => markStoredTreeSaved(saved.value));
+    const gate = host({
+        getTabs: () => [tab({ value: id, type: "analysis" })],
+        recovery: recovery(confirmed),
+        saveTab,
+    });
+    await runQuitGate(gate);
+    confirmed.push(id);
+    await expect(saveAndQuit()).resolves.toEqual({ kind: "quit" });
+    expect(saveTab).toHaveBeenCalledOnce();
+});

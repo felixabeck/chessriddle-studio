@@ -4972,7 +4972,7 @@
     "Updater.Restarting": "Neustart läuft …",
     "Updater.RestartNow": "Jetzt neu starten",
     "Updater.RestartToApply": "Version {{version}} ist ab dem nächsten Start aktiv. Speichere deine Änderungen und starte die App dann neu.",
-    "Updater.SaveFirst": "Die App wurde nicht neu gestartet, weil ein Tab ungespeicherte Änderungen haben könnte. Speichere deine Änderungen und wähle dann erneut „Jetzt neu starten“.",
+    "Updater.SaveFirst": "Die App wurde nicht neu gestartet, weil es ungespeicherte Änderungen geben könnte. Speichere deine Änderungen und wähle dann erneut „Jetzt neu starten“.",
     "Updater.Title": "Update verfügbar",
     "VersionHistory.BeforeRestore": "Vor einer Wiederherstellung",
     "VersionHistory.ConfirmRestore": "Version vom {{date}} wiederherstellen? Studio sichert zuerst den aktuellen Stand als Version, du kannst das also rückgängig machen.",

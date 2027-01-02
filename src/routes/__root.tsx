@@ -14,6 +14,7 @@ import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jo
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCommandShortcut } from "@/hooks/useCommandShortcut";
 import { useHotkeys } from "@/hooks/useHotkeys";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import AboutModal from "@/components/About";
 import ChessBaseGuide from "@/components/library/ChessBaseGuide";
@@ -56,6 +57,7 @@ import { PersonalCoachTurnListener } from "@/components/assistant/PersonalCoachT
 import { SavedConversationsHost } from "@/components/assistant/SavedConversationsHost";
 import {
   cancelQuitGate,
+  isQuitGateInProgress,
   quitWithoutSaving,
   registerQuitCloseListener,
   runQuitGate,
@@ -63,6 +65,7 @@ import {
   type BlockingTab,
   type QuitGateHost,
 } from "@/state/quitGate";
+import { askChangedForm } from "@/state/openForms";
 import { startFileRevisionPoll } from "@/state/fileFreshness";
 import {
   firedByNativeMenu,
@@ -374,12 +377,20 @@ function RootShell() {
   };
 
   const requestQuit = useCallback(() => {
-    const current = quitHostRef.current;
-    if (!current) return Promise.resolve();
-    // The system's title bar, Alt+F4, the taskbar and the macOS menu leave the cursor in its field,
-    // and many fields store their text only when it goes.
-    for (const open of openDocuments()) leaveFocusedField(open);
-    return runQuitGate(current);
+    const request = (): Promise<void> => {
+      const current = quitHostRef.current;
+      if (!current || isQuitGateInProgress()) return Promise.resolve();
+      // The system's title bar, Alt+F4, the taskbar and the macOS menu leave the cursor in its field,
+      // and many fields store their text only when it goes. That text can be what makes a form
+      // changed, so it is applied before the forms are asked.
+      flushSync(() => {
+        for (const open of openDocuments()) leaveFocusedField(open);
+      });
+      // Changed forms ask one after the other, before the gate starts: "Keep editing" ends the quit.
+      if (askChangedForm(() => void request())) return Promise.resolve();
+      return runQuitGate(current);
+    };
+    return request();
   }, []);
 
   useEffect(() => {
@@ -597,7 +608,10 @@ function RootShell() {
         )}
         {coachEnabled && importOpen && (
           <Suspense fallback={null}>
-            <ImportDialogsHost shown={isCoachPath(pathname)} />
+            <ImportDialogsHost
+              shown={isCoachPath(pathname)}
+              onShow={() => void navigate({ to: "/coach" })}
+            />
           </Suspense>
         )}
         <TimedRunWeightsHost />

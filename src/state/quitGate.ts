@@ -85,6 +85,8 @@ let inProgress = false;
 let proceeding = false;
 let saving = false;
 let activeHost: QuitGateHost | null = null;
+/** The tabs the open quit dialog names: the only ones Save and quit saves. */
+let listedTabs: ReadonlySet<string> = new Set();
 
 /** How long each registered work may hold up the end of the process. */
 export const EXIT_DRAIN_MS = 3000;
@@ -113,6 +115,7 @@ export function resetQuitGateForTests(): void {
     proceeding = false;
     saving = false;
     activeHost = null;
+    listedTabs = new Set();
 }
 
 function treeIsDirty(state: unknown): boolean {
@@ -236,6 +239,13 @@ function releaseLatch(): void {
     inProgress = false;
     proceeding = false;
     activeHost = null;
+    listedTabs = new Set();
+}
+
+function openListDialog(host: QuitGateHost, tabs: BlockingTab[]): boolean {
+    if (!host.openDialog({ failClosed: false, tabs })) return false;
+    listedTabs = new Set(tabs.map((tab) => tab.value));
+    return true;
 }
 
 /** Drains the mirror and fails open: an unfinished or failed drain is only logged, as `context`. */
@@ -352,7 +362,7 @@ export async function runQuitGate(host: QuitGateHost): Promise<void> {
             await proceedQuit(host);
             return;
         }
-        if (!host.openDialog({ failClosed: false, tabs: blocking })) {
+        if (!openListDialog(host, blocking)) {
             host.warn("Quit confirmation dialog could not be opened; the quit gate is released.");
             releaseLatch();
         }
@@ -373,8 +383,9 @@ export async function quitWithoutSaving(): Promise<void> {
 }
 
 /**
- * Saves every dirty tab through its ordinary user save, one at a time, and quits only when no
- * tab blocks afterwards. The first save that does not complete stops the run: tabs saved before
+ * Saves every dirty tab the dialog names through its ordinary user save, one at a time, and quits
+ * only when no tab blocks afterwards. Other dirty tabs come back at the next start and stay as they
+ * are. The first save that does not complete stops the run: tabs saved before
  * it stay saved and the dialog stays open on the refreshed list.
  */
 export async function saveAndQuit(): Promise<QuitSaveOutcome> {
@@ -387,7 +398,7 @@ export async function saveAndQuit(): Promise<QuitSaveOutcome> {
         const attempted = new Set<string>();
         for (;;) {
             const next = inspectBlockingTabs(host.getTabs()).find(
-                (verdict) => verdict.dirty && !attempted.has(verdict.tab.value),
+                ({ dirty, tab }) => dirty && listedTabs.has(tab.value) && !attempted.has(tab.value),
             );
             if (!next) break;
             attempted.add(next.tab.value);
@@ -404,8 +415,8 @@ export async function saveAndQuit(): Promise<QuitSaveOutcome> {
                 message: failureSentence(result.error) ?? "",
             };
         }
-        // Let the removes of the games just saved finish. An incomplete drain still quits: the
-        // user saved, and a leftover copy only reappears as an unsaved duplicate.
+        // Let the trees just saved be stored. An incomplete drain still quits: the games are in their
+        // files, and such a tab only comes back as unsaved and in conflict with its file.
         await drainOrWarn(host.recovery?.drain, host.warn, "Save and quit");
         const remaining = scanQuitBlockingTabs(host.getTabs(), host.recovery);
         const first = remaining[0];
@@ -425,10 +436,7 @@ export async function saveAndQuit(): Promise<QuitSaveOutcome> {
         if (inProgress && !proceeding && activeHost === host) {
             // Saved tabs no longer block; show what is still open.
             try {
-                host.openDialog({
-                    failClosed: false,
-                    tabs: scanQuitBlockingTabs(host.getTabs(), host.recovery),
-                });
+                openListDialog(host, scanQuitBlockingTabs(host.getTabs(), host.recovery));
             } catch (error) {
                 // The existing dialog stays as it was.
                 host.warn(

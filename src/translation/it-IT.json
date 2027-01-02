@@ -5143,7 +5143,7 @@
     "Updater.Restarting": "Riavvio in corso…",
     "Updater.RestartNow": "Riavvia ora",
     "Updater.RestartToApply": "La versione {{version}} avrà effetto al prossimo avvio dell'app. Salva le modifiche, poi riavvia.",
-    "Updater.SaveFirst": "L'app non si è riavviata perché una scheda potrebbe avere modifiche non salvate. Salva le modifiche, poi scegli di nuovo «Riavvia ora».",
+    "Updater.SaveFirst": "L'app non si è riavviata perché potrebbero esserci modifiche non salvate. Salva le modifiche, poi scegli di nuovo «Riavvia ora».",
     "Updater.Title": "Aggiornamento disponibile",
     "VersionHistory.BeforeRestore": "Prima di un ripristino",
     "VersionHistory.ConfirmRestore": "Ripristinare la versione del {{date}}? Studio salva prima lo stato attuale come versione, quindi puoi annullare.",

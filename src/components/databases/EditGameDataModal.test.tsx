@@ -7,6 +7,7 @@ import useSWR, { SWRConfig, type State } from "swr";
 import { afterEach, beforeEach, describe, expect, test, onTestFinished, vi } from "vitest";
 import type { DatabaseHandle, NormalizedGame } from "@/bindings";
 import { cancellationError, TauriCommandError } from "@/platform/tauri";
+import { askChangedForm } from "@/state/openForms";
 import english from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -375,6 +376,21 @@ describe("EditGameDataModal", () => {
 
     await act(async () => saveDeferred.resolve("stamp-v2"));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  test("a quit asks over a running save, and Discard closes the form and goes on once", async () => {
+    mocks.writeDbGameHeaders.mockReturnValue(deferred<string>().promise);
+    await render();
+    await act(async () => setNativeInputValue(whiteInput(), "Dirty"));
+    await act(async () => dialogButton("Save").click());
+
+    const quit = vi.fn();
+    await act(async () => void askChangedForm(quit));
+    const question = dialogs().find((item) => item !== dialog())!;
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => dialogButton("Discard", question).click());
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(quit).toHaveBeenCalledOnce();
   });
 
   test("Enter in a text field submits the save", async () => {

@@ -8313,6 +8313,131 @@ test("closing the window after Escape in a task comment stores nothing", async (
     expect(await invocationArgs(page, "notebook_set_task_comment")).toEqual([]);
 });
 
+test("closing the window over a changed entry and its changed position asks for both, the position first", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    test.skip(testInfo.project.name !== "coach-page", "No layout: one project is enough");
+    await mockScenario({
+        commands: {
+            coach_available: { result: true },
+            coach_connection_handles: { result: [] },
+        },
+    });
+    const closed = () => invocationArgs(page, "close_settled_window");
+    await page.goto("/coach?section=notebook&kind=lesson");
+    await page.getByTestId("notebook-new-button").click();
+    const entry = page.getByTestId("notebook-entry-dialog");
+    const title = entry.getByTestId("notebook-dialog-title");
+    await title.fill("Rook ending from the course");
+
+    // "Keep editing" ends the quit, and the next close asks again.
+    const question = page.getByRole("dialog", { name: "Discard unsaved changes?" });
+    await requestClose(page);
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(title).toHaveValue("Rook ending from the course");
+
+    await entry.getByTestId("notebook-dialog-set-up").click();
+    const setUp = page.getByTestId("notebook-setup");
+    await setUp.getByTestId("notebook-setup-empty").click();
+    await requestClose(page);
+    await expect(question).toHaveCount(1);
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(setUp).toHaveCount(0);
+    await expect(question).toHaveCount(1);
+    await expect(title).toHaveValue("Rook ending from the course");
+    expect(await closed()).toEqual([]);
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect.poll(closed).toHaveLength(1);
+    expect(await invocationArgs(page, "notebook_create_entry")).toEqual([]);
+});
+
+test("closing the window over a changed game note asks, and closes at once after a save", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    test.skip(testInfo.project.name !== "coach-page", "No layout: one project is enough");
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    const board = page.locator("cg-board");
+    await expect(board).toBeVisible();
+    const box = (await board.boundingBox())!;
+    await page.mouse.click(box.x + (box.width * 4.5) / 8, box.y + (box.height * 6.5) / 8);
+    await page.mouse.click(box.x + (box.width * 4.5) / 8, box.y + (box.height * 4.5) / 8);
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Game note…", exact: true }).click();
+    const conclusion = page.getByTestId("game-note-conclusion");
+    await conclusion.fill("Play the centre first.");
+
+    await requestClose(page);
+    const question = page.getByRole("dialog", { name: "Discard unsaved changes?" });
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await expect(conclusion).toHaveValue("Play the centre first.");
+    expect(await invocationArgs(page, "close_settled_window")).toEqual([]);
+
+    await page.getByTestId("game-note-save").click();
+    await expect(conclusion).toHaveCount(0);
+    await requestClose(page);
+    await expect.poll(() => invocationArgs(page, "close_settled_window")).toHaveLength(1);
+    await expect(question).toHaveCount(0);
+});
+
+test("closing the window over an import out of sight opens the Coach page with its question", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    test.skip(testInfo.project.name !== "coach-page", "No layout: one project is enough");
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+        localStorage.setItem("personal-coach-notice-accepted-v31", JSON.stringify(["conn-1"]));
+    });
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            coach_pick_document: {
+                result: {
+                    text: IMPORT_DOCUMENT,
+                    name: "Schach-Training.docx",
+                    cut: false,
+                    pictures: [],
+                    picturesLeftOut: 0,
+                },
+            },
+            coach_import_part: { hold: true, results: [IMPORT_PART_ONE, IMPORT_PART_TWO] },
+        },
+    });
+    await page.goto("/library");
+    await page.getByRole("link", { name: "Coach", exact: true }).click();
+    await page.getByTestId("coach-section-switch").getByText("Notebook", { exact: true }).click();
+    await page.getByTestId("notebook-menu-trigger").click();
+    await page.getByTestId("notebook-menu-import").click();
+    await page.getByTestId("note-import-choose-file").click();
+    await page.getByTestId("note-import-read").click();
+    await expect(page.getByTestId("note-import-reading")).toBeVisible();
+    // Another page is shown while the import goes on, as a game link does it.
+    await page.evaluate(() => {
+        window.history.pushState(null, "", "/library");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await expect(page.getByTestId("note-import-reading")).toHaveCount(0);
+
+    await requestClose(page);
+    await expect(page).toHaveURL(/\/coach/);
+    await expect(page.getByTestId("note-import-discard-confirm")).toBeVisible();
+    expect(await invocationArgs(page, "close_settled_window")).toEqual([]);
+    await page.getByTestId("note-import-discard-confirm").click();
+    await expect.poll(() => invocationArgs(page, "close_settled_window")).toHaveLength(1);
+});
+
 test("Coach Training Calendar: a task for a number of games shows the games played and is edited", async ({
     page,
     mockScenario,

@@ -7,6 +7,7 @@ import type { DatabaseHandle, DbGameHeadersUpdate } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import GameInfo from "@/components/common/GameInfo";
+import { useDiscardState } from "@/components/common/useDiscardGuard";
 import {
   failureSentence,
   inlineFailureMessage,
@@ -114,7 +115,6 @@ export function EditGameDataModal({
   const [staleReloadState, setStaleReloadState] = useState<StaleReloadState>("idle");
   const [staleReloaded, setStaleReloaded] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
-  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const mountedRef = useRef(false);
@@ -154,7 +154,6 @@ export function EditGameDataModal({
     setStaleReloadState("idle");
     setStaleReloaded(false);
     setInlineError(null);
-    setConfirmDiscardOpen(false);
   }, []);
 
   const loadGame = useCallback(
@@ -335,21 +334,27 @@ export function EditGameDataModal({
     }
   }, [cache, canSave, draft, globalMutate, loadGame, loadedStamp, t, target]);
 
-  const closeImmediately = useCallback(() => {
-    if (savingRef.current) return;
-    setConfirmDiscardOpen(false);
+  const unsaved = target !== null && phase === "ready" && dirty;
+  const discardState = useDiscardState(unsaved);
+
+  const closeForm = () => {
     abortInFlightLoad();
     onClose();
-  }, [abortInFlightLoad, onClose]);
+  };
 
-  const requestClose = useCallback(() => {
+  const closeUnlessSaving = () => {
     if (savingRef.current) return;
-    if (phase === "ready" && dirty) {
-      setConfirmDiscardOpen(true);
+    closeForm();
+  };
+
+  const requestClose = () => {
+    if (savingRef.current) return;
+    if (unsaved) {
+      discardState.ask();
       return;
     }
-    closeImmediately();
-  }, [closeImmediately, dirty, phase]);
+    closeForm();
+  };
 
   const handleFormKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
     if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
@@ -385,7 +390,7 @@ export function EditGameDataModal({
               <Loader />
             </Center>
             <Group justify="flex-end">
-              <Button variant="default" onClick={closeImmediately}>
+              <Button variant="default" onClick={closeUnlessSaving}>
                 {t("Common.Cancel")}
               </Button>
             </Group>
@@ -396,7 +401,7 @@ export function EditGameDataModal({
           <Stack gap="md">
             <Text>{t("Databases.Game.NoLongerExists")}</Text>
             <Group justify="flex-end">
-              <Button variant="default" onClick={closeImmediately}>
+              <Button variant="default" onClick={closeUnlessSaving}>
                 {t("Databases.Game.Close")}
               </Button>
             </Group>
@@ -409,7 +414,7 @@ export function EditGameDataModal({
               {loadError}
             </Alert>
             <Group justify="flex-end">
-              <Button variant="default" onClick={closeImmediately}>
+              <Button variant="default" onClick={closeUnlessSaving}>
                 {t("Databases.Game.Close")}
               </Button>
             </Group>
@@ -468,9 +473,11 @@ export function EditGameDataModal({
         title={t("Databases.Game.DiscardChangesTitle")}
         description={t("Databases.Game.DiscardChangesDescription")}
         confirmLabel={t("Databases.Game.DiscardChangesConfirm")}
-        opened={confirmDiscardOpen}
-        onClose={() => setConfirmDiscardOpen(false)}
-        onConfirm={closeImmediately}
+        opened={discardState.asking}
+        onClose={discardState.keep}
+        // Only a quit asks while a save runs, and its "Discard" closes the form all the same: a save
+        // that hangs must not keep the window open.
+        onConfirm={() => discardState.discard(closeForm)}
       />
     </>
   );

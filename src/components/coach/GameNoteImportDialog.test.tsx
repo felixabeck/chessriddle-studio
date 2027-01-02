@@ -109,6 +109,7 @@ vi.mock("@/platform/tauri", () => ({
 const { GameNoteImportDialog } = await import("./GameNoteImportDialog");
 const { gameImportLastSourceAtom } = await import("@/state/gameNoteImport");
 const { gameNoteImportOpenAtom } = await import("@/state/importDialogs");
+const { askChangedForm, hasChangedForm } = await import("@/state/openForms");
 const { PERSONAL_COACH_NOTICE_ACCEPTED_KEY, personalCoachNoticeAcceptedAtom } =
   await import("@/state/personalCoach");
 const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
@@ -231,13 +232,16 @@ const proposal = (text: string): PersonalGameNoteProposal => ({
   shortened: false,
 });
 
+/** Opens the Coach page. */
+const onShow = vi.fn();
+
 /** Renders the dialog as the root layout does: `shown` is whether the Coach page is shown. */
 async function render(shown: boolean) {
   await act(async () =>
     root.render(
       <Provider store={store}>
         <MantineProvider env="test">
-          <GameNoteImportDialog shown={shown} />
+          <GameNoteImportDialog shown={shown} onShow={onShow} />
         </MantineProvider>
       </Provider>,
     ),
@@ -847,9 +851,25 @@ describe("the review (H3)", () => {
     expect(query("game-import-discard-confirm")).not.toBeNull();
   });
 
+  test("a quit away from the Coach page opens it with the question and goes on after Discard", async () => {
+    await review();
+    await leaveCoachPage();
+    onShow.mockClear();
+    const quit = vi.fn();
+    await act(async () => void askChangedForm(quit));
+    expect(onShow).toHaveBeenCalledOnce();
+    await returnToCoachPage();
+    await click("game-import-discard-confirm");
+    expect(quit).toHaveBeenCalledOnce();
+    expect(hasChangedForm()).toBe(false);
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+  });
+
   test("closing with proposals in the review asks once", async () => {
     await review();
+    onShow.mockClear();
     await closeDialog();
+    expect(onShow).not.toHaveBeenCalled();
     expect(query("game-import-discard-keep")).not.toBeNull();
     await click("game-import-discard-keep");
     expect(store.get(gameNoteImportOpenAtom)).toBe(true);

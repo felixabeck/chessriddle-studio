@@ -4972,7 +4972,7 @@
     "Updater.Restarting": "Starter på nytt …",
     "Updater.RestartNow": "Start på nytt nå",
     "Updater.RestartToApply": "Versjon {{version}} trer i kraft neste gang du starter appen. Lagre endringene dine, og start deretter på nytt.",
-    "Updater.SaveFirst": "Appen startet ikke på nytt fordi en fane kan ha ulagrede endringer. Lagre endringene dine, og velg deretter «Start på nytt nå» igjen.",
+    "Updater.SaveFirst": "Appen startet ikke på nytt fordi det kan finnes ulagrede endringer. Lagre endringene dine, og velg deretter «Start på nytt nå» igjen.",
     "Updater.Title": "Oppdatering tilgjengelig",
     "VersionHistory.BeforeRestore": "Før en gjenoppretting",
     "VersionHistory.ConfirmRestore": "Gjenopprette versjonen fra {{date}}? Studio lagrer først nåværende tilstand som en versjon, så du kan angre.",

@@ -5314,7 +5314,7 @@
     "Updater.Restarting": "Ponowne uruchamianie…",
     "Updater.RestartNow": "Uruchom ponownie teraz",
     "Updater.RestartToApply": "Wersja {{version}} zacznie obowiązywać przy następnym uruchomieniu aplikacji. Zapisz zmiany, a następnie uruchom ponownie.",
-    "Updater.SaveFirst": "Aplikacja nie uruchomiła się ponownie, ponieważ karta może mieć niezapisane zmiany. Zapisz zmiany, a następnie ponownie wybierz „Uruchom ponownie teraz”.",
+    "Updater.SaveFirst": "Aplikacja nie uruchomiła się ponownie, ponieważ mogą istnieć niezapisane zmiany. Zapisz zmiany, a następnie ponownie wybierz „Uruchom ponownie teraz”.",
     "Updater.Title": "Dostępna aktualizacja",
     "VersionHistory.BeforeRestore": "Przed przywróceniem",
     "VersionHistory.ConfirmRestore": "Przywrócić wersję z {{date}}? Studio najpierw zapisuje obecny stan jako wersję, więc możesz to cofnąć.",

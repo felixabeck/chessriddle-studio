@@ -4972,7 +4972,7 @@
     "Updater.Restarting": "Opnieuw starten…",
     "Updater.RestartNow": "Nu opnieuw starten",
     "Updater.RestartToApply": "Versie {{version}} wordt actief als je de app de volgende keer start. Sla je wijzigingen op en start dan opnieuw.",
-    "Updater.SaveFirst": "De app is niet opnieuw gestart, omdat een tabblad mogelijk niet-opgeslagen wijzigingen heeft. Sla je wijzigingen op en kies dan nogmaals ‘Nu opnieuw starten’.",
+    "Updater.SaveFirst": "De app is niet opnieuw gestart, omdat er mogelijk niet-opgeslagen wijzigingen zijn. Sla je wijzigingen op en kies dan nogmaals ‘Nu opnieuw starten’.",
     "Updater.Title": "Update beschikbaar",
     "VersionHistory.BeforeRestore": "Vóór het terugzetten",
     "VersionHistory.ConfirmRestore": "De versie van {{date}} terugzetten? Studio slaat eerst de huidige stand als versie op, zodat je dit ongedaan kunt maken.",

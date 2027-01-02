@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import type { CoachError, GameNotesImportResult, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { DiscardQuestion } from "@/components/common/DiscardQuestion";
+import { useDiscardState } from "@/components/common/useDiscardGuard";
 import SettingsSelect from "@/components/settings/SettingsSelect";
 import { useImportErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { notebookErrorCode } from "@/platform/coach";
@@ -45,7 +46,7 @@ import {
   unmatchedEntries,
   updateSheetItem,
 } from "@/state/trackingSheetImport";
-import { trackingSheetImportOpenAtom } from "@/state/importDialogs";
+import { trackingSheetImportOpenAtom, type ImportDialogProps } from "@/state/importDialogs";
 import { parsePGN } from "@/utils/chess";
 import type { ImportSource } from "@/state/noteImport";
 import { type ImportPart, splitSheetIntoParts } from "@/utils/coach/importParts";
@@ -100,11 +101,11 @@ const gameDeps = {
  * running call and drops the run, while leaving the Coach page only hides it
  * (`ImportDialogsHost`).
  */
-export function TrackingSheetImportDialog({ shown }: { shown: boolean }) {
+export function TrackingSheetImportDialog({ shown, onShow }: ImportDialogProps) {
   const [opened, setOpened] = useAtom(trackingSheetImportOpenAtom);
   const close = useCallback(() => setOpened(false), [setOpened]);
   if (!opened) return null;
-  return <TrackingSheetImportModal shown={shown} onClose={close} />;
+  return <TrackingSheetImportModal shown={shown} onShow={onShow} onClose={close} />;
 }
 
 type MatchState =
@@ -117,12 +118,15 @@ type SaveState =
   | { status: "failed"; error: NotebookError }
   | { status: "done" };
 
-function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose: () => void }) {
+function TrackingSheetImportModal({
+  shown,
+  onShow,
+  onClose,
+}: ImportDialogProps & { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errors = useImportErrorMessages();
   const store = useStore();
   const [run, setRun] = useState<SheetRun | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [match, setMatch] = useState<MatchState>({ status: "running" });
   const [matchAttempt, setMatchAttempt] = useState(0);
   const [save, setSave] = useState<SaveState>({ status: "idle" });
@@ -130,6 +134,10 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
     created: 0,
     merged: 0,
     unchanged: 0,
+  });
+  const unsaved = run !== null && (run.stage !== "review" || sheetReviewUnfinished(run));
+  const { asking, ask, keep, discard } = useDiscardState(unsaved, () => {
+    if (!shown) onShow();
   });
   const readTargetRef = useRef<ImportTarget | null>(null);
   const matchTargetRef = useRef<MatchTarget | null>(null);
@@ -161,7 +169,7 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
   useEffect(() => {
     const current = runRef.current;
     const target = readTargetRef.current;
-    if (!current || reading === null || !target || confirmDiscard) return;
+    if (!current || reading === null || !target || asking) return;
     const part = current.parts[reading];
     if (!part) return;
     const controller = new AbortController();
@@ -187,7 +195,7 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
       },
     );
     return () => controller.abort();
-  }, [confirmDiscard, i18n?.language, reading]);
+  }, [asking, i18n?.language, reading]);
 
   // The matching of the entries that have no review item yet, under its own token.
   useEffect(() => {
@@ -298,12 +306,12 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
   };
 
   const requestClose = () => {
-    if (!run || (run.stage === "review" && !sheetReviewUnfinished(run))) {
-      endCall();
-      onClose();
+    if (unsaved) {
+      ask();
       return;
     }
-    setConfirmDiscard(true);
+    endCall();
+    onClose();
   };
 
   const reviewing = run?.stage === "review";
@@ -360,17 +368,16 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
         )}
       </AppModal>
       <DiscardQuestion
-        opened={shown && confirmDiscard}
+        opened={shown && asking}
         title={t("Coach.SheetImport.Discard.Title")}
         body={t("Coach.SheetImport.Discard.Body")}
         keepLabel={t("Coach.GameImport.Discard.Keep")}
         confirmLabel={t("Coach.Import.Discard.Confirm")}
         testId="sheet-import-discard"
-        onKeep={() => setConfirmDiscard(false)}
+        onKeep={keep}
         onDiscard={() => {
           endCall();
-          setConfirmDiscard(false);
-          onClose();
+          discard(onClose);
         }}
       />
     </>

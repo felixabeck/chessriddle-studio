@@ -5143,7 +5143,7 @@
     "Updater.Restarting": "Redémarrage…",
     "Updater.RestartNow": "Redémarrer maintenant",
     "Updater.RestartToApply": "La version {{version}} prendra effet au prochain démarrage de l'application. Enregistrez vos modifications, puis redémarrez.",
-    "Updater.SaveFirst": "L'application n'a pas redémarré, car un onglet contient peut-être des modifications non enregistrées. Enregistrez vos modifications, puis choisissez de nouveau « Redémarrer maintenant ».",
+    "Updater.SaveFirst": "L'application n'a pas redémarré, car il y a peut-être des modifications non enregistrées. Enregistrez vos modifications, puis choisissez de nouveau « Redémarrer maintenant ».",
     "Updater.Title": "Mise à jour disponible",
     "VersionHistory.BeforeRestore": "Avant une restauration",
     "VersionHistory.ConfirmRestore": "Restaurer la version du {{date}} ? Studio enregistre d'abord l'état actuel comme version, vous pouvez donc annuler.",

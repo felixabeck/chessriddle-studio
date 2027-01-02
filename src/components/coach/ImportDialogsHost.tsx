@@ -1,3 +1,4 @@
+import type { ImportDialogProps } from "@/state/importDialogs";
 import { GameNoteImportDialog } from "./GameNoteImportDialog";
 import { NoteImportDialog } from "./NoteImportDialog";
 import { TrackingSheetImportDialog } from "./TrackingSheetImportDialog";
@@ -7,12 +8,12 @@ import { TrackingSheetImportDialog } from "./TrackingSheetImportDialog";
  * whether the Coach page is shown: away from it a run goes on out of sight, so the page a game link
  * or the Coach opens is not covered, and coming back shows the run as it is.
  */
-export function ImportDialogsHost({ shown }: { shown: boolean }) {
+export function ImportDialogsHost(props: ImportDialogProps) {
   return (
     <>
-      <NoteImportDialog shown={shown} />
-      <GameNoteImportDialog shown={shown} />
-      <TrackingSheetImportDialog shown={shown} />
+      <NoteImportDialog {...props} />
+      <GameNoteImportDialog {...props} />
+      <TrackingSheetImportDialog {...props} />
     </>
   );
 }

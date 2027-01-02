@@ -4972,7 +4972,7 @@
     "Updater.Restarting": "Restarting…",
     "Updater.RestartNow": "Restart now",
     "Updater.RestartToApply": "Version {{version}} takes effect the next time you start the app. Save your changes, then restart.",
-    "Updater.SaveFirst": "The app did not restart because a tab may have unsaved changes. Save your changes, then choose “Restart now” again.",
+    "Updater.SaveFirst": "The app did not restart because there may be unsaved changes. Save your changes, then choose “Restart now” again.",
     "Updater.Title": "Update available",
     "VersionHistory.BeforeRestore": "Before a restore",
     "VersionHistory.ConfirmRestore": "Restore the version from {{date}}? Studio first saves the current state as a version, so you can undo this.",

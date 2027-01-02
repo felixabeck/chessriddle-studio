@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FeedbackOutcome } from "@/bindings";
+import { askChangedForm, hasChangedForm } from "@/state/openForms";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import type { LocalEngine } from "@/utils/engines";
@@ -54,6 +55,7 @@ import { GamePatternEditor } from "@/components/databases/GamePatternEditor";
 import AddEngine from "@/components/engines/AddEngine";
 import EngineSettings from "@/components/engines/EngineSettings";
 import FeedbackModal from "@/components/feedback/FeedbackModal";
+import { useDiscardGuard } from "./useDiscardGuard";
 import LazyFeedbackModal from "@/components/feedback/LazyFeedbackModal";
 
 installMatchMediaStub();
@@ -266,6 +268,43 @@ describe.each(forms)("$name", ({ title, question, node, open, change, isChanged 
     expect(byTestId(`${question}-keep`)).toBeNull();
     expect(dialog(title)).toBeUndefined();
   });
+
+  test("a quit asks over a changed form only, goes on once after Discard, and forgets a form that is gone", async () => {
+    const quit = vi.fn();
+    await render(node());
+    await open();
+    expect(hasChangedForm()).toBe(false);
+    await change();
+    await act(async () => void askChangedForm(quit));
+    await act(async () => byTestId(`${question}-keep`)!.click());
+    expect(quit).not.toHaveBeenCalled();
+    expect(isChanged()).toBe(true);
+
+    await act(async () => void askChangedForm(quit));
+    await act(async () => byTestId(`${question}-confirm`)!.click());
+    expect(quit).toHaveBeenCalledOnce();
+    expect(hasChangedForm()).toBe(false);
+
+    await open();
+    await change();
+    expect(hasChangedForm()).toBe(true);
+    await render(null);
+    expect(hasChangedForm()).toBe(false);
+  });
+});
+
+test("a question whose changes were saved meanwhile stays gone when the form changes again", async () => {
+  const quit = vi.fn();
+  function Form({ changed }: { changed: boolean }) {
+    return useDiscardGuard({ opened: true, changed, onClose: vi.fn(), testId: "form" }).question;
+  }
+  await render(<Form changed />);
+  await act(async () => void askChangedForm(quit));
+  expect(byTestId("form-keep")).not.toBeNull();
+  await render(<Form changed={false} />);
+  await render(<Form changed />);
+  expect(byTestId("form-keep")).toBeNull();
+  expect(quit).not.toHaveBeenCalled();
 });
 
 describe("feedback", () => {
@@ -319,6 +358,32 @@ describe("feedback", () => {
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => finish("sent"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("a send that succeeds takes a quit's question with it, and the quit does not go on", async () => {
+    const quit = vi.fn();
+    let finish!: (outcome: FeedbackOutcome) => void;
+    mocks.tauri.submitFeedback.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await render(
+      <Owner>
+        {(opened, setOpened) => (
+          <LazyFeedbackModal
+            opened={opened}
+            initialMessage="Prefilled by the Coach."
+            onClose={() => setOpened(false)}
+          />
+        )}
+      </Owner>,
+    );
+    expect(hasChangedForm()).toBe(false);
+    await type(labelled("Feedback.Message"), "The board is upside down.");
+    await click("Feedback.Submit");
+    await act(async () => void askChangedForm(quit));
+    expect(byTestId("feedback-discard-keep")).not.toBeNull();
+    await act(async () => finish("sent"));
+    expect(byTestId("feedback-discard-keep")).toBeNull();
+    expect(hasChangedForm()).toBe(false);
+    expect(quit).not.toHaveBeenCalled();
   });
 
   test("a failed send still asks, a successful one does not", async () => {

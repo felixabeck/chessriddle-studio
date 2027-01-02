@@ -98,6 +98,7 @@ vi.mock("@/platform/tauri", () => ({
 
 const { TrackingSheetImportDialog } = await import("./TrackingSheetImportDialog");
 const { trackingSheetImportOpenAtom } = await import("@/state/importDialogs");
+const { askChangedForm, hasChangedForm } = await import("@/state/openForms");
 const { gameImportLastSourceAtom } = await import("@/state/gameNoteImport");
 const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
 const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
@@ -185,13 +186,16 @@ function untilCancelled(signal: AbortSignal | undefined): Promise<never> {
   });
 }
 
+/** Opens the Coach page. */
+const onShow = vi.fn();
+
 /** Renders the dialog as the root layout does: `shown` is whether the Coach page is shown. */
 async function render(shown: boolean) {
   await act(async () =>
     root.render(
       <Provider store={store}>
         <MantineProvider env="test">
-          <TrackingSheetImportDialog shown={shown} />
+          <TrackingSheetImportDialog shown={shown} onShow={onShow} />
         </MantineProvider>
       </Provider>,
     ),
@@ -402,12 +406,29 @@ describe("leaving the Coach page (f-20261229-24)", () => {
     const close = document.querySelector<HTMLElement>(
       '[data-testid="sheet-import-dialog"] .mantine-Modal-close',
     )!;
+    onShow.mockClear();
     await act(async () => close.click());
     expect(query("sheet-import-discard-confirm")).not.toBeNull();
+    expect(onShow).not.toHaveBeenCalled();
     await leaveCoachPage();
     expect(dialogShown()).toBe(false);
     await returnToCoachPage();
     expect(query("sheet-import-discard-confirm")).not.toBeNull();
+  });
+
+  test("a quit away from the Coach page opens it with the question and goes on after Discard", async () => {
+    await readSheet();
+    await waitFor("sheet-import-review");
+    await leaveCoachPage();
+    onShow.mockClear();
+    const quit = vi.fn();
+    await act(async () => void askChangedForm(quit));
+    expect(onShow).toHaveBeenCalledOnce();
+    await returnToCoachPage();
+    await click("sheet-import-discard-confirm");
+    expect(quit).toHaveBeenCalledOnce();
+    expect(hasChangedForm()).toBe(false);
+    expect(store.get(trackingSheetImportOpenAtom)).toBe(false);
   });
 
   test("a dialog without a run closes", async () => {

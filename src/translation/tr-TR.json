@@ -4972,7 +4972,7 @@
     "Updater.Restarting": "Yeniden başlatılıyor…",
     "Updater.RestartNow": "Şimdi yeniden başlat",
     "Updater.RestartToApply": "{{version}} sürümü uygulamayı bir sonraki başlatışınızda geçerli olur. Değişikliklerinizi kaydedin, ardından yeniden başlatın.",
-    "Updater.SaveFirst": "Bir sekmede kaydedilmemiş değişiklikler olabileceği için uygulama yeniden başlatılmadı. Değişikliklerinizi kaydedin, ardından yeniden “Şimdi yeniden başlat” seçeneğini seçin.",
+    "Updater.SaveFirst": "Kaydedilmemiş değişiklikler olabileceği için uygulama yeniden başlatılmadı. Değişikliklerinizi kaydedin, ardından yeniden “Şimdi yeniden başlat” seçeneğini seçin.",
     "Updater.Title": "Güncelleme mevcut",
     "VersionHistory.BeforeRestore": "Geri yüklemeden önce",
     "VersionHistory.ConfirmRestore": "{{date}} tarihli sürüm geri yüklensin mi? Studio önce mevcut durumu bir sürüm olarak kaydeder, yani bunu geri alabilirsin.",
