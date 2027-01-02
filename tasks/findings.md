@@ -46520,7 +46520,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### Starting Studio while the old one is still closing says "already open, switch to its window", and a clicked link is lost
 
-* **ID:** f-20270102-12 · **Status:** open · **Area:** app-startup · **Root:** update-restart-skips-shutdown · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270102-12 · **Status:** handled · **Area:** app-startup · **Root:** update-restart-skips-shutdown · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/main.rs:1407` (InstanceAdmission::HeldElsewhere), `src-tauri/src/main.rs:1803` (comment and handoff shutdown), `src-tauri/src/infra/game_link_handoff.rs:334` (hand_launch_link_to_owner)
@@ -46531,6 +46531,10 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Proof:** Rust, with the wait as a function that takes the admission, the endpoint read and the times: lock released after two tries without an endpoint gives `Owned`; an endpoint present gives the refusal without waiting; lock never released gives the refusal after the limit. Today the first case is refused.
 * **Root evidence:** Both entries of this root stand on the exit and instance-lock code in `src-tauri/src/main.rs` (`RunEvent::ExitRequested`, `InstanceAdmission::HeldElsewhere`): the restarted process starts exactly while the old one still holds the lock.
 * **Repair order:** After the restart runs the shutdown.
+* **Done:** f0760607e. A launch that finds the lock held without a handoff endpoint tries again for up to 20 s and then starts, with its link (d-20270102-08). Beside a living instance it is refused at once, and the refusal is logged once.
+* **Proof:** `portable_tests.rs`: released after two tries, endpoint present, never released. The default `pnpm verify:app` run keeps its refusal, handoff and coexistence checks; `--update-restart` shows a real launch admitted beside the closing process.
+* **Cost:** a launch that shares only the configuration folder, or meets an instance without a handoff listener, gets its dialog after 20 s.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"34e9a4d01b9145539c64e29ad88d4cfe8e4b1548b783eedd20f4ea8c730df865","header_sha256":"49c24088984764f1df8b58c265a3ce1d86acd9c36e7935170b7d370c57654861","header_status":"handled","input_sha256":"26ef5115b79959240b41a8fc41ede7e66200b19ac9f2a1e3c273dccd91b05c09","kind":"mutation-receipt","operation":"a558caed0328cd12dd65bc451e0e9aecc1b2785ba4c3fddcb9edb3f7ba1f5c6f","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-12"],"target":"f-20270102-12","v":1} -->
 
 ### When a required start step fails, Studio just does not appear and never says why
 
