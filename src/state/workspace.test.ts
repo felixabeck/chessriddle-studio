@@ -14,7 +14,7 @@ import {
     defaultWorkspace,
     LEGACY_WORKSPACE_VERSION,
     loadWorkspace,
-    parseStoredWorkspaceForRestore,
+    parseStoredWorkspaceStrict,
     readStoredWorkspaceValue,
     saveWorkspace,
     sweepOrphanedTreeKeys,
@@ -3382,7 +3382,7 @@ test("tab explorer state round-trips on live writes, rejects invalid live writes
         validWorkspace,
     );
     const savedRaw = sessionStorage.getItem(WORKSPACE_STORAGE_KEY)!;
-    expect(parseStoredWorkspaceForRestore(savedRaw)).toEqual(validWorkspace);
+    expect(parseStoredWorkspaceStrict(savedRaw)).toEqual(validWorkspace);
     expect(loadStoredWorkspace()).toEqual(validWorkspace);
 
     const invalidLive = {
@@ -3395,7 +3395,7 @@ test("tab explorer state round-trips on live writes, rejects invalid live writes
     expect(readStoredWorkspaceValue(sessionStorage, WORKSPACE_STORAGE_KEY)).toEqual(validWorkspace);
 
     const corruptStoredRaw = serializeStorageValue(invalidLive);
-    const restored = parseStoredWorkspaceForRestore(corruptStoredRaw);
+    const restored = parseStoredWorkspaceStrict(corruptStoredRaw);
     expect(restored).toEqual({
         version: 1,
         tabs: [{ name: "Prep", value: id, type: "analysis", gameOrigin: { kind: "none" } }],
@@ -3450,7 +3450,7 @@ test("a database tab's list round-trips, and a restored workspace with a corrupt
             ...workspace,
             tabs: [{ ...tab, gameOrigin: { ...tab.gameOrigin, list: corrupt } }],
         });
-        expect(parseStoredWorkspaceForRestore(raw)?.tabs).toEqual([stripped]);
+        expect(parseStoredWorkspaceStrict(raw)?.tabs).toEqual([stripped]);
         sessionStorage.setItem(WORKSPACE_STORAGE_KEY, raw);
         const loaded = loadStoredWorkspace();
         expect(loaded.tabs).toEqual([stripped]);

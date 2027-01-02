@@ -26,7 +26,7 @@ import {
 import { closeTreeStore, getOrCreateTreeStore, type TreeStore } from "@/state/store/tree";
 import {
     MAX_WORKSPACE_TABS,
-    parseStoredWorkspaceForRestore,
+    parseStoredWorkspaceStrict,
     WORKSPACE_STORAGE_KEY,
     type Workspace,
 } from "@/state/workspace";
@@ -43,11 +43,11 @@ import {
     restoreWorkspaceSessionAtStart,
     WORKSPACE_LEAF_KEY,
     WORKSPACE_SESSION_READ_MAX_KEYS,
-    WORKSPACE_SESSION_UNAVAILABLE_KEY,
     WORKSPACE_SESSION_WRITE_DELAY_MS,
     WorkspaceSessionMirror,
     type WorkspaceSessionNative,
 } from "./workspaceSession";
+import { WORKSPACE_SESSION_UNAVAILABLE_KEY } from "./workspaceSessionAvailability";
 
 vi.mock("@/platform/native", () => ({
     warn: vi.fn().mockResolvedValue(undefined),
@@ -66,6 +66,7 @@ function fakeSessionNative() {
     const failWriteKeys = new Set<string>();
     const holdRemoveKeys = new Set<string>();
     let failRemoveCount = 0;
+    let failWriteError: unknown;
     let failReadFixed: unknown;
     let failQuarantine: unknown;
     let quarantineFailedKeys: string[] = [];
@@ -81,7 +82,7 @@ function fakeSessionNative() {
     const native: WorkspaceSessionNative = {
         writeLeaf: async (key, content) => {
             calls.push(`write:${key}`);
-            if (failWriteKeys.has(key)) throw new Error(`write failed: ${key}`);
+            if (failWriteKeys.has(key)) throw failWriteError ?? new Error(`write failed: ${key}`);
             if (holdAllWrites || holdKeys.has(key)) {
                 await new Promise<void>((resolve, reject) => {
                     const list = heldByKey.get(key) ?? [];
@@ -164,6 +165,9 @@ function fakeSessionNative() {
         quarantined,
         calls,
         failWriteKeys,
+        setFailWriteError: (err: unknown) => {
+            failWriteError = err;
+        },
         setFailRemoveCount: (n: number) => {
             failRemoveCount = n;
         },
@@ -279,7 +283,7 @@ test("mirror lists a new tab in durable workspace only after its tree leaf is du
     expect(notify).toHaveBeenCalledTimes(1);
 
     // Durable workspace lists tabOk and omits tabFail.
-    const durableWs = parseStoredWorkspaceForRestore(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
+    const durableWs = parseStoredWorkspaceStrict(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
     expect(durableWs.tabs.map((t) => t.value)).toEqual([idOk]);
     mirror.stop();
 });
@@ -317,8 +321,148 @@ test("already-durable tab stays listed in durable workspace while a newer tree w
     await mirror.drain();
     expect(mirror.isConfirmed(id)).toBe(false);
     expect(fake.leaves.get(id)).toBe(v1);
-    const durableWs = parseStoredWorkspaceForRestore(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
+    const durableWs = parseStoredWorkspaceStrict(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
     expect(durableWs.tabs.map((t) => t.value)).toEqual([id, tab2.value]);
+    mirror.stop();
+});
+
+function startedMirror(fake: ReturnType<typeof fakeSessionNative>, tabs: Tab[]) {
+    for (const tab of tabs) sessionStorage.setItem(tab.value, encodedTree({ dirty: true }));
+    sessionStorage.setItem(WORKSPACE_STORAGE_KEY, workspacePayload(tabs));
+    const jotai = createJotaiStore();
+    jotai.set(tabsAtom, tabs);
+    const notify = vi.fn();
+    const warn = vi.fn();
+    const mirror = new WorkspaceSessionMirror({
+        native: fake.native,
+        jotaiStore: jotai,
+        notify,
+        warn,
+        treeStoreFor: () => null,
+    });
+    mirror.start();
+    return { mirror, notify, warn, jotai };
+}
+
+const writesOf = (fake: ReturnType<typeof fakeSessionNative>, key: string) =>
+    fake.calls.filter((call) => call === `write:${key}`).length;
+
+test("a failed tree write is repeated without an edit, and the tab then enters the stored list", async () => {
+    const fake = fakeSessionNative();
+    const tab = analysisTab();
+    fake.failWriteKeys.add(tab.value);
+    const { mirror, notify } = startedMirror(fake, [tab]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(writesOf(fake, tab.value)).toBe(1);
+    expect(mirror.isConfirmed(tab.value)).toBe(false);
+
+    fake.failWriteKeys.clear();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fake.leaves.has(tab.value)).toBe(true);
+    expect(mirror.isConfirmed(tab.value)).toBe(true);
+    const stored = parseStoredWorkspaceStrict(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
+    expect(stored.tabs).toEqual([tab]);
+    expect(notify).toHaveBeenCalledOnce();
+    mirror.stop();
+    expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a lasting write failure backs off, tells the player once for all files, and gives a drain one attempt each", async () => {
+    const fake = fakeSessionNative();
+    const tabs = [analysisTab(), analysisTab()];
+    const keys = [WORKSPACE_LEAF_KEY, PAGE_TABS_LEAF_KEY, ...tabs.map((tab) => tab.value)];
+    for (const key of keys) fake.failWriteKeys.add(key);
+    sessionStorage.setItem(PAGE_TABS_STORAGE_KEY, serializeStorageValue(["settings"]));
+    const { mirror, notify, warn } = startedMirror(fake, tabs);
+    await vi.advanceTimersByTimeAsync(10);
+    const key = tabs[0]!.value;
+    expect(writesOf(fake, key)).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(writesOf(fake, key)).toBe(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(writesOf(fake, key)).toBe(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(writesOf(fake, key)).toBe(3);
+    // Then after 4, 8 and 16 s, and from there every 30 s: 3 + 3 + 19 writes.
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(writesOf(fake, key)).toBe(25);
+    expect(notify).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledTimes(keys.length);
+
+    const before = keys.map((k) => writesOf(fake, k));
+    expect(await mirror.drain()).toEqual({ finished: true });
+    expect(keys.map((k) => writesOf(fake, k))).toEqual(before.map((count) => count + 1));
+
+    // Once everything is stored again, a later failure is news.
+    fake.failWriteKeys.clear();
+    await mirror.drain();
+    fake.failWriteKeys.add(key);
+    sessionStorage.setItem(key, encodedTree({ dirty: true, comment: "later" }));
+    await mirror.drain();
+    expect(notify).toHaveBeenCalledTimes(2);
+    mirror.stop();
+    // jsdom sends its storage event from a timer of its own.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+});
+
+test("closing the tab or pausing ends the retries of its failed write", async () => {
+    const fake = fakeSessionNative();
+    const tab = analysisTab();
+    fake.failWriteKeys.add(tab.value);
+    const { mirror, jotai } = startedMirror(fake, [tab]);
+    await vi.advanceTimersByTimeAsync(10);
+    sessionStorage.setItem(WORKSPACE_STORAGE_KEY, workspacePayload([]));
+    jotai.set(tabsAtom, []);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(writesOf(fake, tab.value)).toBe(1);
+    mirror.stop();
+
+    sessionStorage.clear();
+    const paused = fakeSessionNative();
+    paused.failWriteKeys.add(tab.value);
+    const second = startedMirror(paused, [tab]);
+    await vi.advanceTimersByTimeAsync(10);
+    second.mirror.pause();
+    expect(vi.getTimerCount()).toBe(0);
+    second.mirror.stop();
+});
+
+test("a failed write that returns to its stored value no longer hides a later failure", async () => {
+    const fake = fakeSessionNative();
+    const tabs = [analysisTab(), analysisTab()];
+    const { mirror, notify } = startedMirror(fake, tabs);
+    await mirror.drain();
+    const [first, second] = tabs.map((tab) => tab.value) as [string, string];
+    const stored = sessionStorage.getItem(first)!;
+
+    fake.failWriteKeys.add(first).add(second);
+    sessionStorage.setItem(first, encodedTree({ dirty: true, comment: "undone" }));
+    await mirror.drain();
+    expect(notify).toHaveBeenCalledTimes(1);
+    sessionStorage.setItem(first, stored);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mirror.isConfirmed(first)).toBe(true);
+
+    sessionStorage.setItem(second, encodedTree({ dirty: true, comment: "later" }));
+    await mirror.drain();
+    expect(notify).toHaveBeenCalledTimes(2);
+    mirror.stop();
+});
+
+test("a tree that is too large for the store is not written again unchanged", async () => {
+    const fake = fakeSessionNative();
+    const tab = analysisTab();
+    fake.failWriteKeys.add(tab.value);
+    fake.setFailWriteError({
+        tag: "backend-error",
+        category: "resource-limit",
+        message: "workspace session leaf exceeds its size limit",
+    });
+    const { mirror } = startedMirror(fake, [tab]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(writesOf(fake, tab.value)).toBe(1);
     mirror.stop();
 });
 
@@ -506,9 +650,7 @@ test("skipped tree leaf is omitted, quarantined and counted; absent tree leaf ke
     expect(sessionStorage.getItem(idOk)).not.toBeNull();
     expect(sessionStorage.getItem(idSkipped)).toBeNull();
     expect(sessionStorage.getItem(idNew)).toBeNull();
-    const seededWs = parseStoredWorkspaceForRestore(
-        sessionStorage.getItem(WORKSPACE_STORAGE_KEY)!,
-    )!;
+    const seededWs = parseStoredWorkspaceStrict(sessionStorage.getItem(WORKSPACE_STORAGE_KEY)!)!;
     expect(seededWs.tabs.map((t) => t.value)).toEqual([idOk, idNew]);
 
     const notices: string[] = [];
@@ -516,6 +658,213 @@ test("skipped tree leaf is omitted, quarantined and counted; absent tree leaf ke
     expect(notices).toEqual([
         enUSCatalogue.translation["WorkspaceSession.SkippedTabs_one"].replace("{{count}}", "1"),
     ]);
+});
+
+const freshStart = (native: WorkspaceSessionNative) =>
+    restoreWorkspaceSessionAtStart({
+        native,
+        warn: () => undefined,
+        sampleFresh: () => ({ fresh: true, unreadable: false }),
+    });
+
+/** A tab as a later version may store it: this version knows neither its type nor its origin. */
+const unknownTab = (id: string) => ({
+    value: id,
+    name: "Later",
+    type: "laterKind",
+    gameOrigin: { kind: "laterOrigin" },
+});
+
+function payloadWithUnknownTab(known: Tab, unknown: unknown, activeTab: string): string {
+    return serializeStorageValue({ version: 1, tabs: [known, unknown], activeTab });
+}
+
+test("a tab of an unknown kind is put aside alone, and the mirror never removes its game", async () => {
+    const fake = fakeSessionNative();
+    const idKnown = crypto.randomUUID();
+    const idUnknown = crypto.randomUUID();
+    const idOrphan = crypto.randomUUID();
+    const known = analysisTab(idKnown);
+    fake.leaves.set(
+        WORKSPACE_LEAF_KEY,
+        payloadWithUnknownTab(known, unknownTab(idUnknown), idUnknown),
+    );
+    fake.leaves.set(idKnown, encodedTree({ dirty: true, comment: "known" }));
+    fake.leaves.set(idUnknown, encodedTree({ dirty: true, comment: "unknown" }));
+    fake.leaves.set(idOrphan, encodedTree());
+
+    expect(await freshStart(fake.native)).toEqual({
+        kind: "restored",
+        tabCount: 1,
+        skippedCount: 1,
+    });
+    expect(fake.quarantined).toEqual([{ keys: [idUnknown] }]);
+    expect(sessionStorage.getItem(idKnown)).not.toBeNull();
+    expect(sessionStorage.getItem(idUnknown)).toBeNull();
+    const seeded = parseStoredWorkspaceStrict(sessionStorage.getItem(WORKSPACE_STORAGE_KEY)!)!;
+    expect(seeded.tabs).toEqual([known]);
+    expect(seeded.activeTab).toBe(idKnown);
+    const notices: string[] = [];
+    flushWorkspaceSessionNotices((msg) => notices.push(msg));
+    expect(notices).toEqual([
+        enUSCatalogue.translation["WorkspaceSession.SkippedTabs_one"].replace("{{count}}", "1"),
+    ]);
+
+    const jotai = createJotaiStore();
+    jotai.set(tabsAtom, [known]);
+    const mirror = new WorkspaceSessionMirror({
+        native: fake.native,
+        jotaiStore: jotai,
+        notify: vi.fn(),
+        warn: () => undefined,
+        treeStoreFor: () => null,
+    });
+    mirror.start();
+    await mirror.drain();
+    mirror.stop();
+    expect(fake.calls).toContain(`remove:${idOrphan}`);
+    expect(fake.calls).not.toContain(`remove:${idUnknown}`);
+    const stored = parseStoredWorkspaceStrict(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
+    expect(stored.tabs).toEqual([known]);
+});
+
+test("the game of an unknown tab is found under its tree key, and a shared one stays with the known tab", async () => {
+    const idKnown = crypto.randomUUID();
+    const idTree = crypto.randomUUID();
+    const unknown = { ...unknownTab(crypto.randomUUID()), treeKey: idTree };
+
+    const own = fakeSessionNative();
+    own.leaves.set(
+        WORKSPACE_LEAF_KEY,
+        payloadWithUnknownTab(analysisTab(idKnown), unknown, idKnown),
+    );
+    own.leaves.set(idKnown, encodedTree());
+    own.leaves.set(idTree, encodedTree({ dirty: true }));
+    expect((await freshStart(own.native)).kind).toBe("restored");
+    expect(own.quarantined).toEqual([{ keys: [idTree] }]);
+
+    sessionStorage.clear();
+    const shared = fakeSessionNative();
+    shared.leaves.set(
+        WORKSPACE_LEAF_KEY,
+        payloadWithUnknownTab(analysisTab(idKnown), { ...unknown, treeKey: idKnown }, idKnown),
+    );
+    shared.leaves.set(idKnown, encodedTree());
+    expect(await freshStart(shared.native)).toEqual({
+        kind: "restored",
+        tabCount: 1,
+        skippedCount: 0,
+    });
+    expect(shared.quarantined).toEqual([]);
+    expect(sessionStorage.getItem(idKnown)).not.toBeNull();
+});
+
+test("an unknown tab without a stored game is dropped without a notice", async () => {
+    const fake = fakeSessionNative();
+    const known = analysisTab();
+    fake.leaves.set(
+        WORKSPACE_LEAF_KEY,
+        payloadWithUnknownTab(known, unknownTab(crypto.randomUUID()), known.value),
+    );
+    fake.leaves.set(known.value, encodedTree());
+
+    expect(await freshStart(fake.native)).toEqual({
+        kind: "restored",
+        tabCount: 1,
+        skippedCount: 0,
+    });
+    expect(fake.quarantined).toEqual([]);
+    expect(
+        parseStoredWorkspaceStrict(sessionStorage.getItem(WORKSPACE_STORAGE_KEY)!)!.tabs,
+    ).toEqual([known]);
+    const notices: string[] = [];
+    flushWorkspaceSessionNotices((msg) => notices.push(msg));
+    expect(notices).toEqual([]);
+});
+
+test.each([
+    ["an entry that names no tab id", (known: Tab) => ({ version: 1, tabs: [known, null] })],
+    ["another version", (known: Tab) => ({ version: 2, tabs: [known] })],
+    ["doubled tab ids", (known: Tab) => ({ version: 1, tabs: [known, known] })],
+])("%s still puts the whole session aside", async (_name, build) => {
+    const fake = fakeSessionNative();
+    const known = analysisTab();
+    fake.leaves.set(
+        WORKSPACE_LEAF_KEY,
+        serializeStorageValue({ ...build(known), activeTab: known.value }),
+    );
+    fake.leaves.set(known.value, encodedTree({ dirty: true }));
+
+    expect((await freshStart(fake.native)).kind).toBe("quarantined");
+    expect(fake.quarantined).toEqual([{ keys: null }]);
+});
+
+const RESTORED_FAMILIES = ["sessionWorkspace", "databaseView"] as const;
+
+function trustedRestoredFamilies(): string[] {
+    const { trustedFamilies } = collectOriginalPathOwners();
+    return RESTORED_FAMILIES.filter((family) => trustedFamilies.includes(family));
+}
+
+test("a session that could not be read stays on disk, keeps its path owners and returns at the next start", async () => {
+    const fake = fakeSessionNative();
+    const tabs = [analysisTab(), analysisTab()];
+    fake.leaves.set(WORKSPACE_LEAF_KEY, workspacePayload(tabs));
+    for (const tab of tabs) fake.leaves.set(tab.value, encodedTree({ dirty: true }));
+    fake.setFailReadFixed(new Error("held by another program"));
+
+    expect((await freshStart(fake.native)).kind).toBe("unavailable");
+    expect(fake.quarantined).toEqual([]);
+    expect(trustedRestoredFamilies()).toEqual([]);
+
+    // The next process starts with an empty session storage.
+    sessionStorage.clear();
+    fake.setFailReadFixed(undefined);
+    expect(await freshStart(fake.native)).toEqual({
+        kind: "restored",
+        tabCount: 2,
+        skippedCount: 0,
+    });
+    for (const tab of tabs) expect(sessionStorage.getItem(tab.value)).not.toBeNull();
+    expect(trustedRestoredFamilies()).toEqual([...RESTORED_FAMILIES]);
+});
+
+test("path owners stay untrusted when full storage refuses the session and the marker", async () => {
+    const fake = fakeSessionNative();
+    const tab = analysisTab();
+    fake.leaves.set(WORKSPACE_LEAF_KEY, workspacePayload([tab]));
+    fake.leaves.set(tab.value, encodedTree());
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("full", "QuotaExceededError");
+    });
+    try {
+        expect(await freshStart(fake.native)).toEqual({ kind: "quota-failed" });
+    } finally {
+        setItem.mockRestore();
+    }
+    expect(sessionStorage.getItem(WORKSPACE_SESSION_UNAVAILABLE_KEY)).toBeNull();
+    expect(trustedRestoredFamilies()).toEqual([]);
+});
+
+test("clearing the store completely ends the unavailable state of this document", async () => {
+    const fake = fakeSessionNative();
+    fake.setFailReadFixed(new Error("io"));
+    await freshStart(fake.native);
+    const { mirror } = startedMirror(fake, [analysisTab()]);
+    mirror.pause();
+    mirror.resume({ clearedCompletely: true });
+    await mirror.drain();
+    mirror.stop();
+    expect(trustedRestoredFamilies()).toEqual([...RESTORED_FAMILIES]);
+});
+
+test("path owners are trusted after an empty store, and untrusted after a reload that carries the marker", async () => {
+    const fake = fakeSessionNative();
+    expect(await freshStart(fake.native)).toEqual({ kind: "empty" });
+    expect(trustedRestoredFamilies()).toEqual([...RESTORED_FAMILIES]);
+
+    sessionStorage.setItem(WORKSPACE_SESSION_UNAVAILABLE_KEY, "1");
+    expect(trustedRestoredFamilies()).toEqual([]);
 });
 
 test("read failure puts mirror in store-unavailable mode so earlier session is never overwritten", async () => {
@@ -1056,7 +1405,7 @@ test("generation guard ignores a late first tree write after close, and stop sch
     unsub();
 
     await mirror.drain();
-    const durableWs = parseStoredWorkspaceForRestore(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
+    const durableWs = parseStoredWorkspaceStrict(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
     expect(durableWs.tabs.map((t) => t.value)).toEqual([replacement.value]);
     expect(fake.leaves.has(idClosing)).toBe(false);
     expect(mirror.isConfirmed(idClosing)).toBe(false);
@@ -1111,7 +1460,7 @@ test("markWorkspaceSessionRestoreFailed sets storeUnavailable, persists marker, 
     mirror.stop();
 
     // H3(c): Clear WORKSPACE_SESSION_UNAVAILABLE_KEY before the throwing-getter subtest so the
-    // assertion depends solely on startupHandoff.storeUnavailable set by the function itself.
+    // assertion depends solely on the in-memory flag set by the function itself.
     sessionStorage.removeItem(WORKSPACE_SESSION_UNAVAILABLE_KEY);
     expect(sessionStorage.getItem(WORKSPACE_SESSION_UNAVAILABLE_KEY)).toBeNull();
     resetWorkspaceSessionForTests();
@@ -1309,9 +1658,7 @@ test("unknown baseline learns present disk leaves before first workspace write o
     }
     expect(fakeReload.calls).toContain("listNames");
     expect(fakeReload.calls).toContain(`write:${WORKSPACE_LEAF_KEY}`);
-    const firstReloadWs = parseStoredWorkspaceForRestore(
-        fakeReload.leaves.get(WORKSPACE_LEAF_KEY)!,
-    )!;
+    const firstReloadWs = parseStoredWorkspaceStrict(fakeReload.leaves.get(WORKSPACE_LEAF_KEY)!)!;
     expect(firstReloadWs.tabs.map((t) => t.value)).toEqual(reloadIds);
     // Present-on-disk eligibility does not mark tabs confirmed before their current tree is written.
     for (const id of reloadIds) {
@@ -1333,7 +1680,7 @@ test("unknown baseline learns present disk leaves before first workspace write o
     }
     expect(fakeReload.calls).toContain("listNames");
     expect(fakeReload.calls).toContain(`write:${WORKSPACE_LEAF_KEY}`);
-    const resumedWs = parseStoredWorkspaceForRestore(fakeReload.leaves.get(WORKSPACE_LEAF_KEY)!)!;
+    const resumedWs = parseStoredWorkspaceStrict(fakeReload.leaves.get(WORKSPACE_LEAF_KEY)!)!;
     expect(resumedWs.tabs.map((t) => t.value)).toEqual(reloadIds);
     for (const id of reloadIds) {
         expect(mirrorReload.isConfirmed(id)).toBe(false);
@@ -1427,7 +1774,7 @@ test("a truncated leaf listing still counts an open tab's present leaf as durabl
     await vi.advanceTimersByTimeAsync(0);
     for (let i = 0; i < 10; i++) await Promise.resolve();
     expect(fake.calls).toContain(`write:${WORKSPACE_LEAF_KEY}`);
-    const durable = parseStoredWorkspaceForRestore(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
+    const durable = parseStoredWorkspaceStrict(fake.leaves.get(WORKSPACE_LEAF_KEY)!)!;
     expect(durable.tabs.map((t) => t.value)).toEqual(ids);
     for (const id of ids) fake.releaseKey(id);
     await mirror.drain();
@@ -1469,7 +1816,7 @@ test("restore classification keeps a dirty review tab and never treats a malform
     });
 
     expect(result).toEqual({ kind: "restored", tabCount: 1, skippedCount: 0 });
-    const restoredWorkspace = parseStoredWorkspaceForRestore(
+    const restoredWorkspace = parseStoredWorkspaceStrict(
         sessionStorage.getItem(WORKSPACE_STORAGE_KEY)!,
     )!;
     expect(restoredWorkspace.tabs.map((tab) => tab.value)).toEqual([dirtyId]);

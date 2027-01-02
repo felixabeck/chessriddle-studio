@@ -132,16 +132,59 @@ export function defaultWorkspace(): Workspace {
 }
 
 /**
- * Validates a durable workspace leaf before seeding it into `sessionStorage`. Drops only an
- * invalid tab `explorer` field, never the tab or workspace; returns `null` when the payload
- * cannot be decoded or is not a valid workspace.
+ * Validates a stored workspace whole, before it is copied to the durable leaf. Repairs the
+ * optional tab fields that `storedTabSchema` repairs, never drops a tab; returns `null` when the
+ * payload cannot be decoded or is not a valid workspace.
  */
-export function parseStoredWorkspaceForRestore(raw: string): Workspace | null {
+export function parseStoredWorkspaceStrict(raw: string): Workspace | null {
     const decoded = decodeCompressedOrJson(raw);
     if (decoded === null) return null;
     const { workspaceRestoreSchema } = createWorkspaceLoadSchemas();
     const parsed = workspaceRestoreSchema.safeParse(decoded);
     return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Reads a durable workspace leaf for a fresh start without letting one tab this version does not
+ * know (an older version meeting a newer kind) cost its neighbours. `rejectedTreeKeys` names the
+ * trees of the tabs left out, never one that a kept tab uses. Returns `null` when the envelope is
+ * unusable, or when a left-out entry has no tab id: its game could then not be told from an
+ * abandoned one.
+ */
+export function parseStoredWorkspaceTabByTab(
+    raw: string,
+): { workspace: Workspace; rejectedTreeKeys: Set<string>; rejectedCount: number } | null {
+    const decoded = decodeCompressedOrJson(raw);
+    const envelope = z
+        .object({ tabs: z.array(z.unknown()).max(MAX_WORKSPACE_TABS) })
+        .passthrough()
+        .safeParse(decoded);
+    if (!envelope.success) return null;
+    const { workspaceRestoreSchema, uuidSchema } = createWorkspaceLoadSchemas();
+    const ownerSchema = z.object({
+        value: z.string(),
+        treeKey: uuidSchema.optional().catch(undefined),
+    });
+
+    const kept: unknown[] = [];
+    const rejectedTreeKeys = new Set<string>();
+    for (const entry of envelope.data.tabs) {
+        if (storedTabSchema.safeParse(entry).success) {
+            kept.push(entry);
+            continue;
+        }
+        const owner = ownerSchema.safeParse(entry);
+        if (!owner.success) return null;
+        rejectedTreeKeys.add(owner.data.treeKey ?? owner.data.value);
+    }
+    const workspace = workspaceRestoreSchema.safeParse({ ...envelope.data, tabs: kept });
+    if (!workspace.success) return null;
+    for (const tab of workspace.data.tabs) rejectedTreeKeys.delete(getTabTreeKey(tab));
+    return {
+        workspace: workspace.data,
+        rejectedTreeKeys,
+        rejectedCount: envelope.data.tabs.length - kept.length,
+    };
 }
 
 type WorkspaceRepairPlan = {

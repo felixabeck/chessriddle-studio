@@ -22,6 +22,7 @@ use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsStr,
+    time::Duration,
 };
 
 /// Largest session leaf payload accepted on write and returned on read (32 MiB).
@@ -34,6 +35,11 @@ pub(crate) const WORKSPACE_SESSION_NAMES_MAX: usize = 1024;
 pub(crate) const WORKSPACE_LEAF_KEY: &str = "workspace";
 pub(crate) const PAGE_TABS_LEAF_KEY: &str = "page-tabs";
 pub(crate) const QUARANTINE_PREFIX: &str = "quarantine-";
+/// How often failed leaf reads are repeated. Another program (a virus scanner, a backup) may hold a
+/// file for a moment; the pause is shared by all failed leaves of one request, so a request waits
+/// at most `READ_RETRIES * READ_RETRY_PAUSE` however many leaves fail.
+const READ_RETRIES: usize = 3;
+const READ_RETRY_PAUSE: Duration = Duration::from_millis(100);
 const STORE_LABEL: &str = "workspace session";
 const STORE_CONFIG: LeafStoreConfig = LeafStoreConfig {
     label: STORE_LABEL,
@@ -124,24 +130,68 @@ fn owned_or_quarantine_key(name: &OsStr) -> Option<String> {
     owned_leaf_key(name).or_else(|| quarantine_bucket_name(name))
 }
 
-fn state_for_entry(
+fn read_state(
     directory: &AuthorizedDir,
     key: &str,
     entry: Option<&DirectoryEntry>,
-) -> WorkspaceSessionLeafState {
+) -> Result<WorkspaceSessionLeafState, Error> {
     let Some(entry) = entry else {
-        return WorkspaceSessionLeafState::Absent;
+        return Ok(WorkspaceSessionLeafState::Absent);
     };
-    match read_entry_leaf(directory, &STORE_CONFIG, key, entry) {
-        Ok(LeafReadOutcome::Content(content)) => WorkspaceSessionLeafState::Record { content },
-        Ok(LeafReadOutcome::Absent) => WorkspaceSessionLeafState::Absent,
-        Ok(LeafReadOutcome::Skipped(reason)) => WorkspaceSessionLeafState::Skipped {
-            reason: reason.into(),
+    Ok(
+        match read_entry_leaf(directory, &STORE_CONFIG, key, entry)? {
+            LeafReadOutcome::Content(content) => WorkspaceSessionLeafState::Record { content },
+            LeafReadOutcome::Absent => WorkspaceSessionLeafState::Absent,
+            LeafReadOutcome::Skipped(reason) => WorkspaceSessionLeafState::Skipped {
+                reason: reason.into(),
+            },
         },
-        Err(error) => WorkspaceSessionLeafState::Skipped {
-            reason: error.to_string(),
-        },
+    )
+}
+
+/// Runs `read` for every index, then repeats only the failed ones, pausing once per round.
+fn read_with_retries<T>(
+    count: usize,
+    mut read: impl FnMut(usize) -> Result<T, Error>,
+    mut pause: impl FnMut(),
+) -> Vec<Result<T, Error>> {
+    let mut results: Vec<_> = (0..count).map(&mut read).collect();
+    for _ in 0..READ_RETRIES {
+        if results.iter().all(Result::is_ok) {
+            break;
+        }
+        pause();
+        for (index, result) in results.iter_mut().enumerate() {
+            if result.is_err() {
+                *result = read(index);
+            }
+        }
     }
+    results
+}
+
+fn read_states(
+    directory: &AuthorizedDir,
+    keys: &[&str],
+    entries: &HashMap<String, DirectoryEntry>,
+    pause: impl FnMut(),
+) -> Vec<Result<WorkspaceSessionLeafState, Error>> {
+    read_with_retries(
+        keys.len(),
+        |index| read_state(directory, keys[index], entries.get(keys[index])),
+        pause,
+    )
+}
+
+fn pause_before_retry() {
+    std::thread::sleep(READ_RETRY_PAUSE);
+}
+
+/// A leaf that stays unreadable is skipped, so one bad file cannot lock out every other tab.
+fn skipped_on_error(state: Result<WorkspaceSessionLeafState, Error>) -> WorkspaceSessionLeafState {
+    state.unwrap_or_else(|error| WorkspaceSessionLeafState::Skipped {
+        reason: error.to_string(),
+    })
 }
 
 pub(crate) fn write_in(directory: &AuthorizedDir, key: &str, content: &str) -> Result<(), Error> {
@@ -149,6 +199,8 @@ pub(crate) fn write_in(directory: &AuthorizedDir, key: &str, content: &str) -> R
     keyed_leaf_store::write_leaf(directory, &STORE_CONFIG, key, OsStr::new(&leaf), content)
 }
 
+/// Fails when `workspace.json` exists but cannot be read: it may be intact, and reporting it as
+/// unusable would make the renderer put the whole session aside.
 pub(crate) fn read_fixed_in(
     directory: &AuthorizedDir,
 ) -> Result<WorkspaceSessionFixedLeaves, Error> {
@@ -158,17 +210,17 @@ pub(crate) fn read_fixed_in(
     })?
     .into_iter()
     .collect();
+    // `read_states` returns exactly one state for each of the two keys.
+    let [workspace, page_tabs] = <[_; 2]>::try_from(read_states(
+        directory,
+        &[WORKSPACE_LEAF_KEY, PAGE_TABS_LEAF_KEY],
+        &entries,
+        pause_before_retry,
+    ))
+    .expect("one state per requested key");
     Ok(WorkspaceSessionFixedLeaves {
-        workspace: state_for_entry(
-            directory,
-            WORKSPACE_LEAF_KEY,
-            entries.get(WORKSPACE_LEAF_KEY),
-        ),
-        page_tabs: state_for_entry(
-            directory,
-            PAGE_TABS_LEAF_KEY,
-            entries.get(PAGE_TABS_LEAF_KEY),
-        ),
+        workspace: workspace?,
+        page_tabs: skipped_on_error(page_tabs),
     })
 }
 
@@ -197,11 +249,14 @@ pub(crate) fn read_keys_in(
     })?
     .into_iter()
     .collect();
+    let keys: Vec<&str> = validated.iter().map(String::as_str).collect();
+    let states = read_states(directory, &keys, &entries, pause_before_retry);
     Ok(validated
         .into_iter()
-        .map(|key| {
-            let state = state_for_entry(directory, &key, entries.get(&key));
-            WorkspaceSessionReadEntry { key, state }
+        .zip(states)
+        .map(|(key, state)| WorkspaceSessionReadEntry {
+            key,
+            state: skipped_on_error(state),
         })
         .collect())
 }
@@ -231,13 +286,19 @@ pub(crate) fn remove_in(directory: &AuthorizedDir, key: &str) -> Result<(), Erro
     )
 }
 
+/// Without `keys` the whole session moves, `workspace` first: if that file cannot be moved, the
+/// trees it lists stay beside it, or the next start would show every tab empty.
 fn quarantine_into_bucket_in(
     directory: &AuthorizedDir,
     bucket_name: &str,
     keys: Option<&[String]>,
 ) -> Result<WorkspaceSessionQuarantineResult, Error> {
     let selected: Vec<(String, DirectoryEntry)> = match keys {
-        None => owned_entries(directory, owned_leaf_key)?,
+        None => {
+            let mut all = owned_entries(directory, owned_leaf_key)?;
+            all.sort_by_key(|(key, _)| key != WORKSPACE_LEAF_KEY);
+            all
+        }
         Some(list) => {
             if list.len() > WORKSPACE_SESSION_READ_MAX_KEYS {
                 return Err(Error::ResourceLimit(
@@ -290,10 +351,14 @@ fn quarantine_into_bucket_in(
             Ok(()) => moved.push(key),
             Err(error) => {
                 log::warn!("{STORE_LABEL} quarantine could not move {key}: {error}");
+                let session_stays = keys.is_none() && key == WORKSPACE_LEAF_KEY;
                 failed.push(WorkspaceSessionQuarantineFailure {
                     key,
                     reason: error.to_string(),
                 });
+                if session_stays {
+                    break;
+                }
             }
         }
     }
@@ -597,6 +662,148 @@ mod tests {
         assert_eq!(partial.failed[0].key, ID_B);
         assert!(store.join(format!("{ID_B}.json")).exists());
         assert!(store.join("notes.txt").exists());
+    }
+
+    #[test]
+    fn workspace_session_quarantine_of_all_leaves_the_trees_when_the_workspace_cannot_move() {
+        let (temp, directory) = directory();
+        let store = store_path(&temp);
+        write_in(&directory, WORKSPACE_LEAF_KEY, "{}").unwrap();
+        write_in(&directory, PAGE_TABS_LEAF_KEY, "[]").unwrap();
+        write_in(&directory, ID_A, "a").unwrap();
+        write_in(&directory, ID_B, "b").unwrap();
+        let bucket = format!("{QUARANTINE_PREFIX}{ID_C}");
+        std::fs::create_dir(store.join(&bucket)).unwrap();
+        std::fs::write(store.join(&bucket).join("workspace.json"), "blocker").unwrap();
+
+        let result = quarantine_into_bucket_in(&directory, &bucket, None).unwrap();
+
+        assert!(result.moved.is_empty());
+        assert_eq!(result.failed.len(), 1);
+        assert_eq!(result.failed[0].key, WORKSPACE_LEAF_KEY);
+        for leaf in ["workspace", "page-tabs", ID_A, ID_B] {
+            assert!(store.join(format!("{leaf}.json")).exists(), "{leaf}");
+        }
+    }
+
+    #[test]
+    fn workspace_session_repeats_only_failed_reads_and_gives_up_after_the_bound() {
+        let busy = || Error::Conflict("Windows sharing violation".into());
+        let mut reads = [0_usize; 3];
+        let mut pauses = 0;
+        let results = read_with_retries(
+            3,
+            |index| {
+                reads[index] += 1;
+                match index {
+                    0 => Ok("intact"),
+                    1 if reads[1] > 1 => Ok("released"),
+                    _ => Err(busy()),
+                }
+            },
+            || pauses += 1,
+        );
+
+        assert!(matches!(results[0], Ok("intact")));
+        assert!(matches!(results[1], Ok("released")));
+        assert!(matches!(results[2], Err(Error::Conflict(_))));
+        assert_eq!(reads, [1, 2, 1 + READ_RETRIES]);
+        assert_eq!(pauses, READ_RETRIES);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_session_read_error_fails_for_the_workspace_and_skips_any_other_leaf() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (temp, directory) = directory();
+        let store = store_path(&temp);
+        write_in(&directory, WORKSPACE_LEAF_KEY, "{}").unwrap();
+        write_in(&directory, PAGE_TABS_LEAF_KEY, "[]").unwrap();
+        write_in(&directory, ID_A, "a").unwrap();
+        let set_mode = |leaf: &str, mode: u32| {
+            std::fs::set_permissions(store.join(leaf), std::fs::Permissions::from_mode(mode))
+                .unwrap();
+        };
+        let tree = format!("{ID_A}.json");
+        for leaf in ["page-tabs.json", tree.as_str()] {
+            set_mode(leaf, 0o000);
+        }
+        if std::fs::read(store.join("page-tabs.json")).is_ok() {
+            return; // root reads every file
+        }
+
+        let fixed = read_fixed_in(&directory).unwrap();
+        assert!(matches!(
+            fixed.workspace,
+            WorkspaceSessionLeafState::Record { .. }
+        ));
+        assert!(matches!(
+            fixed.page_tabs,
+            WorkspaceSessionLeafState::Skipped { .. }
+        ));
+        let trees = read_keys_in(&directory, &[ID_A.to_string()]).unwrap();
+        assert!(matches!(
+            trees[0].state,
+            WorkspaceSessionLeafState::Skipped { .. }
+        ));
+
+        // A file released during the pause is read after all.
+        let entries: HashMap<_, _> = owned_entries(&directory, owned_leaf_key)
+            .unwrap()
+            .into_iter()
+            .collect();
+        let released = read_states(&directory, &[ID_A], &entries, || set_mode(&tree, 0o600));
+        assert!(matches!(
+            released[0],
+            Ok(WorkspaceSessionLeafState::Record { .. })
+        ));
+
+        set_mode("workspace.json", 0o000);
+        assert!(matches!(read_fixed_in(&directory), Err(Error::Io(_))));
+        for leaf in ["workspace.json", "page-tabs.json", tree.as_str()] {
+            assert!(store.join(leaf).exists(), "{leaf}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn workspace_session_held_files_fail_for_the_workspace_and_skip_any_other_leaf() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (temp, directory) = directory();
+        let store = store_path(&temp);
+        write_in(&directory, WORKSPACE_LEAF_KEY, "{}").unwrap();
+        write_in(&directory, PAGE_TABS_LEAF_KEY, "[]").unwrap();
+        write_in(&directory, ID_A, "a").unwrap();
+        let hold = |leaf: &str| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(store.join(leaf))
+                .unwrap()
+        };
+        let _page_tabs = hold("page-tabs.json");
+        let _tree = hold(&format!("{ID_A}.json"));
+
+        let fixed = read_fixed_in(&directory).unwrap();
+        assert!(matches!(
+            fixed.workspace,
+            WorkspaceSessionLeafState::Record { .. }
+        ));
+        assert!(matches!(
+            fixed.page_tabs,
+            WorkspaceSessionLeafState::Skipped { .. }
+        ));
+        let trees = read_keys_in(&directory, &[ID_A.to_string()]).unwrap();
+        assert!(matches!(
+            trees[0].state,
+            WorkspaceSessionLeafState::Skipped { .. }
+        ));
+
+        let _workspace = hold("workspace.json");
+        assert!(matches!(read_fixed_in(&directory), Err(Error::Conflict(_))));
+        assert!(store.join("workspace.json").exists());
     }
 
     #[test]

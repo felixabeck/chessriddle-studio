@@ -35,24 +35,35 @@ import { inspectRawTreeForRestore, tabStorage } from "@/state/store/tabStorage";
 import { getCachedTreeStore, subscribeTreeStoreCreated, type TreeStore } from "@/state/store/tree";
 import {
     MAX_WORKSPACE_TABS,
-    parseStoredWorkspaceForRestore,
+    parseStoredWorkspaceStrict,
+    parseStoredWorkspaceTabByTab,
     WORKSPACE_STORAGE_KEY,
     type Workspace,
 } from "@/state/workspace";
+import {
+    clearWorkspaceSessionUnavailable,
+    isWorkspaceSessionUnavailable,
+    markWorkspaceSessionUnavailable,
+    forgetUnavailableInThisDocument,
+} from "@/state/workspaceSessionAvailability";
 import { getTabTreeKey, type Tab } from "@/state/workspaceTypes";
 import { asksBeforeDiscardingChanges } from "@/utils/tabs";
 
 export const WORKSPACE_LEAF_KEY = "workspace";
 export const PAGE_TABS_LEAF_KEY = "page-tabs";
-export const WORKSPACE_SESSION_UNAVAILABLE_KEY = "workspace-session-unavailable";
 /** Maximum keys per `readWorkspaceSessionLeaves` IPC call (matches native `WORKSPACE_SESSION_READ_MAX_KEYS`). */
 export const WORKSPACE_SESSION_READ_MAX_KEYS = 256;
 /** Coalescing delay for session mirror writes; first dirtying change writes at once. */
 export const WORKSPACE_SESSION_WRITE_DELAY_MS = 1000;
 /** Upper bound a quit or "Clear saved data" waits for outstanding native operations. */
 export const WORKSPACE_SESSION_DRAIN_TIMEOUT_MS = 2000;
-const REMOVE_RETRY_BASE_MS = 1000;
-const REMOVE_RETRY_MAX_MS = 30_000;
+const RETRY_BASE_MS = 1000;
+const RETRY_MAX_MS = 30_000;
+
+/** Pause before repeating a store operation that failed `attempts` times in a row. */
+function retryDelay(attempts: number): number {
+    return Math.min(RETRY_BASE_MS * 2 ** (attempts - 1), RETRY_MAX_MS);
+}
 
 type JotaiStore = ReturnType<typeof getDefaultStore>;
 
@@ -84,30 +95,6 @@ function isCanonicalUuid(value: string): boolean {
     return value === value.toLowerCase() && uuidSchema.safeParse(value).success;
 }
 
-function persistStoreUnavailableMarker(session: Storage): void {
-    try {
-        session.setItem(WORKSPACE_SESSION_UNAVAILABLE_KEY, "1");
-    } catch {
-        // In-memory storeUnavailable still protects this load if sessionStorage refuses writes.
-    }
-}
-
-function readStoreUnavailableMarker(session: Pick<Storage, "getItem">): boolean {
-    try {
-        return session.getItem(WORKSPACE_SESSION_UNAVAILABLE_KEY) === "1";
-    } catch {
-        return false;
-    }
-}
-
-function clearStoreUnavailableMarker(session: Pick<Storage, "removeItem">): void {
-    try {
-        session.removeItem(WORKSPACE_SESSION_UNAVAILABLE_KEY);
-    } catch {
-        // Best-effort cleanup when Clear saved data succeeded on the session store.
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Startup notices & restore state shared with the mirror
 
@@ -128,7 +115,6 @@ export type QueuedSessionNotice = {
 };
 
 type StartupRestoreHandoff = {
-    storeUnavailable: boolean;
     durableValues: Map<string, string>;
     durableWorkspaceTabValues: Set<string>;
     durableWorkspaceTabKeys: Set<string>;
@@ -142,7 +128,6 @@ let startupHandoff: StartupRestoreHandoff = emptyHandoff();
 
 function emptyHandoff(): StartupRestoreHandoff {
     return {
-        storeUnavailable: false,
         durableValues: new Map(),
         durableWorkspaceTabValues: new Set(),
         durableWorkspaceTabKeys: new Set(),
@@ -159,12 +144,8 @@ function queueNotice(notice: QueuedSessionNotice): void {
 /** Fail-closed fallback when `restoreWorkspaceSessionAtStart` throws unexpectedly in bootstrap. */
 export function markWorkspaceSessionRestoreFailed(error: unknown, session?: Storage): void {
     const category = errorCategoryOf(error);
-    startupHandoff.storeUnavailable = true;
-    try {
-        persistStoreUnavailableMarker(session ?? sessionStorage);
-    } catch {
-        // Accessing sessionStorage itself may throw SecurityError; in-memory state and notice still stand.
-    }
+    // Accessing sessionStorage itself may throw SecurityError, so it is handed over unread.
+    markWorkspaceSessionUnavailable(() => session ?? sessionStorage);
     queueNotice({
         key: "WorkspaceSession.RestoreFailed",
         options: { category },
@@ -254,15 +235,11 @@ export async function restoreWorkspaceSessionAtStart(
     const readPref = deps.readRestorePreference ?? (() => readRestoreOpenTabsPreference(local));
 
     startupHandoff = emptyHandoff();
+    forgetUnavailableInThisDocument();
 
     const { fresh, unreadable } = sample();
     if (unreadable) return { kind: "skipped", reason: "storage-unreadable" };
-    if (!fresh) {
-        if (readStoreUnavailableMarker(session)) {
-            startupHandoff.storeUnavailable = true;
-        }
-        return { kind: "skipped", reason: "reload" };
-    }
+    if (!fresh) return { kind: "skipped", reason: "reload" };
 
     const restoreEnabled = readPref();
 
@@ -273,8 +250,7 @@ export async function restoreWorkspaceSessionAtStart(
     } catch (error) {
         const category = errorCategoryOf(error);
         warn(`workspace-session read failed: ${normalizeError(error).message}`);
-        startupHandoff.storeUnavailable = true;
-        persistStoreUnavailableMarker(session);
+        markWorkspaceSessionUnavailable(() => session);
         queueNotice({ key: "WorkspaceSession.RestoreFailed", options: { category }, color: "red" });
         return { kind: "unavailable", category };
     }
@@ -288,26 +264,28 @@ export async function restoreWorkspaceSessionAtStart(
         return { kind: "empty" };
     }
 
-    const parsedWorkspace =
+    const parsed =
         fixed.workspace.kind === "record"
-            ? parseStoredWorkspaceForRestore(fixed.workspace.content)
+            ? parseStoredWorkspaceTabByTab(fixed.workspace.content)
             : null;
 
-    if (!parsedWorkspace) {
+    if (!parsed) {
         warn("workspace-session metadata invalid; quarantining");
         const failureCategory = await quarantineFailed(native, null, warn);
         const failed = failureCategory !== null;
-        startupHandoff.storeUnavailable = failed;
-        if (failed) persistStoreUnavailableMarker(session);
+        if (failed) markWorkspaceSessionUnavailable(() => session);
         queueNotice({ key: "WorkspaceSession.Quarantined" });
         return { kind: "quarantined", storeUnavailable: failed };
     }
 
+    const { workspace: parsedWorkspace, rejectedTreeKeys, rejectedCount } = parsed;
+    if (rejectedCount > 0) {
+        warn(`workspace-session has ${rejectedCount} tab(s) this version cannot read`);
+    }
     const rawWorkspace = fixed.workspace.kind === "record" ? fixed.workspace.content : "";
     const requestedKeys: string[] = [];
     const requestedSet = new Set<string>();
-    for (const tab of parsedWorkspace.tabs) {
-        const key = getTabTreeKey(tab);
+    for (const key of [...parsedWorkspace.tabs.map(getTabTreeKey), ...rejectedTreeKeys]) {
         if (isCanonicalUuid(key) && !requestedSet.has(key)) {
             requestedSet.add(key);
             requestedKeys.push(key);
@@ -323,8 +301,7 @@ export async function restoreWorkspaceSessionAtStart(
         } catch (error) {
             const category = errorCategoryOf(error);
             warn(`workspace-session leaves read failed: ${normalizeError(error).message}`);
-            startupHandoff.storeUnavailable = true;
-            persistStoreUnavailableMarker(session);
+            markWorkspaceSessionUnavailable(() => session);
             queueNotice({
                 key: "WorkspaceSession.RestoreFailed",
                 options: { category },
@@ -337,7 +314,14 @@ export async function restoreWorkspaceSessionAtStart(
     const treeRecords = new Map<string, string>();
     const skippedKeys = new Set<string>();
     for (const entry of readEntries) {
-        if (entry.state.kind === "record") {
+        if (rejectedTreeKeys.has(entry.key)) {
+            // The game of a tab this version cannot read is put aside like an unreadable tree: it
+            // must not become a removal target. A trainer has no game and is only logged.
+            if (leafIsPresent(entry.state)) skippedKeys.add(entry.key);
+            if (entry.state.kind === "skipped") {
+                warn(`workspace-session skipped ${entry.key}: ${entry.state.reason}`);
+            }
+        } else if (entry.state.kind === "record") {
             treeRecords.set(entry.key, entry.state.content);
         } else if (entry.state.kind === "skipped") {
             skippedKeys.add(entry.key);
@@ -353,8 +337,7 @@ export async function restoreWorkspaceSessionAtStart(
     if (quarantineTargets.length > 0) {
         const failureCategory = await quarantineFailed(native, quarantineTargets, warn);
         if (failureCategory !== null) {
-            startupHandoff.storeUnavailable = true;
-            persistStoreUnavailableMarker(session);
+            markWorkspaceSessionUnavailable(() => session);
             if (skippedKeys.size === 0) {
                 queueNotice({
                     key: "WorkspaceSession.RestoreFailed",
@@ -398,7 +381,7 @@ export async function restoreWorkspaceSessionAtStart(
     }
 
     const shouldSeedWorkspace = restoreEnabled || keptTabs.length > 0;
-    const workspaceModified = !restoreEnabled || skippedKeys.size > 0;
+    const workspaceModified = !restoreEnabled || skippedKeys.size > 0 || rejectedCount > 0;
 
     if (shouldSeedWorkspace) {
         const workspaceToSeed: Workspace = workspaceModified
@@ -440,8 +423,7 @@ export async function restoreWorkspaceSessionAtStart(
                     // Best-effort rollback of keys written before the quota failure.
                 }
             }
-            startupHandoff.storeUnavailable = true;
-            persistStoreUnavailableMarker(session);
+            markWorkspaceSessionUnavailable(() => session);
             queueNotice({ key: "WorkspaceSession.SeedQuotaFailed", color: "red" });
             return { kind: "quota-failed" };
         }
@@ -487,6 +469,13 @@ type PendingRemoval = {
     notified: boolean;
 };
 
+/** A leaf whose newest write failed; the entry ends once the leaf holds the current value. */
+type FailedWrite = {
+    category: string;
+    attempts: number;
+    timer: ReturnType<typeof setTimeout> | null;
+};
+
 type TreeSubscription = {
     treeKey: string;
     unsubscribe: () => void;
@@ -516,7 +505,8 @@ export class WorkspaceSessionMirror {
     private readonly durableWorkspaceTabKeys = new Set<string>();
     private readonly knownOwnedTreeKeys = new Set<string>();
     private readonly removals = new Map<string, PendingRemoval>();
-    private readonly notifiedWriteFailure = new Set<string>();
+    /** Kept apart from `writeTimers`, which `drain()` restarts until its deadline. */
+    private readonly failedWrites = new Map<string, FailedWrite>();
     private readonly treeSubs = new Map<string, TreeSubscription>();
     private readonly confirmedListeners = new Set<() => void>();
 
@@ -546,8 +536,7 @@ export class WorkspaceSessionMirror {
         this.onTreeStoreCreated = deps.onTreeStoreCreated ?? subscribeTreeStoreCreated;
         const handoff = deps.initialHandoff ?? startupHandoff;
         this.storeUnavailable =
-            deps.storeUnavailable ??
-            (handoff.storeUnavailable || readStoreUnavailableMarker(this.session));
+            deps.storeUnavailable ?? isWorkspaceSessionUnavailable(this.session);
         for (const [k, v] of handoff.durableValues) {
             this.durableValues.set(k, v);
             if (isCanonicalUuid(k)) this.presentDiskLeafNames.add(k);
@@ -624,8 +613,7 @@ export class WorkspaceSessionMirror {
         this.unsubscribeTreeStoreCreated = null;
         for (const sub of this.treeSubs.values()) sub.unsubscribe();
         this.treeSubs.clear();
-        for (const timer of this.writeTimers.values()) clearTimeout(timer);
-        this.writeTimers.clear();
+        this.cancelWrites();
         for (const removal of this.removals.values()) {
             if (removal.timer) clearTimeout(removal.timer);
             removal.timer = null;
@@ -652,8 +640,7 @@ export class WorkspaceSessionMirror {
 
     pause(): void {
         this.paused = true;
-        for (const timer of this.writeTimers.values()) clearTimeout(timer);
-        this.writeTimers.clear();
+        this.cancelWrites();
     }
 
     /**
@@ -666,7 +653,7 @@ export class WorkspaceSessionMirror {
         if (this.storeUnavailable) {
             if (options?.clearedCompletely) {
                 this.storeUnavailable = false;
-                clearStoreUnavailableMarker(this.session);
+                clearWorkspaceSessionUnavailable(this.session);
             } else {
                 return;
             }
@@ -892,6 +879,7 @@ export class WorkspaceSessionMirror {
 
     private endGeneration(key: string): void {
         this.lane(key).generation += 1;
+        this.forgetFailedWrite(key);
     }
 
     private enqueue(key: string, operation: () => Promise<void>): void {
@@ -914,9 +902,28 @@ export class WorkspaceSessionMirror {
         this.writeTimers.delete(key);
     }
 
+    private cancelWrites(): void {
+        for (const timer of this.writeTimers.values()) clearTimeout(timer);
+        this.writeTimers.clear();
+        for (const key of [...this.failedWrites.keys()]) this.forgetFailedWrite(key);
+    }
+
+    private clearWriteRetry(key: string): void {
+        const failed = this.failedWrites.get(key);
+        if (!failed?.timer) return;
+        clearTimeout(failed.timer);
+        failed.timer = null;
+    }
+
+    private forgetFailedWrite(key: string): void {
+        this.clearWriteRetry(key);
+        this.failedWrites.delete(key);
+    }
+
     private scheduleWrite(key: string, immediate: boolean): void {
         if (!this.started || this.storeUnavailable || this.paused) return;
         this.clearWriteTimer(key);
+        this.clearWriteRetry(key);
         const delay = immediate ? 0 : WORKSPACE_SESSION_WRITE_DELAY_MS;
         const timer = setTimeout(() => {
             this.writeTimers.delete(key);
@@ -928,6 +935,7 @@ export class WorkspaceSessionMirror {
 
     private enqueueWrite(key: string): void {
         if (!this.started || this.storeUnavailable || this.paused) return;
+        this.clearWriteRetry(key);
         const generation = this.lane(key).generation;
         if (this.writeQueued.get(key) === generation) return;
         this.writeQueued.set(key, generation);
@@ -945,7 +953,10 @@ export class WorkspaceSessionMirror {
                 const raw = this.readSessionItem(PAGE_TABS_STORAGE_KEY);
                 if (raw === null || raw === undefined) return;
                 this.cancelRemoval(key);
-                if (this.durableValues.get(PAGE_TABS_LEAF_KEY) === raw) return;
+                if (this.durableValues.get(PAGE_TABS_LEAF_KEY) === raw) {
+                    this.forgetFailedWrite(key);
+                    return;
+                }
                 await this.writeLeaf(PAGE_TABS_LEAF_KEY, raw, generation);
                 return;
             }
@@ -954,7 +965,10 @@ export class WorkspaceSessionMirror {
             const raw = this.readSessionItem(key);
             if (raw === null || raw === undefined) return;
             this.cancelRemoval(key);
-            if (this.durableValues.get(key) === raw) return;
+            if (this.durableValues.get(key) === raw) {
+                this.forgetFailedWrite(key);
+                return;
+            }
 
             const wasDurable = this.durableValues.has(key);
             const wrote = await this.writeLeaf(key, raw, generation);
@@ -993,9 +1007,8 @@ export class WorkspaceSessionMirror {
         } catch (error) {
             if (!this.started || this.baselineEpoch !== epoch) return false;
             this.storeUnavailable = true;
-            persistStoreUnavailableMarker(this.session);
-            for (const timer of this.writeTimers.values()) clearTimeout(timer);
-            this.writeTimers.clear();
+            markWorkspaceSessionUnavailable(() => this.session);
+            this.cancelWrites();
             this.notifyConfirmedChange();
             const category = errorCategoryOf(error);
             this.warn(`Workspace session leaf list failed: ${normalizeError(error).message}`);
@@ -1019,7 +1032,7 @@ export class WorkspaceSessionMirror {
 
         const raw = this.readSessionItem(WORKSPACE_STORAGE_KEY);
         if (raw === null || raw === undefined) return;
-        const parsed = parseStoredWorkspaceForRestore(raw);
+        const parsed = parseStoredWorkspaceStrict(raw);
         if (!parsed) return;
 
         const eligibleTabs: Tab[] = [];
@@ -1045,6 +1058,7 @@ export class WorkspaceSessionMirror {
                   });
 
         if (this.durableWorkspaceSynced && this.durableValues.get(WORKSPACE_LEAF_KEY) === payload) {
+            this.forgetFailedWrite(WORKSPACE_LEAF_KEY);
             this.startEligibleRemovals(false);
             return;
         }
@@ -1074,18 +1088,38 @@ export class WorkspaceSessionMirror {
         if (this.lane(key).generation !== generation) return false;
         this.durableValues.set(key, content);
         if (isCanonicalUuid(key)) this.presentDiskLeafNames.add(key);
-        this.notifiedWriteFailure.delete(key);
+        this.forgetFailedWrite(key);
         return true;
     }
 
     private handleWriteFailure(key: string, error: unknown): void {
         const category = errorCategoryOf(error);
-        this.warn(
-            `Workspace session leaf ${key} could not be stored: ${normalizeError(error).message}`,
-        );
-        if (this.notifiedWriteFailure.has(key)) return;
-        this.notifiedWriteFailure.add(key);
-        this.deps.notify(i18n.t("WorkspaceSession.WriteFailed", { category }));
+        const previous = this.failedWrites.get(key);
+        if (!previous) {
+            this.warn(
+                `Workspace session leaf ${key} could not be stored: ${normalizeError(error).message}`,
+            );
+        }
+        // One full disk fails every file: the player is told once until those files are stored.
+        const alreadyTold =
+            previous !== undefined ||
+            [...this.failedWrites.values()].some((failed) => failed.category === category);
+        const failed: FailedWrite = {
+            category,
+            attempts: (previous?.attempts ?? 0) + 1,
+            timer: null,
+        };
+        this.failedWrites.set(key, failed);
+        if (!alreadyTold) this.deps.notify(i18n.t("WorkspaceSession.WriteFailed", { category }));
+
+        // The same bytes stay too large, and a newer write of the key makes a retry needless.
+        // While paused nothing is written; `resume` rewrites every key.
+        if (category === "resource-limit" || this.paused || this.storeUnavailable) return;
+        if (this.writeTimers.has(key) || this.writeQueued.has(key)) return;
+        failed.timer = setTimeout(() => {
+            failed.timer = null;
+            this.enqueueWrite(key);
+        }, retryDelay(failed.attempts));
     }
 
     private cancelRemoval(key: string): void {
@@ -1138,15 +1172,11 @@ export class WorkspaceSessionMirror {
                     );
                     removal.notified = true;
                 }
-                const delay = Math.min(
-                    REMOVE_RETRY_BASE_MS * 2 ** (removal.attempts - 1),
-                    REMOVE_RETRY_MAX_MS,
-                );
                 removal.timer = setTimeout(() => {
                     removal.timer = null;
                     if (!this.started) return;
                     this.enqueueRemove(removal);
-                }, delay);
+                }, retryDelay(removal.attempts));
                 return;
             }
             if (this.removals.get(removal.key) === removal) {
@@ -1177,4 +1207,5 @@ export function resetWorkspaceSessionForTests(): void {
     sessionMirror = null;
     pendingNotices = [];
     startupHandoff = emptyHandoff();
+    forgetUnavailableInThisDocument();
 }

@@ -17,6 +17,7 @@ import {
 } from "./expandedDirectories";
 import { tabSchema } from "./workspaceTypes";
 import { reportPreferenceStorageFailure } from "./utils";
+import { isWorkspaceSessionUnavailable } from "./workspaceSessionAvailability";
 import {
     comparisonSourceSchema,
     databaseHandleSchema,
@@ -228,6 +229,8 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
             }
         }
     };
+    // A saved session left on disk still names files and databases that session storage does not.
+    const savedSessionTakenOver = !isWorkspaceSessionUnavailable(session);
     let workspaceTrusted = collectOne(
         readCompressed(session, "workspace"),
         workspaceSchema,
@@ -235,7 +238,7 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
     );
     workspaceTrusted =
         collectOne(readCompressed(session, "tabs"), tabsSchema, consumeTabs) && workspaceTrusted;
-    trust("sessionWorkspace", workspaceTrusted);
+    trust("sessionWorkspace", workspaceTrusted && savedSessionTakenOver);
 
     const expandedDirectoriesRead = readCompressed(session, EXPANDED_DIRECTORIES_STORAGE_KEY);
     let expandedDirectoriesTrusted = false;
@@ -278,7 +281,7 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
                 if (Array.isArray(value)) return;
                 for (const record of value.databases) ids.add(pathRefKey(record.database.id));
             },
-        ),
+        ) && savedSessionTakenOver,
     );
 
     return {
