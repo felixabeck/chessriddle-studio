@@ -3574,6 +3574,329 @@ fn a_volume_without_permission_bits_still_accepts_atomic_writes() {
 
 #[cfg(unix)]
 #[test]
+fn only_a_refusal_by_a_foreign_owner_means_the_volume_assigns_the_mode() {
+    use rustix::io::Errno;
+    for (error, owner, expected) in [
+        (Errno::PERM, Some(0), true),
+        (Errno::PERM, Some(1000), false),
+        (Errno::PERM, None, false),
+        (Errno::IO, Some(0), false),
+        (Errno::NOTSUP, Some(1000), true),
+    ] {
+        assert_eq!(
+            volume_assigns_mode(error, || owner, 1000),
+            expected,
+            "{error} on a file of user {owner:?}"
+        );
+    }
+}
+
+/// A mount without `uid=` gives every file to root and refuses every change of a mode.
+#[cfg(unix)]
+#[test]
+fn a_volume_whose_files_belong_to_another_user_accepts_creates_and_replaces() {
+    let user = unsafe { libc::geteuid() };
+    let root = tempfile::tempdir().unwrap();
+    let parent = test_parent(root.path());
+    let save = |owner, name: &str, content: &'static [u8]| {
+        with_volume_faults(
+            VolumeFaults {
+                set_mode: Some(rustix::io::Errno::PERM),
+                owner: Some(owner),
+                ..VolumeFaults::default()
+            },
+            || {
+                atomic_replace_at(
+                    &parent,
+                    OsStr::new(name),
+                    NewEntryAccess::FolderDefault,
+                    |file| file.write_all(content).map_err(io),
+                )
+            },
+        )
+    };
+    for content in [b"first".as_slice(), b"second"] {
+        save(user + 1, "games.pgn", content)
+            .unwrap()
+            .expect_durable();
+        assert!(injected_volume_faults() > 0);
+        assert_eq!(
+            std::fs::read(root.path().join("games.pgn")).unwrap(),
+            content
+        );
+        assert!(matches!(
+            save(user, "games.pgn", b"refused"),
+            Err(Error::Io(_))
+        ));
+        assert_eq!(
+            std::fs::read(root.path().join("games.pgn")).unwrap(),
+            content
+        );
+    }
+    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_replace_syncs_the_file_once_after_its_metadata_is_final() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("games.pgn"), b"old").unwrap();
+    let parent = test_parent(root.path());
+    clear_durability_log();
+    replace_games(&parent);
+    assert_eq!(
+        durability_log(),
+        [
+            "target_stat:initial",
+            "temp.flush",
+            "temp.finalize_metadata",
+            "temp.sync_all",
+            "target_stat:revalidation",
+            "temp.metadata",
+            "temp.metadata",
+            "dir.sync_all",
+        ]
+    );
+    with_volume_faults(
+        VolumeFaults {
+            full_sync: Some(rustix::io::Errno::NOTSUP),
+            ..VolumeFaults::default()
+        },
+        || replace_games(&parent),
+    );
+    assert_eq!(injected_volume_faults(), 2, "one file and one folder sync");
+}
+
+#[cfg(unix)]
+fn replace_games(parent: &File) {
+    atomic_replace_at(
+        parent,
+        OsStr::new("games.pgn"),
+        NewEntryAccess::FolderDefault,
+        |file| file.write_all(b"new").map_err(io),
+    )
+    .unwrap()
+    .expect_durable();
+}
+
+#[cfg(unix)]
+#[test]
+fn an_attribute_is_read_whole_or_refused() {
+    use rustix::io::Errno;
+    use unix::{read_attribute_bytes, MAX_ATTRIBUTE_BYTES};
+    for length in [0, 1, 4095, 4096, 4097, 70_000, MAX_ATTRIBUTE_BYTES - 1] {
+        let value: Vec<u8> = (0..length).map(|index| index as u8).collect();
+        // Linux answers a small buffer with an error, a resource fork on macOS with its start.
+        let refusing = read_attribute_bytes(|buffer| {
+            let target = buffer.get_mut(..length).ok_or(Errno::RANGE)?;
+            target.copy_from_slice(&value);
+            Ok(length)
+        });
+        let truncating = read_attribute_bytes(|buffer| {
+            let read = length.min(buffer.len());
+            buffer[..read].copy_from_slice(&value[..read]);
+            Ok(read)
+        });
+        assert!(refusing.unwrap() == value, "{length}");
+        assert!(truncating.unwrap() == value, "{length}");
+    }
+    assert_eq!(
+        read_attribute_bytes(|buffer| Ok(buffer.len())),
+        Err(Errno::RANGE)
+    );
+    assert_eq!(
+        read_attribute_bytes(|_| Err(Errno::RANGE)),
+        Err(Errno::RANGE)
+    );
+    assert_eq!(
+        read_attribute_bytes(|_| Err(Errno::NOTSUP)),
+        Err(Errno::NOTSUP)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_only_the_users_own_attributes_are_kept() {
+    assert!(unix::is_kept_attribute(b"user.xdg.tags"));
+    for name in [
+        "security.capability",
+        "security.selinux",
+        "trusted.overlay.opaque",
+        "system.posix_acl_access",
+        "username",
+    ] {
+        assert!(!unix::is_kept_attribute(name.as_bytes()), "{name}");
+    }
+}
+
+/// The attributes of a file its user may not read cannot be copied. The save still succeeds.
+#[cfg(unix)]
+#[test]
+fn a_replaced_file_whose_attributes_cannot_be_read_is_still_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("games.pgn");
+    std::fs::write(&path, b"old").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o200)).unwrap();
+    replace_games(&test_parent(root.path()));
+    assert_eq!(mode_of(&path), 0o200);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"new");
+}
+
+/// Sets an attribute, or answers `false` where the test's volume has none.
+#[cfg(unix)]
+fn set_test_attribute(path: &Path, name: &str, value: &[u8]) -> bool {
+    match rustix::fs::setxattr(path, name, value, rustix::fs::XattrFlags::empty()) {
+        Ok(()) => true,
+        Err(rustix::io::Errno::NOTSUP) => false,
+        Err(error) => panic!("{name}: {error}"),
+    }
+}
+
+#[cfg(unix)]
+fn test_attribute(path: &Path, name: &str) -> Option<Vec<u8>> {
+    let mut value = vec![0; 256 * 1024];
+    let length = rustix::fs::getxattr(path, name, value.as_mut_slice()).ok()?;
+    value.truncate(length);
+    Some(value)
+}
+
+/// The kernel's attribute form of an access list. `named` is the right of one named user.
+#[cfg(target_os = "linux")]
+fn test_access_list(named: u16) -> Vec<u8> {
+    const NO_ID: u32 = u32::MAX;
+    const VERSION: u32 = 2;
+    let mut list = VERSION.to_le_bytes().to_vec();
+    for (tag, right, id) in [
+        (0x01_u16, 6, NO_ID), // the owner
+        (0x02, named, 12345), // the named user
+        (0x04, 0, NO_ID),     // the group
+        (0x10, named, NO_ID), // the mask
+        (0x20, 0, NO_ID),     // everybody else
+    ] {
+        list.extend(tag.to_le_bytes());
+        list.extend(right.to_le_bytes());
+        list.extend(id.to_le_bytes());
+    }
+    list
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_a_replaced_file_keeps_its_attributes_and_access_list() {
+    use std::os::unix::fs::PermissionsExt;
+    const ACCESS: &str = "system.posix_acl_access";
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("games.pgn");
+    std::fs::write(&path, b"old").unwrap();
+    let supported = set_test_attribute(&path, "user.xdg.tags", b"Openings")
+        && set_test_attribute(&path, "user.empty", b"");
+    let listed = set_test_attribute(&path, ACCESS, &test_access_list(6));
+    let before =
+        ["user.xdg.tags", "user.empty", ACCESS].map(|name| (name, test_attribute(&path, name)));
+    let mode = mode_of(&path);
+    let parent = test_parent(root.path());
+    replace_games(&parent);
+    for (name, value) in before {
+        assert_eq!(test_attribute(&path, name), value, "{name}");
+    }
+    assert_eq!(mode_of(&path), mode);
+    if supported {
+        assert_eq!(
+            test_attribute(&path, "user.xdg.tags").as_deref(),
+            Some(b"Openings".as_slice())
+        );
+        // The attributes must be set before the mode takes the right to write away.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o440)).unwrap();
+        replace_games(&parent);
+        assert_eq!(mode_of(&path), 0o440);
+        assert_eq!(
+            test_attribute(&path, "user.xdg.tags").as_deref(),
+            Some(b"Openings".as_slice())
+        );
+    }
+    if listed {
+        // The folder's default list must not admit a user the replaced file did not admit.
+        rustix::fs::removexattr(&path, ACCESS).unwrap();
+        assert!(set_test_attribute(
+            root.path(),
+            "system.posix_acl_default",
+            &test_access_list(6)
+        ));
+        replace_games(&parent);
+        assert_eq!(test_attribute(&path, ACCESS), None);
+        replace_new_file_inherits_the_default_list(&parent, root.path());
+    }
+}
+
+/// Control for the case above: a new file in the same folder does take the folder's list.
+#[cfg(target_os = "linux")]
+fn replace_new_file_inherits_the_default_list(parent: &File, root: &Path) {
+    publish(parent, "new.pgn", b"game").unwrap();
+    assert!(test_attribute(&root.join("new.pgn"), "system.posix_acl_access").is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_replaced_file_keeps_a_group_its_user_belongs_to() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("games.pgn");
+    std::fs::write(&path, b"old").unwrap();
+    let own = std::fs::metadata(&path).unwrap().gid();
+    let mut groups = [0; 256];
+    // SAFETY: the count and the pointer describe the same live array.
+    let count = unsafe { libc::getgroups(groups.len() as libc::c_int, groups.as_mut_ptr()) };
+    let Some(second) = groups[..usize::try_from(count).unwrap()]
+        .iter()
+        .copied()
+        .find(|group| *group != own && std::os::unix::fs::chown(&path, None, Some(*group)).is_ok())
+    else {
+        return;
+    };
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o660)).unwrap();
+    replace_games(&test_parent(root.path()));
+    assert_eq!(std::fs::metadata(&path).unwrap().gid(), second);
+    assert_eq!(mode_of(&path), 0o660);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_a_replaced_file_keeps_its_tags_and_creation_date() {
+    use std::os::macos::fs::FileTimesExt;
+    const TAGS: &str = "com.apple.metadata:_kMDItemUserTags";
+    const QUARANTINE: &str = "com.apple.quarantine";
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("games.pgn");
+    std::fs::write(&path, b"old").unwrap();
+    assert!(set_test_attribute(&path, TAGS, b"tags"));
+    assert!(set_test_attribute(
+        &path,
+        QUARANTINE,
+        b"0081;00000000;Test;"
+    ));
+    let created = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_created(created))
+        .unwrap();
+    replace_games(&test_parent(root.path()));
+    assert_eq!(
+        test_attribute(&path, TAGS).as_deref(),
+        Some(b"tags".as_slice())
+    );
+    assert_eq!(test_attribute(&path, QUARANTINE), None);
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().created().unwrap(),
+        created
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn only_an_unsupported_full_sync_falls_back_to_plain_fsync() {
     let root = tempfile::tempdir().unwrap();
     let parent = test_parent(root.path());
@@ -3601,12 +3924,12 @@ fn only_an_unsupported_full_sync_falls_back_to_plain_fsync() {
     };
     clear_durability_log();
     let saved = save(rustix::io::Errno::NOTSUP, "new.pgn").unwrap();
-    assert_eq!(plain_syncs(), 3, "each refused full sync needs a plain one");
+    assert_eq!(plain_syncs(), 2, "each refused full sync needs a plain one");
     assert!(matches!(saved.outcome, AtomicFileOutcome::DurableCommit));
     assert_eq!(
         injected_volume_faults(),
-        3,
-        "content, metadata and folder syncs must all use the shared helper"
+        2,
+        "file and folder syncs must both use the shared helper"
     );
     clear_durability_log();
     assert_eq!(std::fs::read(root.path().join("new.pgn")).unwrap(), b"game");
@@ -5373,9 +5696,7 @@ fn windows_replace_at_records_real_durability_sequence() {
     let log = durability_log();
     assert!(
         log.iter().position(|entry| *entry == "temp.flush")
-            < log
-                .iter()
-                .position(|entry| *entry == "temp.sync_all:content")
+            < log.iter().position(|entry| *entry == "temp.sync_all")
     );
     assert!(
         log.iter().position(|entry| *entry == "temp.metadata")

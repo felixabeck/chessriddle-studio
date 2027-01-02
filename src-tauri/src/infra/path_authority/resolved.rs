@@ -788,7 +788,12 @@ impl ResolvedPath {
             .file
             .as_ref()
             .ok_or_else(|| Error::InvalidInput("engine target is a directory".into()))?;
-        let mode = file.metadata()?.mode() | 0o111;
+        let current = file.metadata()?.mode();
+        let mode = current | 0o111;
+        // A mount that gives every file one owner refuses the change, needed or not.
+        if mode == current {
+            return Ok(());
+        }
         fchmod(
             file,
             Mode::from_raw_mode(crate::infra::fs::raw_mode_from(mode)?),

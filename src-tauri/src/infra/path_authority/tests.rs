@@ -2453,12 +2453,21 @@ fn engine_install_marks_only_the_resolved_file_executable() {
             1,
         )
         .unwrap();
-    authority
+    let engine = authority
         .resolve(&id, PathOperation::EngineInstall, &[])
-        .unwrap()
-        .mark_engine_executable()
         .unwrap();
+    engine.mark_engine_executable().unwrap();
     assert_ne!(fs::metadata(&path).unwrap().mode() & 0o111, 0);
+    // A drive that gives every file one owner refuses a mode change, so an engine that can
+    // already run gets none. The change time shows whether one was made.
+    let before = fs::metadata(&path).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    engine.mark_engine_executable().unwrap();
+    let after = fs::metadata(&path).unwrap();
+    assert_eq!(
+        (after.ctime(), after.ctime_nsec()),
+        (before.ctime(), before.ctime_nsec())
+    );
 }
 
 #[test]

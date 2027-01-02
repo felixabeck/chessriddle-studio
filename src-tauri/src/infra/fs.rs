@@ -956,8 +956,12 @@ trait AtomicReplaceAdapter {
         temp: &OwnedFile,
         original: Option<&Self::Target>,
     ) -> Result<(), Error>;
+    /// Gives the written temporary the access and attributes it is published with. The driver
+    /// syncs the file afterwards, so that one sync covers the content and the metadata.
     fn finalize_metadata(
         &self,
+        dir: &File,
+        target: &OsStr,
         temp: &mut OwnedFile,
         original: Option<&Self::Target>,
         access: Option<&Self::Access>,
@@ -1209,27 +1213,33 @@ where
         ));
     }
     #[cfg(any(test, feature = "test-support"))]
-    if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::FileSync) {
+    if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::PermissionCopy) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
-    let result = temp.sync_all().map_err(io);
-    record_durability("temp.sync_all:content");
+    let result = adapter.finalize_metadata(
+        &dir,
+        target_name_ref,
+        &mut temp,
+        original.as_ref(),
+        final_access.as_ref(),
+    );
+    record_durability("temp.finalize_metadata");
     if let Err(error) = result {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
     #[cfg(any(test, feature = "test-support"))]
-    if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::PermissionCopy) {
+    if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::FileSync) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
-    if let Err(error) =
-        adapter.finalize_metadata(&mut temp, original.as_ref(), final_access.as_ref())
-    {
+    let result = temp.sync_all().map_err(io);
+    record_durability("temp.sync_all");
+    if let Err(error) = result {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
@@ -2139,6 +2149,121 @@ mod unix {
         Ok(created)
     }
 
+    /// The POSIX access list, which Linux exposes as an attribute. Its mask is the group part of
+    /// the mode, so the `fchmod` that follows leaves a copied list unchanged.
+    #[cfg(target_os = "linux")]
+    const ACCESS_LIST_ATTRIBUTE: &[u8] = b"system.posix_acl_access";
+    const ATTRIBUTE_BUFFER_BYTES: usize = 4 * 1024;
+    /// Linux allows 64 KiB for one attribute. macOS has no small limit, so a larger one is left.
+    pub(super) const MAX_ATTRIBUTE_BYTES: usize = 1024 * 1024;
+
+    /// Gives the temporary what the file it replaces carries beside content and mode: the group,
+    /// the user's attributes (file tags), on Linux the access list and on macOS the creation
+    /// date. A volume or a missing right can refuse each of them. That never fails the save.
+    fn keep_replaced_metadata(dir: &File, target: &OsStr, original: &fs::Stat, temp: &OwnedFile) {
+        if let Err(error) = keep_group(original, temp) {
+            log::debug!("a saved file could not keep its group: {error}");
+        }
+        let replaced = match super::open_regular_at(dir, target, RegularFileAccess::ReadOnly) {
+            Ok(replaced) if replaced.identity() == raw_stat_identity(original) => replaced,
+            // The revalidation before the rename reports the changed target.
+            Ok(_) => return,
+            Err(error) => {
+                log::debug!("a saved file could not keep its attributes: {error}");
+                return;
+            }
+        };
+        keep_attributes(&replaced, temp);
+        #[cfg(target_os = "linux")]
+        if let Err(error) = keep_access_list(&replaced, temp) {
+            log::debug!("a saved file could not keep its access list: {error}");
+        }
+        #[cfg(target_os = "macos")]
+        if let Err(error) = keep_creation_date(&replaced, temp) {
+            log::debug!("a saved file could not keep its creation date: {error}");
+        }
+    }
+
+    fn keep_group(original: &fs::Stat, temp: &OwnedFile) -> Result<(), rustix::io::Errno> {
+        if fs::fstat(temp)?.st_gid == original.st_gid {
+            return Ok(());
+        }
+        fs::fchown(temp, None, Some(fs::Gid::from_raw(original.st_gid)))
+    }
+
+    pub(super) fn is_kept_attribute(name: &[u8]) -> bool {
+        #[cfg(target_os = "linux")]
+        return name.starts_with(b"user.");
+        // Studio wrote the new content itself, so the mark of a downloaded file ends here.
+        #[cfg(target_os = "macos")]
+        return name != b"com.apple.quarantine";
+    }
+
+    fn keep_attributes(replaced: &OwnedFile, temp: &OwnedFile) {
+        let names = match read_attribute_bytes(|buffer| fs::flistxattr(replaced, buffer)) {
+            Ok(names) => names,
+            Err(error) => {
+                log::debug!("the attributes of a replaced file could not be listed: {error}");
+                return;
+            }
+        };
+        for name in names
+            .split(|byte| *byte == 0)
+            .filter(|name| !name.is_empty() && is_kept_attribute(name))
+        {
+            let copied = read_attribute_bytes(|buffer| fs::fgetxattr(replaced, name, buffer))
+                .and_then(|value| fs::fsetxattr(temp, name, &value, fs::XattrFlags::empty()));
+            if let Err(error) = copied {
+                log::debug!("a saved file could not keep one attribute: {error}");
+            }
+        }
+    }
+
+    /// A replaced file without a list must not get the one the temporary inherited from the
+    /// folder's default list: it would admit users the file did not admit.
+    #[cfg(target_os = "linux")]
+    fn keep_access_list(replaced: &OwnedFile, temp: &OwnedFile) -> Result<(), rustix::io::Errno> {
+        use rustix::io::Errno;
+        match read_attribute_bytes(|buffer| fs::fgetxattr(replaced, ACCESS_LIST_ATTRIBUTE, buffer))
+        {
+            Ok(list) => fs::fsetxattr(temp, ACCESS_LIST_ATTRIBUTE, &list, fs::XattrFlags::empty()),
+            Err(Errno::NODATA) => match fs::fremovexattr(temp, ACCESS_LIST_ATTRIBUTE) {
+                Err(Errno::NODATA) => Ok(()),
+                removed => removed,
+            },
+            Err(error) => Err(error),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn keep_creation_date(replaced: &OwnedFile, temp: &OwnedFile) -> std::io::Result<()> {
+        use std::os::macos::fs::FileTimesExt;
+        let created = replaced.metadata()?.created()?;
+        temp.set_times(std::fs::FileTimes::new().set_created(created))
+    }
+
+    /// Reads one attribute, or the list of names, into a buffer that grows up to
+    /// [`MAX_ATTRIBUTE_BYTES`]. A full buffer counts as too small, because macOS returns the
+    /// first part of a resource fork instead of an error.
+    pub(super) fn read_attribute_bytes(
+        read: impl Fn(&mut [u8]) -> Result<usize, rustix::io::Errno>,
+    ) -> Result<Vec<u8>, rustix::io::Errno> {
+        let mut buffer = vec![0; ATTRIBUTE_BUFFER_BYTES];
+        loop {
+            match read(&mut buffer) {
+                Ok(length) if length < buffer.len() => {
+                    buffer.truncate(length);
+                    return Ok(buffer);
+                }
+                Ok(_) | Err(rustix::io::Errno::RANGE) if buffer.len() < MAX_ATTRIBUTE_BYTES => {
+                    buffer.resize(buffer.len() * 4, 0);
+                }
+                Ok(_) => return Err(rustix::io::Errno::RANGE),
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
     pub(super) struct UnixAdapter;
 
     impl AtomicReplaceAdapter for UnixAdapter {
@@ -2182,7 +2307,7 @@ mod unix {
             let (candidate, file) = (0..16)
                 .find_map(|_| {
                     let candidate = temp_name();
-                    match crate::infra::inode_ownership::create_at_mode(
+                    match crate::infra::inode_ownership::create_temp_at_mode(
                         dir,
                         &candidate,
                         OFlags::WRONLY,
@@ -2240,22 +2365,24 @@ mod unix {
 
         fn finalize_metadata(
             &self,
+            dir: &File,
+            target: &OsStr,
             temp: &mut OwnedFile,
             original: Option<&Self::Target>,
             access: Option<&Self::Access>,
         ) -> Result<(), Error> {
-            let final_mode = original.map_or_else(
-                || {
-                    access
-                        .copied()
-                        .unwrap_or(NewEntryAccess::Private.file_mode())
-                },
-                |stat| stat.st_mode & 0o7777,
-            );
-            set_mode_where_supported(&*temp, final_mode)?;
-            let result = temp.sync_all().map_err(io);
-            record_durability("temp.sync_all:metadata");
-            result
+            let final_mode = match original {
+                Some(original) => {
+                    keep_replaced_metadata(dir, target, original, temp);
+                    original.st_mode & 0o7777
+                }
+                None => access
+                    .copied()
+                    .unwrap_or(NewEntryAccess::Private.file_mode()),
+            };
+            // Last: a change of group clears bits of the mode, and the mode may take away the
+            // write access that setting an attribute needs.
+            set_mode_where_supported(&*temp, final_mode)
         }
 
         fn rename(
@@ -2945,7 +3072,7 @@ mod win {
             parent: &File,
             path: &Path,
             mapped: Option<&memmap2::Mmap>,
-        ) -> (i32, &'static str) {
+        ) -> (i32, &'static str, Option<AtomicFileOutcome>) {
             let before = test_ex_generation();
             let result = super::atomic_replace_at(
                 parent,
@@ -2954,20 +3081,20 @@ mod win {
                 |temp| temp.write_all(NEW).map_err(io),
             );
             let status = measured_status(before);
-            let outcome = match result {
-                Ok(_) => {
+            let (outcome, committed) = match result {
+                Ok(committed) => {
                     assert_eq!(std::fs::read(path).unwrap(), NEW);
-                    "committed"
+                    ("committed", Some(committed))
                 }
                 Err(_) => {
                     assert_eq!(std::fs::read(path).unwrap(), OLD);
-                    "error"
+                    ("error", None)
                 }
             };
             if let Some(mapped) = mapped {
                 assert_eq!(&mapped[..], OLD);
             }
-            (status, outcome)
+            (status, outcome, committed)
         }
 
         let roots = [
@@ -2999,9 +3126,18 @@ mod win {
 
             let replace = dir.path().join("replace");
             std::fs::write(&replace, OLD).unwrap();
-            let (status, outcome) = measure_replace(&parent, &replace, None);
+            let (status, outcome, committed) = measure_replace(&parent, &replace, None);
             writeln!(record, "{filesystem} replace {status} {outcome}").unwrap();
             assert_eq!(outcome, "committed");
+            // Whether the folder flush after the rename works here decides if a save counts as
+            // confirmed. The line is the measurement; no result is required yet (f-20270102-73).
+            let folder_flush = match committed.unwrap() {
+                AtomicFileOutcome::DurableCommit => "durable".to_owned(),
+                AtomicFileOutcome::CommittedDurabilityUncertain(error) => {
+                    format!("uncertain {}", error.raw_os_error().unwrap_or(-1))
+                }
+            };
+            writeln!(record, "{filesystem} folder-flush {folder_flush}").unwrap();
 
             let unlink = dir.path().join("unlink");
             std::fs::write(&unlink, OLD).unwrap();
@@ -3035,7 +3171,8 @@ mod win {
             // The fixture never writes through the mapped file. Replacement changes only its name.
             match unsafe { memmap2::Mmap::map(&external) } {
                 Ok(mapped) => {
-                    let (status, outcome) = measure_replace(&parent, &mapped_path, Some(&mapped));
+                    let (status, outcome, _) =
+                        measure_replace(&parent, &mapped_path, Some(&mapped));
                     writeln!(record, "{filesystem} mapped-replace {status} {outcome}").unwrap();
                 }
                 Err(_) => {
@@ -5181,6 +5318,8 @@ mod win {
 
         fn finalize_metadata(
             &self,
+            _dir: &File,
+            _target: &OsStr,
             temp: &mut OwnedFile,
             _original: Option<&Self::Target>,
             access: Option<&Self::Access>,
@@ -5741,19 +5880,42 @@ fn volume_lacks_operation(error: rustix::io::Errno) -> bool {
     error == Errno::NOTSUP || error == Errno::OPNOTSUPP || error == Errno::NOSYS
 }
 
-/// Applies `mode`, or keeps the mode the volume assigned when it has no permission bits to set
-/// (an SMB share opened through gvfs). Every other failure is reported.
+/// Whether the volume, not the user, decides the mode of an entry Studio has just created. Such
+/// an entry belongs to `user` unless the mount gives every entry one owner and mode (exFAT, NTFS,
+/// FAT and CIFS mounts without `uid=`), and only the owner may change a mode. `owner` is asked
+/// only for that refusal; `None` means that the volume did not name one.
+#[cfg(unix)]
+fn volume_assigns_mode(
+    error: rustix::io::Errno,
+    owner: impl FnOnce() -> Option<u32>,
+    user: u32,
+) -> bool {
+    volume_lacks_operation(error)
+        || (error == rustix::io::Errno::PERM && owner().is_some_and(|owner| owner != user))
+}
+
+/// Applies `mode` to an entry Studio has just created, or keeps the mode the volume assigned when
+/// it has no permission bits to set (an SMB share opened through gvfs, see
+/// [`volume_assigns_mode`]). Every other failure is reported.
 #[cfg(unix)]
 pub(crate) fn set_mode_where_supported(
     file: impl std::os::fd::AsFd,
     mode: rustix::fs::RawMode,
 ) -> Result<(), Error> {
-    let result = rustix::fs::fchmod(file, rustix::fs::Mode::from_raw_mode(mode));
+    let result = rustix::fs::fchmod(&file, rustix::fs::Mode::from_raw_mode(mode));
     #[cfg(test)]
     let result = volume_fault(|faults| faults.set_mode).map_or(result, Err);
+    let owner = || {
+        #[cfg(test)]
+        if let Some(owner) = VOLUME_FAULTS.with(std::cell::Cell::get).owner {
+            return Some(owner);
+        }
+        rustix::fs::fstat(&file).ok().map(|stat| stat.st_uid)
+    };
     match result {
-        Err(error) if volume_lacks_operation(error) => {
-            log::debug!("volume does not support file permissions: {error}");
+        // SAFETY: `geteuid` has no arguments and cannot fail.
+        Err(error) if volume_assigns_mode(error, owner, unsafe { libc::geteuid() }) => {
+            log::debug!("the volume assigns file permissions itself: {error}");
             Ok(())
         }
         result => result.map_err(|error| Error::Io(Box::new(error.into()))),
@@ -5766,6 +5928,8 @@ pub(crate) fn set_mode_where_supported(
 struct VolumeFaults {
     exclusive_rename: Option<rustix::io::Errno>,
     set_mode: Option<rustix::io::Errno>,
+    /// The owner the volume reports for a new entry whose mode was refused.
+    owner: Option<u32>,
     full_sync: Option<rustix::io::Errno>,
 }
 

@@ -4,7 +4,15 @@
 //! Windows has no inode exclusion.
 //! Repository predecessor admission releases its state mutex before this mutex is acquired.
 //! VFS lookup also releases this mutex before callbacks or filesystem work. No nested registry
-//! acquisition is permitted. Both owner classes close before release under this mutex.
+//! acquisition is permitted. Both owner classes close before they are counted out. A sidecar
+//! closes under this mutex, because closing any descriptor of its inode drops SQLite's locks. An
+//! ordinary descriptor closes before it takes the mutex: its count still refuses SQLite, and on a
+//! network mount the close can wait for a server that no longer answers. The atomic writer's
+//! temporaries are created outside the mutex for the same reason ([`create_temp_at_mode`]). Every
+//! other create, the macOS open and SQLite's own files still wait for their volume under it.
+//! Between such a close and its count, a new file can get the inode number of a deleted one
+//! ([`Registry::admit_created`]). A new database can still be refused in that moment, and a second
+//! attempt succeeds.
 
 use crate::{
     db::bound_sqlite::{BindingKey, Registration},
@@ -372,36 +380,50 @@ impl Registry {
     }
 
     fn check_class(&self, identity: (u64, u64), class: OwnerClass) -> Result<(), Error> {
-        if cfg!(unix) && self.sqlite_live(identity) {
-            return Err(Error::Conflict(
-                "file is open through a SQLite binding".into(),
-            ));
-        }
+        self.check_sqlite_owners(identity, class)?;
         match class {
-            OwnerClass::Capability if self.sidecar_live(identity) => Err(Error::Conflict(
-                "file is open through a SQLite binding".into(),
-            )),
             #[cfg(unix)]
             OwnerClass::SqliteSidecar(_) if self.ordinary_live(identity) => Err(Error::Conflict(
                 "file is open through an ordinary capability".into(),
             )),
-            #[cfg(unix)]
-            OwnerClass::SqliteSidecar(token)
-                if self
-                    .sidecar_counts
-                    .get(&identity)
-                    .is_some_and(|(owner, _)| *owner != token) =>
-            {
-                Err(Error::Conflict(
-                    "file is open through a SQLite binding".into(),
-                ))
-            }
             _ => Ok(()),
         }
     }
 
+    /// The part of [`Self::check_class`] that is never stale: SQLite's primaries and sidecars
+    /// keep their inode until they are counted out.
+    fn check_sqlite_owners(&self, identity: (u64, u64), class: OwnerClass) -> Result<(), Error> {
+        let other_sqlite_owner = match class {
+            OwnerClass::Capability => self.sidecar_live(identity),
+            #[cfg(unix)]
+            OwnerClass::SqliteSidecar(token) => self
+                .sidecar_counts
+                .get(&identity)
+                .is_some_and(|(owner, _)| *owner != token),
+        };
+        if other_sqlite_owner || (cfg!(unix) && self.sqlite_live(identity)) {
+            return Err(Error::Conflict(
+                "file is open through a SQLite binding".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn admit_class(&mut self, identity: (u64, u64), class: OwnerClass) -> Result<(), Error> {
         self.check_class(identity, class)?;
+        self.count_in(identity, class)
+    }
+
+    /// Admits an inode this process has just created exclusively. An ordinary count under its
+    /// number belongs to a deleted file that is closed and not yet counted out, so it refuses
+    /// nothing. Both classes count separately, and the late release takes only its own count.
+    #[cfg(unix)]
+    fn admit_created(&mut self, identity: (u64, u64), class: OwnerClass) -> Result<(), Error> {
+        self.check_sqlite_owners(identity, class)?;
+        self.count_in(identity, class)
+    }
+
+    fn count_in(&mut self, identity: (u64, u64), class: OwnerClass) -> Result<(), Error> {
         let count = match class {
             OwnerClass::Capability => self.ordinary.entry(identity).or_default(),
             #[cfg(unix)]
@@ -542,6 +564,10 @@ impl OwnedFile {
     pub(crate) fn set_len(&self, length: u64) -> io::Result<()> {
         self.file()?.set_len(length)
     }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn set_times(&self, times: std::fs::FileTimes) -> io::Result<()> {
+        self.file()?.set_times(times)
+    }
     #[cfg(unix)]
     pub(crate) fn set_permissions(&self, permissions: std::fs::Permissions) -> io::Result<()> {
         self.file()?.set_permissions(permissions)
@@ -621,21 +647,34 @@ impl Drop for OwnedFile {
         if !self.tracked {
             return;
         }
+        if matches!(self.class, OwnerClass::Capability) {
+            #[cfg(all(test, unix))]
+            wait_at_final_close_barriers();
+            drop(self.file.take());
+        }
         let mut registry = REGISTRY
             .get_or_init(|| Mutex::new(Registry::default()))
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // Fixed test barriers, not callbacks, expose the close critical section.
+        // Still open means a sidecar, which closes below.
         #[cfg(all(test, unix))]
-        if let Some((entered, resume)) = FINAL_CLOSE_BARRIERS
-            .try_with(|slot| slot.borrow_mut().take())
-            .ok()
-            .flatten()
-        {
-            entered.wait();
-            resume.wait();
+        if self.file.is_some() {
+            wait_at_final_close_barriers();
         }
         self.close_under(&mut registry);
+    }
+}
+
+/// Fixed test barriers, not callbacks, expose the moment before a dropped descriptor closes.
+#[cfg(all(test, unix))]
+fn wait_at_final_close_barriers() {
+    if let Some((entered, resume)) = FINAL_CLOSE_BARRIERS
+        .try_with(|slot| slot.borrow_mut().take())
+        .ok()
+        .flatten()
+    {
+        entered.wait();
+        resume.wait();
     }
 }
 
@@ -959,6 +998,26 @@ pub(crate) fn create_at_mode(
     create_at_mode_class(parent, name, flags, mode, OwnerClass::Capability)
 }
 
+/// Creates a file whose random name nobody else can know, without holding the arbitration while
+/// the volume answers. SQLite cannot claim the new inode before it is counted, because it would
+/// have to open it by that name.
+#[cfg(unix)]
+pub(crate) fn create_temp_at_mode(
+    parent: &File,
+    random_name: &std::ffi::OsStr,
+    flags: rustix::fs::OFlags,
+    mode: rustix::fs::Mode,
+) -> Result<OwnedFile, Error> {
+    create_admitted(
+        parent,
+        random_name,
+        flags,
+        mode,
+        OwnerClass::Capability,
+        Arbitration::ReleasedWhileCreating,
+    )
+}
+
 #[cfg(unix)]
 fn create_at_mode_class(
     parent: &File,
@@ -967,11 +1026,32 @@ fn create_at_mode_class(
     mode: rustix::fs::Mode,
     class: OwnerClass,
 ) -> Result<OwnedFile, Error> {
+    create_admitted(parent, name, flags, mode, class, Arbitration::Held)
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arbitration {
+    /// SQLite could claim the name between its creation and its admission.
+    Held,
+    ReleasedWhileCreating,
+}
+
+#[cfg(unix)]
+fn create_admitted(
+    parent: &File,
+    name: &std::ffi::OsStr,
+    flags: rustix::fs::OFlags,
+    mode: rustix::fs::Mode,
+    class: OwnerClass,
+    arbitration: Arbitration,
+) -> Result<OwnedFile, Error> {
     use rustix::fs::{self as rfs, OFlags};
-    let mut registry = lock()?;
+    let registry = lock()?;
     if !registry.open_admitted() {
         return Err(Error::from(io::Error::from_raw_os_error(libc::EMFILE)));
     }
+    let held = (arbitration == Arbitration::Held).then_some(registry);
     let opened = File::from(
         rfs::openat(
             parent,
@@ -983,7 +1063,12 @@ fn create_at_mode_class(
     );
     #[cfg(test)]
     run_create_hook(false);
-    let stat = match inspect_created(&opened) {
+    let inspected = inspect_created(&opened);
+    let mut registry = match held.map_or_else(lock, Ok) {
+        Ok(registry) => registry,
+        Err(error) => return Err(compensate_created(parent, name, &opened, None, error).0),
+    };
+    let stat = match inspected {
         Ok(stat) => stat,
         Err(error) => {
             let (error, identity) = compensate_created(parent, name, &opened, None, error);
@@ -1007,7 +1092,11 @@ fn create_at_mode_class(
                 "injected created-file admission failure".into(),
             ));
         }
-        registry.admit_class(identity, class)
+        #[cfg(test)]
+        if CREATE_TEST_CONTROLS.with(|slot| slot.borrow().reused_inode) {
+            registry.count_in(identity, OwnerClass::Capability)?;
+        }
+        registry.admit_created(identity, class)
     })();
     if let Err(error) = validation {
         let (error, _) = compensate_created(parent, name, &opened, Some(identity), error);
@@ -1022,6 +1111,8 @@ fn create_at_mode_class(
 pub(crate) struct CreateTestControls {
     pub(crate) identity_failures: usize,
     pub(crate) admission_failure: Option<()>,
+    /// Counts the new inode as if a deleted file with its number were not yet counted out.
+    pub(crate) reused_inode: bool,
     pub(crate) after_create: Option<Box<dyn FnOnce() + Send>>,
     pub(crate) before_cleanup: Option<Box<dyn FnOnce() + Send>>,
 }
@@ -1171,6 +1262,165 @@ mod created_tests {
 
     fn controls(value: CreateTestControls) {
         CREATE_TEST_CONTROLS.with(|slot| *slot.borrow_mut() = value);
+    }
+
+    /// Opens another file on a second thread. `false` when the arbitration did not let it pass.
+    fn another_file_opens(parent: &File) -> bool {
+        use crate::infra::fs::{open_regular_at, RegularFileAccess};
+        let parent = parent.try_clone().unwrap();
+        let (opened, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let other = open_regular_at(
+                &parent,
+                OsStr::new("other.pgn"),
+                RegularFileAccess::ReadOnly,
+            );
+            let _ = opened.send(other.is_ok());
+        });
+        wait.recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap_or(false)
+    }
+
+    #[test]
+    fn a_waiting_close_of_an_ordinary_file_blocks_no_other_open() {
+        use crate::infra::fs::{open_regular_at, RegularFileAccess};
+        use std::sync::{Arc, Barrier};
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("remote.pgn"), b"remote").unwrap();
+        std::fs::write(root.path().join("other.pgn"), b"other").unwrap();
+        let parent = File::open(root.path()).unwrap();
+        let remote = open_regular_at(
+            &parent,
+            OsStr::new("remote.pgn"),
+            RegularFileAccess::ReadOnly,
+        )
+        .unwrap();
+        let identity = remote.identity();
+        let (entered, resume) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+        let barriers = (Arc::clone(&entered), Arc::clone(&resume));
+        let closer = std::thread::spawn(move || {
+            FINAL_CLOSE_BARRIERS.with(|slot| *slot.borrow_mut() = Some(barriers));
+            drop(remote);
+        });
+        entered.wait();
+        let other_opened = another_file_opens(&parent);
+        let sqlite_refused = other_opened && check_sqlite(identity).is_err();
+        resume.wait();
+        closer.join().unwrap();
+        assert!(other_opened, "the close held the arbitration");
+        assert!(
+            sqlite_refused,
+            "a file that is still open was given to SQLite"
+        );
+        check_sqlite(identity).unwrap();
+    }
+
+    fn arbitration_is_held() -> bool {
+        matches!(
+            REGISTRY.get().unwrap().try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        )
+    }
+
+    /// Closing any descriptor of a sidecar's inode drops SQLite's locks on it.
+    #[test]
+    fn a_sidecar_closes_and_a_named_create_is_admitted_under_arbitration() {
+        use std::sync::{Arc, Barrier};
+        let root = tempfile::tempdir().unwrap();
+        let parent = File::open(root.path()).unwrap();
+        let (report, reported) = std::sync::mpsc::channel();
+        controls(CreateTestControls {
+            after_create: Some(Box::new(move || {
+                report.send(arbitration_is_held()).unwrap();
+            })),
+            ..Default::default()
+        });
+        let (named, _) =
+            create_regular_at(&parent, OsStr::new("named.db3"), NewEntryAccess::Private).unwrap();
+        assert!(
+            reported.try_recv().unwrap(),
+            "SQLite could claim a named file before it was counted"
+        );
+        drop(named);
+
+        let file = File::create(root.path().join("games.db3-shm")).unwrap();
+        let identity = crate::infra::path_authority::opened_file_identity(&file).unwrap();
+        let class = OwnerClass::SqliteSidecar(u64::MAX);
+        lock().unwrap().admit_class(identity, class).unwrap();
+        let sidecar = OwnedFile::admitted(file, identity, class);
+        let (entered, resume) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+        let barriers = (Arc::clone(&entered), Arc::clone(&resume));
+        let closer = std::thread::spawn(move || {
+            FINAL_CLOSE_BARRIERS.with(|slot| *slot.borrow_mut() = Some(barriers));
+            drop(sidecar);
+        });
+        entered.wait();
+        let held = arbitration_is_held();
+        resume.wait();
+        closer.join().unwrap();
+        assert!(held, "a sidecar closed outside the arbitration");
+    }
+
+    #[test]
+    fn a_new_sidecar_ignores_the_late_count_of_a_deleted_file_with_its_inode() {
+        use rustix::fs::{Mode, OFlags};
+        let root = tempfile::tempdir().unwrap();
+        let parent = File::open(root.path()).unwrap();
+        let class = OwnerClass::SqliteSidecar(u64::MAX);
+        controls(CreateTestControls {
+            reused_inode: true,
+            ..Default::default()
+        });
+        let created = create_at_mode_class(
+            &parent,
+            OsStr::new("games.db3-journal"),
+            OFlags::RDWR,
+            Mode::from_raw_mode(0o600),
+            class,
+        );
+        controls(Default::default());
+        let sidecar = created.unwrap();
+        let identity = sidecar.identity();
+        let refused = |class| lock().unwrap().check_class(identity, class).is_err();
+        assert!(
+            refused(class),
+            "only the create may ignore an ordinary count"
+        );
+        lock().unwrap().release(identity, OwnerClass::Capability);
+        assert!(!refused(class));
+        assert!(
+            refused(OwnerClass::Capability),
+            "the late release must not count the sidecar out"
+        );
+        drop(sidecar);
+        assert!(!refused(OwnerClass::Capability));
+    }
+
+    #[test]
+    fn a_waiting_create_of_a_temporary_blocks_no_other_open() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("other.pgn"), b"other").unwrap();
+        let parent = File::open(root.path()).unwrap();
+        let (report, reported) = std::sync::mpsc::channel();
+        let hook_parent = parent.try_clone().unwrap();
+        controls(CreateTestControls {
+            after_create: Some(Box::new(move || {
+                report.send(another_file_opens(&hook_parent)).unwrap();
+            })),
+            ..Default::default()
+        });
+        crate::infra::fs::atomic_replace_at(
+            &parent,
+            OsStr::new("remote.pgn"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"game").map_err(Error::from),
+        )
+        .unwrap()
+        .expect_durable();
+        assert!(
+            reported.try_recv().unwrap(),
+            "the create held the arbitration"
+        );
     }
 
     #[test]

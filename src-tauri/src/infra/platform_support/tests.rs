@@ -1071,7 +1071,7 @@ fn real_durability_calls_and_their_receivers_are_pinned() {
         "sync_file(&dir)",
         "letplain=rustix::fs::fsync(file).map_err(Into::into);record_durability(\"sync_file:fsync\");",
         "record_durability(\"temp.flush\")",
-        "record_durability(\"temp.sync_all:content\")",
+        "record_durability(\"temp.sync_all\")",
         "record_durability(\"dir.sync_all\")",
     ] {
         assert!(source.contains(call), "missing durability call pin: {call}");

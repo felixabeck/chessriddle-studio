@@ -1236,7 +1236,7 @@ fn cross_capability_open_boundary_substitution_and_errno_preserve_locks() {
 
 #[cfg(unix)]
 #[test]
-fn cross_capability_final_close_and_sqlite_admission_share_arbitration() {
+fn cross_capability_sqlite_is_refused_until_the_final_close_is_done() {
     use crate::infra::{
         fs::{open_regular_at, RegularFileAccess},
         inode_ownership,
@@ -1253,63 +1253,37 @@ fn cross_capability_final_close_and_sqlite_admission_share_arbitration() {
     let identity = target.identity();
     let entered = Arc::new(std::sync::Barrier::new(2));
     let resume = Arc::new(std::sync::Barrier::new(2));
-    let (release_reader, reader_release) = std::sync::mpsc::channel();
-    let (started, start) = std::sync::mpsc::channel();
-    let (locked, lock) = std::sync::mpsc::channel();
     let repository = DatabaseRepository::default();
-    std::thread::scope(|scope| {
-        let entered_in_close = Arc::clone(&entered);
-        let resume_in_close = Arc::clone(&resume);
-        let closer = scope.spawn(move || {
-            inode_ownership::FINAL_CLOSE_BARRIERS
-                .with(|slot| *slot.borrow_mut() = Some((entered_in_close, resume_in_close)));
-            drop(ordinary);
-            #[cfg(target_os = "linux")]
-            assert_final_release_closed_descriptors(
-                identity,
-                "capability descriptor must close before final release",
-            );
-        });
-        entered.wait();
-        let descriptor_live = unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0;
-        let close_arbitration = matches!(
-            inode_ownership::REGISTRY.get().unwrap().try_lock(),
-            Err(std::sync::TryLockError::WouldBlock)
+    let barriers = (Arc::clone(&entered), Arc::clone(&resume));
+    let closer = std::thread::spawn(move || {
+        inode_ownership::FINAL_CLOSE_BARRIERS.with(|slot| *slot.borrow_mut() = Some(barriers));
+        drop(ordinary);
+        #[cfg(target_os = "linux")]
+        assert_final_release_closed_descriptors(
+            identity,
+            "capability descriptor must close before final release",
         );
-        let target = &target;
-        let repository = &repository;
-        scope.spawn(move || {
-            started.send(()).unwrap();
-            let mut connection = repository.initialization_connection(target, None).unwrap();
-            connection
-                .batch_execute("BEGIN; SELECT Value FROM Info WHERE Name='DataRevision';")
-                .unwrap();
-            locked.send(()).unwrap();
-            let _ = reader_release.recv_timeout(Duration::from_secs(10));
-            drop(connection);
-        });
-        let started = start.recv_timeout(Duration::from_secs(10));
-        let admission_excluded = lock.try_recv().is_err();
-        resume.wait();
-        started.unwrap();
-        assert!(
-            descriptor_live,
-            "ordinary descriptor is still live at the close barrier"
-        );
-        assert!(
-            close_arbitration,
-            "final close must hold SQLite admission arbitration"
-        );
-        assert!(
-            admission_excluded,
-            "SQLite cannot pass the paused final close"
-        );
-        lock.recv_timeout(Duration::from_secs(10)).unwrap();
-        let probe = fs::File::open(&path).unwrap();
-        assert_sqlite_shared_read_lock_is_held(&probe);
-        release_reader.send(()).unwrap();
-        closer.join().unwrap();
     });
+    entered.wait();
+    let descriptor_live = unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0;
+    let refused = repository.initialization_connection(&target, None).err();
+    resume.wait();
+    closer.join().unwrap();
+    assert!(
+        descriptor_live,
+        "ordinary descriptor is still live at the close barrier"
+    );
+    assert!(
+        refused.is_some_and(|error| error.diagnostic().contains("ordinary capability")),
+        "SQLite must be refused while an ordinary descriptor is still open"
+    );
+    let mut connection = repository.initialization_connection(&target, None).unwrap();
+    connection
+        .batch_execute("BEGIN; SELECT Value FROM Info WHERE Name='DataRevision';")
+        .unwrap();
+    let probe = fs::File::open(&path).unwrap();
+    assert_sqlite_shared_read_lock_is_held(&probe);
+    drop(connection);
     drop(repository);
 }
 
