@@ -32,7 +32,6 @@ use std::{
     time::Duration,
 };
 
-use chess::BestMovesPayload;
 use db::{ConvertProgress, DatabaseContentFailure};
 use progress::{clear_progress, failed_progress_snapshot, get_progress, ProgressEvent};
 
@@ -121,7 +120,7 @@ use crate::workspace_session::{
     write_workspace_session_leaf,
 };
 use crate::{
-    chess::get_best_moves,
+    chess::{get_best_moves, next_best_moves},
     db::{
         delete_duplicated_games, edit_db_info, get_adjacent_game, get_db_game, get_db_info,
         get_game_position, get_games, get_players, insert_db_game, merge_players, write_db_game,
@@ -184,6 +183,7 @@ async fn release_previous_document_operations(
     if aborted > 0 {
         log::info!("reloaded webview {label} aborted {aborted} live game session(s)");
     }
+    state.live_results.end_reader();
     // A sign-in the replaced document started has nobody left to answer to.
     state.sign_ins.cancel_window(label);
     coach::clear_window_dropped_photos(&state, label);
@@ -1157,6 +1157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             restore_workspace_trash_item,
             delete_workspace_trash_item,
             get_best_moves,
+            next_best_moves,
             prepare_engine_search,
             analyze_game,
             cancel_analysis,
@@ -1416,7 +1417,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             native_databases::NativeDatabaseSelected,
             speech::playback::SpeechPlayback,
             speech::capture::VoiceInput,
-            BestMovesPayload,
             ConvertProgress,
             DatabaseContentFailure,
             ProgressEvent,
@@ -1997,6 +1997,10 @@ mod native_window_operation_wiring_tests {
         assert!(compact.contains("letreleased=release_previous_document_operations_in_registry(&state.operations,&state.engine_supervisor,label,)"), "{command}");
         assert!(
             compact.contains("letaborted=state.game_manager.abort_owner_games(label).await;"),
+            "{command}"
+        );
+        assert!(
+            compact.contains("state.live_results.end_reader();"),
             "{command}"
         );
         for signature in [
@@ -6264,6 +6268,10 @@ mod blocking_offload_scans {
             (
                 "release_engine_search",
                 "releases a search generation; must never block on migration",
+            ),
+            (
+                "next_best_moves",
+                "waits for results held in memory; reads no engine file",
             ),
             ("get_engine_logs", "reads in-memory UCI log buffer only"),
             (

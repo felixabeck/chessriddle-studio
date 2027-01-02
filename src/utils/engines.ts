@@ -353,7 +353,7 @@ export async function retireEngine(engine: LocalEngine): Promise<void> {
     await tauri.retireEngine(engine.id);
 }
 
-/** Runs the search to its end; its lines arrive as `best_moves` events. */
+/** Runs the search to its end; its lines arrive through `subscribeBestMoves`. */
 export function getBestMoves(
     engine: LocalEngine,
     tab: string,

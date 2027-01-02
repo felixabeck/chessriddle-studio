@@ -1641,7 +1641,6 @@ vi.mock("@/bindings/generated", () => ({
             "databaseContentFailure",
             "nativeDatabaseSelected",
             "completionChanged",
-            "bestMovesPayload",
             "personalTurnEvent",
             "personalToolRequest",
             "personalToolCancel",
@@ -1779,7 +1778,6 @@ describe("tauri command facade", () => {
     const PASSTHROUGH_SUBSCRIPTIONS = [
         ["nativeDatabaseSelected", "nativeDatabaseSelected"],
         ["completionChanged", "completionChanged"],
-        ["bestMoves", "bestMovesPayload"],
         ["personalTurn", "personalTurnEvent"],
         ["personalToolRequest", "personalToolRequest"],
         ["personalToolCancel", "personalToolCancel"],

@@ -81,7 +81,7 @@ green-light deleting the last listener for an event nobody stopped emitting.
 
 The event is now the registered `ConvertProgress { id, imported_games, elapsed_ms, source_file_name }`,
 emitted best-effort (never `unwrap`), and consumed by `useConversionProgress` through the facade.
-`collect_events!` lists exactly `BestMovesPayload`, `ConvertProgress`, `DatabaseContentFailure`,
+`collect_events!` lists exactly `ConvertProgress`, `DatabaseContentFailure`,
 `ProgressEvent`, `GameMoveEvent`, `ClockUpdateEvent`, `GameOverEvent` — there is no longer any event
 outside it. Keep it that way, and when a listener has to go, **check whether anything still emits to
 it before deleting it**; an event with a producer and no consumer is invisible to every gate in this
@@ -96,6 +96,17 @@ turned into an entry. **Never derive the id from the target database.** It was, 
 passed the filter, their counts and source names interleaved, and the first completion cleared the
 survivor's state. The backend queues a second conversion into the same target behind its write lock
 rather than refusing it, so a target is not an operation identity.
+
+## Results that come several times a second are fetched, not sent
+
+An event runs a script in the page. In WebKitGTK every few of those start a full garbage collection
+that holds the window up for 25 to 50 ms (measured 2027-01-02: 10 in 22 steps through a game with
+the results ignored by the page, none with the engine running and nothing sent). A piece on its way
+stopped for that long. So the engines' live results are no event: `LiveResults`
+(`src-tauri/src/engine/live_results.rs`) keeps the newest one per engine and tab, and the page asks
+for them in a loop (`next_best_moves`, `src/platform/bestMoves.ts`). Use the same way for anything
+else that reports several times a second while the player looks at the board. Tauri's `Channel` is no
+way out: below 8 KiB it runs a script too.
 
 ## What the gates already prove — do not restate it as a rule
 

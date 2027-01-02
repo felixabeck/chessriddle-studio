@@ -33,6 +33,8 @@ pub struct AppState {
     pub engine_supervisor: Arc<EngineSupervisor>,
     /// The engine searches of the player that run now; background work gives way to them.
     pub player_searches: crate::engine::PlayerSearches,
+    /// What the interactive searches found and the window has not taken yet.
+    pub live_results: crate::engine::LiveResults,
     pub auth: Arc<AuthLifecycle>,
     /// Every sign-in that waits for a person in a browser, of all accounts and of the Coach.
     pub sign_ins: Arc<infra::sign_in_attempts::SignInAttempts>,
@@ -84,6 +86,7 @@ impl AppState {
             startup_owners_reconciled: Arc::default(),
             engine_supervisor,
             player_searches: player_searches.clone(),
+            live_results: Default::default(),
             auth: Arc::new(AuthLifecycle::default()),
             sign_ins: Arc::default(),
             credentials,

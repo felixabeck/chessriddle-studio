@@ -14,7 +14,7 @@ use shakmaty::{
     fen::Fen, san::SanPlus, uci::UciMove, ByColor, Chess, Color, EnPassantMode, Position, Role,
 };
 use specta::Type;
-use tauri_specta::Event;
+use tauri::Manager;
 use vampirc_uci::{
     parse_one,
     uci::{Score, ScoreValue},
@@ -433,7 +433,7 @@ pub struct BestMoves {
     nps: u64,
 }
 
-#[derive(Serialize, Debug, Clone, Type, Event)]
+#[derive(Serialize, Debug, Clone, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BestMovesPayload {
     pub best_lines: Vec<BestMoves>,
@@ -745,8 +745,8 @@ fn interactive_best_moves_payload(
     }
 }
 
-/// Sends the search's retained result, or nothing once the search is cancelled.
-fn emit_live_interactive_best_moves<R: tauri::Runtime>(
+/// Publishes the search's retained result, or nothing once the search is cancelled.
+fn publish_live_interactive_best_moves<R: tauri::Runtime>(
     process: &EngineProcess,
     engine: &str,
     tab: &str,
@@ -763,9 +763,9 @@ fn emit_live_interactive_best_moves<R: tauri::Runtime>(
         progress,
     );
     // Publication barrier: the same lock `mark_cancelled` takes. Stop/kill
-    // cannot return while a dequeued line is still free to emit.
+    // cannot return while a dequeued line is still free to publish.
     supervised.try_publish(|| -> Result<(), Error> {
-        payload.emit(app)?;
+        app.state::<AppState>().live_results.publish(payload);
         Ok(())
     })?;
     Ok(())
@@ -783,12 +783,12 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
 ) -> Result<(), Error> {
     let mut parse_error = None;
     let mut next_result_at = tokio::time::Instant::now();
-    // Progress of the newest retained result that has not been sent yet.
+    // Progress of the newest retained result that has not been published yet.
     let mut withheld: Option<f64> = None;
     loop {
         // One read stays pinned until it answers: dropping it could lose a line the actor has
         // already taken. An engine falls silent once a position is solved, so a withheld result
-        // is sent when its interval ends and never waits for another line.
+        // is published when its interval ends and never waits for another line.
         let read = process.next_line();
         tokio::pin!(read);
         let line = loop {
@@ -796,7 +796,7 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
                 biased;
                 () = tokio::time::sleep_until(next_result_at), if withheld.is_some() => {
                     if let Some(progress) = withheld.take() {
-                        emit_live_interactive_best_moves(
+                        publish_live_interactive_best_moves(
                             process, engine, tab, supervised, app, progress,
                         )?;
                         next_result_at = tokio::time::Instant::now() + LIVE_RESULT_INTERVAL;
@@ -839,7 +839,7 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
                                 })
                                 .clamp(0.0, 100.0);
                                 // Retain every complete set under the search barrier;
-                                // only intermediate events wait for their interval.
+                                // only intermediate results wait for their interval.
                                 let retained =
                                     supervised.try_publish(|| -> Result<(), Error> {
                                         process.last_depth = set.depth;
@@ -852,7 +852,7 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
                                         withheld = Some(progress);
                                     } else {
                                         withheld = None;
-                                        emit_live_interactive_best_moves(
+                                        publish_live_interactive_best_moves(
                                             process, engine, tab, supervised, app, progress,
                                         )?;
                                         next_result_at = now + LIVE_RESULT_INTERVAL;
@@ -875,12 +875,24 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
                         return Err(error);
                     }
                 }
-                emit_live_interactive_best_moves(process, engine, tab, supervised, app, 100.0)?;
+                publish_live_interactive_best_moves(process, engine, tab, supervised, app, 100.0)?;
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// Waits for the newest results of the running searches, one per engine and tab. `reader` names the
+/// page that asks; once it was reloaded or another page has asked, the answer is `None` and it must
+/// stop.
+#[tauri::command]
+#[specta::specta]
+pub async fn next_best_moves(
+    reader: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<Vec<BestMovesPayload>>, Error> {
+    Ok(state.live_results.next(reader).await)
 }
 
 #[tauri::command]
@@ -2248,13 +2260,11 @@ pub fn scripted_analysis_engine() -> (
 #[cfg_attr(not(all(test, unix)), allow(dead_code))]
 mod test_engine {
     use super::*;
-    use tauri::Manager;
 
     pub(super) fn engine_test_app() -> tauri::AppHandle<tauri::test::MockRuntime> {
         let app = tauri::test::mock_app();
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events!(
-                BestMovesPayload,
                 crate::progress::ProgressEvent
             ))
             .mount_events(&app);
@@ -2425,7 +2435,6 @@ mod tests {
     use shakmaty::FromSetup;
     #[cfg(unix)]
     use std::time::Duration;
-    use tauri::{Listener, Manager};
 
     #[tokio::test]
     async fn terminal_snapshot_production_completion_preserves_failed_exact_cleanup() {
@@ -3852,7 +3861,7 @@ done
 
     struct InteractiveSearchProbe {
         app: tauri::AppHandle<tauri::test::MockRuntime>,
-        emitted: Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+        published: Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
         actor: Arc<EngineActor>,
         supervised: SupervisedEngine,
         process: EngineProcess,
@@ -3870,20 +3879,13 @@ done
         cancelled: bool,
     ) -> InteractiveSearchProbe {
         let app = engine_test_app();
-        let emitted = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let observed = emitted.clone();
-        app.listen(BestMovesPayload::NAME, move |event| {
-            observed
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str::<serde_json::Value>(event.payload()).unwrap());
-        });
+        let published = app.state::<AppState>().live_results.published_for_test();
 
         let request_id = actor.start_search(&go_mode).await.unwrap();
         let generation = 9_007_199_254_740_993;
         InteractiveSearchProbe {
             app,
-            emitted,
+            published,
             actor: actor.clone(),
             supervised: SupervisedEngine::new(
                 generation,
@@ -3944,7 +3946,7 @@ done
         .await
         .unwrap();
         {
-            let payloads = probe.emitted.lock().unwrap();
+            let payloads = probe.published.lock().unwrap();
             assert!(
                 payloads.len() < 13,
                 "intermediate emissions must be throttled"
@@ -3989,13 +3991,22 @@ done
         .expect_err("the silent search is still running");
         assert!(started.elapsed() >= Duration::from_secs(1));
         {
-            let payloads = probe.emitted.lock().unwrap();
+            let payloads = probe.published.lock().unwrap();
             assert_eq!(payloads.len(), 2);
             assert_eq!(payloads[0]["bestLines"][0]["depth"], 1);
             assert_eq!(payloads[1]["bestLines"][0]["depth"], 12);
             assert_eq!(payloads[1]["progress"], 99.99);
             assert_eq!(payloads[1]["generation"], probe.generation.to_string());
         }
+        let handed_out = next_best_moves("page".into(), probe.app.state())
+            .await
+            .unwrap()
+            .expect("the page is the reader");
+        assert_eq!(
+            serde_json::to_value(handed_out).unwrap(),
+            serde_json::json!([probe.published.lock().unwrap()[1]]),
+            "the window gets the newest result"
+        );
         probe.actor.terminate().await.unwrap();
     }
 
@@ -4016,7 +4027,7 @@ done
         assert!(result.is_err());
         let deadlines = EngineDeadlines::default();
         assert!(started.elapsed() < deadlines.search + deadlines.readyok + LIVE_RESULT_INTERVAL);
-        assert_eq!(probe.emitted.lock().unwrap().len(), 2);
+        assert_eq!(probe.published.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -4032,7 +4043,7 @@ done
         .await
         .unwrap();
         {
-            let payloads = probe.emitted.lock().unwrap();
+            let payloads = probe.published.lock().unwrap();
             assert_eq!(payloads.len(), 1);
             assert_eq!(payloads[0]["progress"], 100.0);
             assert_eq!(payloads[0]["bestLines"], serde_json::json!([]));
@@ -4068,7 +4079,7 @@ done
             () = cancel => {}
         }
         {
-            let payloads = probe.emitted.lock().unwrap();
+            let payloads = probe.published.lock().unwrap();
             assert_eq!(payloads.len(), 1);
             assert_eq!(payloads[0]["bestLines"][0]["depth"], 1);
         }
@@ -4081,15 +4092,11 @@ done
     async fn interactive_illegal_pvs_return_typed_error_without_empty_terminal_payload() {
         let (directory, app, engine, _) = resource_engine_fixture();
         std::fs::write(directory.path().join("illegal-pv"), b"").unwrap();
-        let emitted = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let observed = emitted.clone();
-        app.listen(BestMovesPayload::NAME, move |event| {
-            observed.lock().unwrap().push(event.payload().to_string());
-        });
+        let published = app.state::<AppState>().live_results.published_for_test();
         let key = EngineKey::new("illegal-pvs".into(), "id".into()).unwrap();
         let result = run_warm_fixture_search(&app, &key, engine, Vec::new()).await;
         assert!(matches!(result, Err(Error::IllegalUciMove(_))));
-        assert!(emitted.lock().unwrap().is_empty());
+        assert!(published.lock().unwrap().is_empty());
         assert!(app
             .state::<AppState>()
             .engine_supervisor
@@ -4118,7 +4125,7 @@ done
         .await
         .unwrap();
         {
-            let payloads = probe.emitted.lock().unwrap();
+            let payloads = probe.published.lock().unwrap();
             assert_eq!(payloads.len(), 2);
             assert_eq!(payloads[1]["bestLines"][0]["depth"], 8);
             assert_eq!(payloads[1]["progress"], 100.0);
@@ -4341,14 +4348,7 @@ done
                 .await
                 .unwrap();
             *current.interactive.lock().await = Some(warm);
-            let payloads = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
-            let observed = payloads.clone();
-            app.listen(BestMovesPayload::NAME, move |event| {
-                observed
-                    .lock()
-                    .unwrap()
-                    .push(serde_json::from_str(event.payload()).unwrap());
-            });
+            let payloads = app.state::<AppState>().live_results.published_for_test();
             let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
             let (resume_tx, resume_rx) = tokio::sync::oneshot::channel();
             INTERACTIVE_LINE_DEQUEUED_HOOK.with(|slot| {
@@ -4460,7 +4460,7 @@ done
         .unwrap();
 
         {
-            let payloads = probe.emitted.lock().unwrap();
+            let payloads = probe.published.lock().unwrap();
             assert_eq!(payloads.len(), 2);
             assert_eq!(payloads[0]["progress"], 50.0);
             assert_eq!(payloads[0]["generation"], probe.generation.to_string());
@@ -4484,7 +4484,7 @@ done
         .await
         .unwrap();
 
-        assert!(probe.emitted.lock().unwrap().is_empty());
+        assert!(probe.published.lock().unwrap().is_empty());
         assert!(probe.process.last_best_moves.is_empty());
         probe.actor.terminate().await.unwrap();
     }
@@ -4513,7 +4513,7 @@ done
         .await
         .unwrap();
 
-        assert!(probe.emitted.lock().unwrap().is_empty());
+        assert!(probe.published.lock().unwrap().is_empty());
         assert!(probe.process.last_best_moves.is_empty());
         ANALYSIS_LINE_DEQUEUED_HOOK.with(|slot| {
             slot.replace(None);
@@ -4546,7 +4546,7 @@ done
         .unwrap();
 
         {
-            let payloads = probe.emitted.lock().unwrap();
+            let payloads = probe.published.lock().unwrap();
             assert_eq!(payloads.len(), 1);
             assert_eq!(payloads[0]["progress"], 50.0);
             assert_eq!(payloads[0]["generation"], probe.generation.to_string());
@@ -5156,14 +5156,7 @@ done
         std::fs::write(directory.path().join("release"), b"").unwrap();
         let state = app.state::<AppState>().inner().clone();
         let key = EngineKey::new("warm-tab".into(), "warm-id".into()).unwrap();
-        let emitted = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let observed = emitted.clone();
-        app.listen(BestMovesPayload::NAME, move |event| {
-            observed
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str::<serde_json::Value>(event.payload()).unwrap());
-        });
+        let published = app.state::<AppState>().live_results.published_for_test();
         let mut first_actor = None;
         let mut previous_generation = None;
         for (index, moves) in [vec![], vec!["d2d4".into(), "d7d5".into()], vec![]]
@@ -5205,7 +5198,7 @@ done
             } else {
                 first_actor = Some(current.actor.clone());
             }
-            assert!(emitted
+            assert!(published
                 .lock()
                 .unwrap()
                 .iter()
@@ -6769,7 +6762,7 @@ done
         probe.actor.terminate().await.unwrap();
         result.unwrap();
 
-        let payloads = probe.emitted.lock().unwrap();
+        let payloads = probe.published.lock().unwrap();
         let terminal = payloads.last().unwrap();
         assert_eq!(terminal["progress"], 100.0);
         let best = &terminal["bestLines"];
@@ -7005,10 +6998,10 @@ done
             ),
             (
                 "async fn process_interactive_search_output",
-                "emit_live_interactive_best_moves(",
+                "publish_live_interactive_best_moves(",
             ),
             (
-                "fn emit_live_interactive_best_moves<",
+                "fn publish_live_interactive_best_moves<",
                 "interactive_best_moves_payload(",
             ),
             ("pub async fn get_best_moves", "get_best_moves_core("),

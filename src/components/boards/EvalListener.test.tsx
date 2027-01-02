@@ -69,16 +69,14 @@ vi.mock("@/state/store/shownTree", () => ({
 }));
 vi.mock("@/utils/chessdb/api", () => ({ getBestMoves: fixtures.chessdbGetBestMoves }));
 vi.mock("@/utils/lichess/api", () => ({ getBestMoves: fixtures.lichessGetBestMoves }));
-vi.mock("@/platform/tauri", () => ({
-  tauriSubscriptions: {
-    bestMoves: vi.fn(async (listener: (event: any) => void) => {
-      fixtures.listeners.push(listener);
-      return () => {
-        const index = fixtures.listeners.indexOf(listener);
-        if (index >= 0) fixtures.listeners.splice(index, 1);
-      };
-    }),
-  },
+vi.mock("@/platform/bestMoves", () => ({
+  subscribeBestMoves: vi.fn(async (listener: (event: any) => void) => {
+    fixtures.listeners.push(listener);
+    return () => {
+      const index = fixtures.listeners.indexOf(listener);
+      if (index >= 0) fixtures.listeners.splice(index, 1);
+    };
+  }),
 }));
 vi.mock("@/state/atoms", async () => {
   const { atom } = await vi.importActual<typeof import("jotai")>("jotai");

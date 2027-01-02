@@ -71,7 +71,8 @@ An engine search runs in one of three ways. They share the actor and its supervi
 that reads the output:
 
 - **Interactive** — `WarmEngine` in `src-tauri/src/chess.rs`: the engine of an analysis tab. It stays
-  alive between positions and streams `BestMovesPayload`.
+  alive between positions and hands its results out as `BestMovesPayload`, which the window fetches
+  (`next_best_moves`).
 - **Report and Coach** — `AnalysisSession` in `src-tauri/src/chess.rs`: one private process for a
   sequence of single-position searches, ended by its owner.
 - **Live game** — `src-tauri/src/game.rs` drives an `EngineActor` itself, one per engine player, and

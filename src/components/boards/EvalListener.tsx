@@ -1,5 +1,5 @@
 import { useTabAtom, useOwnerTabId } from "@/state/tabScope";
-import { tauriSubscriptions } from "@/platform/tauri";
+import { subscribeBestMoves } from "@/platform/bestMoves";
 import { errorUnlessCancelled } from "@/platform/errors";
 import equal from "fast-deep-equal";
 import { getDefaultStore, useAtom, useAtomValue } from "jotai";
@@ -382,11 +382,6 @@ function EngineListener({
       isCurrentAttempt,
       publishLines,
     ],
-  );
-  const subscribeBestMoves = useCallback(
-    (listener: (event: { payload: BestMovesPayload }) => void) =>
-      tauriSubscriptions.bestMoves(listener),
-    [],
   );
   useTauriListener(subscribeBestMoves, onBestMoves, { onError: notifyListenerError });
 

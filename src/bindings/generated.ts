@@ -1698,6 +1698,19 @@ async getBestMoves(id: string, engine: EngineHandle, tab: string, goMode: GoMode
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Waits for the newest results of the running searches, one per engine and tab. `reader` names the
+ * page that asks; once it was reloaded or another page has asked, the answer is `None` and it must
+ * stop.
+ */
+async nextBestMoves(reader: string) : Promise<Result<BestMovesPayload[] | null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("next_best_moves", { reader }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async prepareEngineSearch(id: string, engine: EngineHandle, tab: string) : Promise<Result<string, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("prepare_engine_search", { id, engine, tab }) };
@@ -3858,7 +3871,6 @@ async notebookAddProposedTasks(tasks: AddProposedTaskInput[]) : Promise<Result<T
 
 
 export const events = __makeEvents__<{
-bestMovesPayload: BestMovesPayload,
 clockUpdateEvent: ClockUpdateEvent,
 coachFolderRenamed: CoachFolderRenamed,
 coachGameChanged: CoachGameChanged,
@@ -3882,7 +3894,6 @@ signInLink: SignInLink,
 speechPlayback: SpeechPlayback,
 voiceInput: VoiceInput
 }>({
-bestMovesPayload: "best-moves-payload",
 clockUpdateEvent: "clock-update-event",
 coachFolderRenamed: "coach-folder-renamed",
 coachGameChanged: "coach-game-changed",

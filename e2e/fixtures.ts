@@ -2649,7 +2649,22 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         stops: [] as MockEngineSearchState["stops"],
     };
 
+    // The window asks for the engines' results (`src/platform/bestMoves.ts`); a test sends one as
+    // it sends an event. The newest request is the page's, and results wait for it.
+    const engineResults: unknown[] = [];
+    let answerEngineResults: ((results: unknown[]) => void) | null = null;
+    const handOutEngineResults = () => {
+        if (!answerEngineResults || engineResults.length === 0) return;
+        answerEngineResults(engineResults.splice(0));
+        answerEngineResults = null;
+    };
+
     const emit = (event: string, payload: unknown) => {
+        if (event === "best-moves-payload") {
+            engineResults.push(payload);
+            handOutEngineResults();
+            return;
+        }
         for (const listener of listeners.filter((entry) => entry.event === event)) {
             callbacks.get(listener.callback)?.({ event, id: 1, payload });
         }
@@ -2735,6 +2750,13 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                     error,
                 });
                 throw error;
+            });
+        }
+
+        if (command === "next_best_moves") {
+            return new Promise((resolve) => {
+                answerEngineResults = resolve;
+                handOutEngineResults();
             });
         }
 

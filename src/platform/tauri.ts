@@ -808,8 +808,6 @@ export const tauriSubscriptions = {
     completionChanged: (callback: Parameters<typeof events.completionChanged.listen>[0]) =>
         events.completionChanged.listen(callback),
     windowFocus: (callback: () => void) => getCurrentWindow().listen("tauri://focus", callback),
-    bestMoves: (callback: Parameters<typeof events.bestMovesPayload.listen>[0]) =>
-        events.bestMovesPayload.listen(callback),
     clockUpdate: eventSubscription(
         (callback) => events.clockUpdateEvent.listen(callback),
         normalizeClockUpdateEvent,

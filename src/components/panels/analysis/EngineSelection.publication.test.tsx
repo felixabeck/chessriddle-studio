@@ -47,17 +47,16 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
       releaseEngineSearch: mocks.release,
       stopEngine: mocks.stop,
     },
-    tauriSubscriptions: {
-      ...actual.tauriSubscriptions,
-      bestMoves: async (listener: (event: { payload: BestMovesPayload }) => void) => {
-        mocks.listeners.add(listener);
-        return () => {
-          mocks.listeners.delete(listener);
-        };
-      },
-    },
   };
 });
+vi.mock("@/platform/bestMoves", () => ({
+  subscribeBestMoves: async (listener: (event: { payload: BestMovesPayload }) => void) => {
+    mocks.listeners.add(listener);
+    return () => {
+      mocks.listeners.delete(listener);
+    };
+  },
+}));
 vi.mock("@/utils/chess", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/chess")>()),
   getVariationLine: () => mocks.moves,

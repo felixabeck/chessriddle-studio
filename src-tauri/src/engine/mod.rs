@@ -1,3 +1,4 @@
+mod live_results;
 mod player_searches;
 mod process;
 pub(crate) use process::EngineBinaryRetirement;
@@ -6,6 +7,7 @@ mod uci;
 
 pub(crate) const GAME_ENGINE_KEY_PREFIX: &str = "game:";
 
+pub use live_results::LiveResults;
 pub use player_searches::{PlayerSearch, PlayerSearches, BACKGROUND_REVIEW_TAB};
 #[cfg(test)]
 pub(crate) use process::CLEANUP_FAILURE_LOG;
