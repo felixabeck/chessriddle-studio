@@ -47434,3 +47434,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Evidence:** read from the job log; not reproduced, there is no Windows here. Not determined: whether `ff3ec194c` leaves another handle open below the root, or whether the test only meets a second answer that Windows can give for a folder with open files below it. One failure in one run.
 * **Fix direction:** first settle that question from `ff3ec194c` and the handles open at the gzip hook. If the refusal still protects the root, accept access denied in the fixture as a protected outcome, and keep the checks that the replacement folder received no writes. If the new install path holds a handle too long, repair that instead.
 * **Proof:** `rust-windows-test` green on the repaired commit.
+* **CI run:** 53321723721
+* **Second red:** the next `Test` run fails in the same test with the same error, so this is not a single flake.
+* **Repair owner:** session "Game overview list filters" (worktree library-newest-first) on tuxedo-atlas, 2027-01-02T16:49:37Z
+<!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"d71a6106caf439a898d1deada2f32be996a117e1aea96e79c9015b4d5d8f7807","input_sha256":"0c0107eab740e1d52ffa39ddd8567b315a2fd7eb76895a00db41ee008d1fdf89","kind":"mutation-receipt","operation":"82b63ee614e45e3974aceb0d0216c7b206d03cfe4299c368930f31365e2ef22f","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-77"],"target":"f-20270102-77","v":1} -->
