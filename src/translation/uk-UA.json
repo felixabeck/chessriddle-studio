@@ -2997,6 +2997,7 @@
     "Engines.Catalog.Note.Strongest": "Найсильніший рушій, найкраще підходить для аналізу ваших партій.",
     "Engines.Empty.AddHint": "Додайте рушій, щоб почати",
     "Engines.Empty.NoInstalled": "Немає встановлених рушіїв",
+    "Engines.Install.ForeignFolder": "Тека «{{folder}}» у вашій теці рушіїв містить інші або змінені файли, тому цей рушій не можна встановити туди. Перемістіть або видаліть цю теку, а потім встановіть рушій знову.",
     "Engines.InstallStockfish": "Встановити Stockfish",
     "Engines.LoadError.Changed": "Цю теку рушіїв замінено. Виберіть її знову або виберіть іншу в Налаштуваннях.",
     "Engines.LoadError.InterruptedMove": "Перенесення теки рушіїв було перервано. ChessRiddle Studio завершить його під час наступного запуску.",

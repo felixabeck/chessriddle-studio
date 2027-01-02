@@ -85,6 +85,7 @@ use artifacts::{sha256_open_file, sha256_read_core, PendingArtifact};
 #[cfg(test)]
 pub(crate) use artifacts::{ActivationObserver, ActivationObserverStage};
 use catalog_install::CatalogContext;
+pub(crate) use catalog_install::{CatalogAdoption, IncompleteTree, PreparedCatalogTree};
 use creation::Creation;
 pub(crate) use database_tree::DatabaseTreeDirectory;
 #[cfg(any(test, feature = "test-support"))]
@@ -257,11 +258,23 @@ pub(crate) fn with_engine_root_probe<T>(
     cancellation: &CancellationToken,
     use_root: impl FnOnce(&mut PathAuthority, &mut EngineRootProbe) -> Result<T, Error>,
 ) -> Result<T, Error> {
+    with_unlocked_engine_root_probe(authority, root, operation, cancellation, |probe| {
+        authority.with_paths(&[Place::Stored(root)], |authority| {
+            use_root(authority, probe)
+        })?
+    })
+}
+
+/// The same recheck for long work on the engine root that must not hold the authority.
+pub(crate) fn with_unlocked_engine_root_probe<T>(
+    authority: &SharedPathAuthority,
+    root: &PathRef,
+    operation: PathOperation,
+    cancellation: &CancellationToken,
+    use_root: impl FnOnce(&mut EngineRootProbe) -> Result<T, Error>,
+) -> Result<T, Error> {
     let mut probe = EngineRootProbe::default();
-    let result = authority.with_paths(&[Place::Stored(root)], |authority| {
-        use_root(authority, &mut probe)
-    })?;
-    result.map_err(|error| {
+    use_root(&mut probe).map_err(|error| {
         if probe.failed {
             probe_root_failure(authority, root, operation, error, cancellation, true)
         } else {
@@ -3089,9 +3102,9 @@ struct AcquiredTarget {
 pub(crate) enum RegistrationDoor {
     ExplicitReauthorization,
     PassiveObservation,
-    /// A path the user picked in a native dialog just now; a file replaced at that path receives a
-    /// fresh capability instead of a Conflict.
-    PickerSelection,
+    /// A file the user chose just now, in a native dialog or by installing an engine; a file
+    /// replaced at that path receives a fresh capability instead of a Conflict.
+    UserSelection,
 }
 
 fn acquire_target(path: &Path, shape: AcquireShape) -> Result<AcquiredTarget, Error> {

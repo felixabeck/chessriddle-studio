@@ -79,6 +79,8 @@
   /* Keep fractional text positions on the same layer during and after the slide. */
   will-change: transform;
   color: var(--cf-foreground);
+  /* A file or folder name can be one long word. */
+  overflow-wrap: anywhere;
 }
 
 .title {

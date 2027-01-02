@@ -84,6 +84,19 @@ for (const locale of ["en-US", "de-DE"] as const) {
             );
         });
 
+        test("a folder that keeps a catalog engine out is named, in place of any fallback", () => {
+            const folder = "stockfish.zip-digest";
+            const payload = backend("conflict", "Engine folder holds other files: x", {
+                foreignEngineFolder: folder,
+            });
+            const expected = catalogue.t("Engines.Install.ForeignFolder", { folder });
+            expect(expected).toContain(folder);
+            for (const domain of [undefined, "engine"] as const) {
+                expect(inlineFailureMessage(payload, domain, "Fallback")).toBe(expected);
+                expect(failureSentence(payload, catalogue.t, domain)).toBe(expected);
+            }
+        });
+
         test("a lead stays before the sentence wherever the failure is shown later", () => {
             const lead = catalogue.t("FileFreshness.AppendMayHaveBeenAdded");
             for (const [payload, cause] of [

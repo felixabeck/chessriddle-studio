@@ -4706,16 +4706,37 @@ fn zip_payload() -> Vec<u8> {
 }
 
 fn gzip_tar_payload(content: &[u8]) -> Vec<u8> {
+    gzip_tar_of(&[("stockfish/engine", content)])
+}
+
+fn gzip_tar_of(files: &[(&str, &[u8])]) -> Vec<u8> {
     let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     let mut archive = tar::Builder::new(encoder);
-    let mut header = tar::Header::new_ustar();
-    header.set_size(content.len() as u64);
-    header.set_mode(0o600);
-    header.set_cksum();
-    archive
-        .append_data(&mut header, "stockfish/engine", content)
-        .unwrap();
+    for (path, content) in files {
+        let mut header = tar::Header::new_ustar();
+        header.set_size(content.len() as u64);
+        header.set_mode(0o600);
+        header.set_cksum();
+        archive.append_data(&mut header, path, *content).unwrap();
+    }
     archive.into_inner().unwrap().finish().unwrap()
+}
+
+/// Answers `times` requests with the same archive.
+fn repeated_zip_response(payload: &[u8], times: usize) -> Arc<MockTransport> {
+    Arc::new(MockTransport {
+        responses: Mutex::new(
+            (0..times)
+                .flat_map(|_| {
+                    zip_response(payload.to_vec())
+                        .responses
+                        .into_inner()
+                        .unwrap()
+                })
+                .collect(),
+        ),
+        requests_seen: Mutex::new(vec![]),
+    })
 }
 
 fn raw_tar_payload() -> Vec<u8> {
@@ -7417,25 +7438,23 @@ async fn empty_digest_directory_is_cleared_and_the_archive_installed() {
 }
 
 #[tokio::test]
-async fn foreign_digest_directory_without_the_executable_refuses_without_download() {
+async fn foreign_digest_directory_without_the_executable_refuses_untouched_after_the_download() {
     let dir = tempdir().unwrap();
     let (authority, destination, engine_root, _) = engine_destination(&dir);
-    let integrity = unsigned_test_integrity(&gzip_tar_payload(b"expected engine"));
+    let payload = gzip_tar_payload(b"expected engine");
+    let integrity = unsigned_test_integrity(&payload);
     let directory = format!("engine.tar.gz-{}", integrity.sha256);
     let tree = engine_root.join(&directory);
     std::fs::create_dir(&tree).unwrap();
     std::fs::write(tree.join("foreign"), b"foreign content").unwrap();
-    let transport = Arc::new(MockTransport {
-        responses: Mutex::new(vec![]),
-        requests_seen: Mutex::new(vec![]),
-    });
+    let transport = repeated_zip_response(&payload, 2);
     let state = AppState {
         http_transport: transport.clone(),
         ..AppState::default()
     };
     state.pgn_path_authority.install(authority).unwrap();
     let app = test_progress_app();
-    for _ in 0..2 {
+    for attempt in 1..=2 {
         let (job, lease) = test_download_lease(&state);
         let result = download_engine_archive_core(
             begin_progress(&state.progress_state, &app.handle().clone(), job.clone()).unwrap(),
@@ -7452,13 +7471,82 @@ async fn foreign_digest_directory_without_the_executable_refuses_without_downloa
             Box::new(accept_any_integrity),
         )
         .await;
-        assert!(matches!(result, Err(Error::Conflict(_))), "{result:?}");
+        assert!(
+            matches!(&result, Err(Error::ForeignEngineFolder(folder)) if *folder == directory),
+            "{result:?}"
+        );
         assert_eq!(
             std::fs::read(tree.join("foreign")).unwrap(),
             b"foreign content"
         );
-        assert!(!tree.join("stockfish").exists());
-        assert!(transport.requests_seen.lock().unwrap().is_empty());
+        assert_eq!(leaves(&tree), ["foreign"]);
+        assert_eq!(leaves(&engine_root), [directory.as_str()]);
+        assert_eq!(transport.requests_seen.lock().unwrap().len(), attempt);
+    }
+}
+
+#[tokio::test]
+async fn an_engine_whose_program_was_deleted_is_installed_again() {
+    let dir = tempdir().unwrap();
+    let (authority, destination, engine_root, root) = engine_destination(&dir);
+    let payload = gzip_tar_of(&[
+        ("stockfish/engine", b"program"),
+        ("stockfish/networks/big.nnue", b"network"),
+        ("licence", b"licence"),
+    ]);
+    let integrity = unsigned_test_integrity(&payload);
+    let directory = format!("engine.tar.gz-{}", integrity.sha256);
+    let tree = engine_root.join(&directory);
+    let transport = repeated_zip_response(&payload, 2);
+    let state = AppState {
+        http_transport: transport.clone(),
+        ..AppState::default()
+    };
+    state.pgn_path_authority.install(authority).unwrap();
+    let app = test_progress_app();
+    let identity = |path: &str| {
+        let file = std::fs::File::open(tree.join(path)).unwrap();
+        crate::infra::path_authority::opened_file_identity(&file).unwrap()
+    };
+    let mut kept = None;
+    for attempt in 1..=2 {
+        let (job, lease) = test_download_lease(&state);
+        download_engine_archive_core(
+            begin_progress(&state.progress_state, &app.handle().clone(), job.clone()).unwrap(),
+            "https://example.com/engine.tar.gz".into(),
+            destination.clone(),
+            directory.clone(),
+            "stockfish/engine".to_string(),
+            job,
+            integrity.clone(),
+            app.handle().clone(),
+            state.clone(),
+            lease.token(),
+            lease.commit_gate(),
+            Box::new(accept_any_integrity),
+        )
+        .await
+        .unwrap();
+        assert_eq!(transport.requests_seen.lock().unwrap().len(), attempt);
+        assert_eq!(
+            std::fs::read(tree.join("stockfish/engine")).unwrap(),
+            b"program"
+        );
+        assert_eq!(leaves(&engine_root), [directory.as_str()]);
+        let others = ["stockfish/networks/big.nnue", "licence"].map(identity);
+        assert_eq!(*kept.get_or_insert(others), others);
+        state
+            .pgn_path_authority
+            .with_mut(|authority| {
+                authority
+                    .register_installed_engine_for_test(
+                        &root,
+                        &format!("{directory}/stockfish/engine"),
+                    )
+                    .unwrap();
+            })
+            .unwrap();
+        std::fs::remove_file(tree.join("stockfish/engine")).unwrap();
     }
 }
 

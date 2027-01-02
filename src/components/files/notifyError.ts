@@ -90,11 +90,13 @@ export function failureMessage(
                 ? t("Common.DiskFull")
                 : visible.playersFacedEachOther === true
                   ? t("Databases.Settings.MergePlayers.FacedEachOther")
-                  : visible.databaseImport
-                    ? databaseImportMessage(visible.databaseImport, t)
-                    : visible.openingBook
-                      ? openingBookFailureMessage(t, visible.openingBook)
-                      : (engineFileFailureMessage(t, visible) ?? rootMessage);
+                  : visible.foreignEngineFolder !== undefined
+                    ? t("Engines.Install.ForeignFolder", { folder: visible.foreignEngineFolder })
+                    : visible.databaseImport
+                      ? databaseImportMessage(visible.databaseImport, t)
+                      : visible.openingBook
+                        ? openingBookFailureMessage(t, visible.openingBook)
+                        : (engineFileFailureMessage(t, visible) ?? rootMessage);
     return { message, remoteGuidance: false };
 }
 
@@ -169,11 +171,10 @@ export function notifyUnlessCancelled(
                       styles: {
                           body: { minWidth: 0, overflow: "visible" },
                           title: {
-                              overflowWrap: "anywhere",
                               overflow: "visible",
                               paddingInlineEnd: "2.5rem",
                           },
-                          description: { overflowWrap: "anywhere", overflow: "visible" },
+                          description: { overflow: "visible" },
                           closeButton: {
                               position: "absolute",
                               top: "var(--mantine-spacing-xs)",

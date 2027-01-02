@@ -2510,7 +2510,7 @@ mod unix {
         )
     }
 
-    fn sync_tree(dir: &File, depth: usize) -> Result<(), Error> {
+    pub(super) fn sync_tree(dir: &File, depth: usize) -> Result<(), Error> {
         walk_directory(dir, |bytes, _ino, _kind| {
             let name = std::ffi::OsString::from_vec(bytes.to_vec());
             let stat =
@@ -4830,7 +4830,7 @@ mod win {
     /// Durably flush a staged tree before it becomes the live destination. The walk refuses links
     /// and special files and is depth-bounded exactly like the cleanup walk, so a planted reparse
     /// point cannot smuggle in a tree the later cleanup would then have to remove.
-    fn sync_windows_tree(dir: &File, depth: usize) -> Result<(), Error> {
+    pub(super) fn sync_windows_tree(dir: &File, depth: usize) -> Result<(), Error> {
         for entry in enumerate_directory(dir, &CancellationToken::new(), None)? {
             ensure_remove_tree_depth(depth.saturating_add(1), MAX_REMOVE_TREE_DEPTH)?;
             match entry.kind {
@@ -7025,6 +7025,8 @@ where
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AtomicDirFaultPoint {
+    /// Before a staged tree is synced ahead of its install.
+    StagedSync,
     InstallerEntry,
     PreCommit,
     /// Directly before the rename, after the last checks.
@@ -7456,6 +7458,53 @@ pub(crate) fn install_staging_dir_at(
         source.armed = false;
     }
     result
+}
+
+/// Brings a staged tree to the disk. Installing it later syncs it again and finds clean files.
+pub(crate) fn sync_staged_tree(staging: &OwnedStagingDir) -> Result<(), Error> {
+    let directory = owned_staging_child(staging)?;
+    #[cfg(test)]
+    inject_atomic_dir(AtomicDirFaultPoint::StagedSync)?;
+    #[cfg(unix)]
+    return unix::sync_tree(directory, 0);
+    #[cfg(windows)]
+    return win::sync_windows_tree(directory, 0);
+}
+
+/// Moves one entry of a staged tree to the same name in an installed folder. An entry that is
+/// already there is never replaced.
+pub(crate) fn install_staged_entry_at(
+    staged_parent: &File,
+    name: &OsStr,
+    expected: (u64, u64),
+    is_dir: bool,
+    installed_parent: &File,
+) -> Result<(), Error> {
+    #[cfg(test)]
+    inject_atomic_dir(AtomicDirFaultPoint::InstallRename)?;
+    let outcome = rename_entry_at(
+        staged_parent,
+        name,
+        expected,
+        is_dir,
+        installed_parent,
+        name,
+    )
+    .map_err(|error| match error {
+        Error::Io(ref cause) if cause.kind() == std::io::ErrorKind::AlreadyExists => {
+            Error::Conflict("installed entry was created concurrently".into())
+        }
+        other => other,
+    })?;
+    match outcome {
+        AtomicFileOutcome::DurableCommit => Ok(()),
+        AtomicFileOutcome::CommittedDurabilityUncertain(error) => {
+            log::warn!("installed entry parent sync failed: {error}");
+            Err(Error::CommittedDurabilityUncertain(
+                crate::error::DurabilityStage::DirectoryInstall,
+            ))
+        }
+    }
 }
 
 /// Whether nothing is left at `path`. A file that exists but cannot be reached is not missing.

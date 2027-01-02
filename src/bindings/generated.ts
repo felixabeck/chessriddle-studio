@@ -5135,7 +5135,11 @@ playersFacedEachOther?: boolean | null;
 /**
  * The I/O error says that the file or folder is not there.
  */
-missingEntry?: boolean | null }
+missingEntry?: boolean | null;
+/**
+ * The name of the folder that keeps a catalog engine from being installed.
+ */
+foreignEngineFolder?: string | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 /**
  * How an estimate compares with the engine, in pawns from White's side.

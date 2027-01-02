@@ -1,5 +1,6 @@
 //! Installing engine and speech archives, and the completions a finished install leaves behind.
 use super::*;
+use crate::infra::path_authority::{CatalogAdoption, IncompleteTree, PreparedCatalogTree};
 
 #[cfg(test)]
 pub(super) fn resolve_engine_archive_destination(
@@ -102,13 +103,14 @@ pub(super) async fn download_engine_archive_core<R: tauri::Runtime>(
             return Err(Error::Cancellation);
         }
         // Adopt an existing tree only when it holds the expected executable. Never replace
-        // a registered tree because an engine may still be executing from it.
+        // a registered tree because an engine may still be executing from it: a tree without the
+        // executable only gets the files back that it lost.
         let adoption_authority = state.pgn_path_authority.clone();
         let adoption_destination = destination.clone();
         let adoption_cancellation = cancellation.clone();
-        let (adopted, resolved) = crate::infra::blocking::BLOCKING_GATEWAY
+        let (adoption, resolved) = crate::infra::blocking::BLOCKING_GATEWAY
             .spawn(move || {
-                let adopted = crate::infra::path_authority::with_engine_root_probe(
+                let adoption = crate::infra::path_authority::with_engine_root_probe(
                     &adoption_authority,
                     &adoption_destination,
                     crate::infra::path_authority::PathOperation::DownloadArchive,
@@ -122,10 +124,10 @@ pub(super) async fn download_engine_archive_core<R: tauri::Runtime>(
                         )
                     },
                 )?;
-                Ok((adopted, resolved))
+                Ok((adoption, resolved))
             })
             .await?;
-        if adopted {
+        if adoption == CatalogAdoption::Present {
             commit_gate.begin_commit()?;
             return Ok(());
         }
@@ -185,6 +187,15 @@ pub(super) async fn download_engine_archive_core<R: tauri::Runtime>(
                     return Err(Error::Cancellation);
                 }
                 commit_gate.begin_commit()?;
+                if let CatalogAdoption::Incomplete(incomplete) = adoption {
+                    return complete_engine_archive_tree(
+                        &publication_authority,
+                        &destination,
+                        &resolved,
+                        &mut staging,
+                        incomplete,
+                    );
+                }
                 publish_engine_archive_tree(
                     &publication_authority,
                     &destination,
@@ -612,14 +623,79 @@ pub(crate) fn publish_engine_archive_tree(
     resolved: &crate::infra::path_authority::ResolvedPath,
     staging_dir: &mut crate::infra::fs::OwnedStagingDir,
 ) -> Result<(), Error> {
-    crate::infra::path_authority::with_engine_root_probe(
+    install_engine_archive_tree(
         authority,
         destination,
-        crate::infra::path_authority::PathOperation::DownloadArchive,
-        &CancellationToken::new(),
+        resolved,
+        staging_dir,
+        PreparedCatalogTree::of_archive,
+    )
+}
+
+/// Gives an installed tree that lost its executable the missing files back from the same archive.
+/// A tree that holds anything the archive does not is refused and stays as it is.
+pub(crate) fn complete_engine_archive_tree(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    destination: &crate::infra::path_authority::PathRef,
+    resolved: &crate::infra::path_authority::ResolvedPath,
+    staging_dir: &mut crate::infra::fs::OwnedStagingDir,
+    incomplete: IncompleteTree,
+) -> Result<(), Error> {
+    install_engine_archive_tree(
+        authority,
+        destination,
+        resolved,
+        staging_dir,
+        |staging, probe| PreparedCatalogTree::completing(resolved, staging, incomplete, probe),
+    )
+}
+
+/// Files are read, hashed and synced while the authority is free, because every command that
+/// resolves a path waits for it. Only the record and the renames hold it.
+fn install_engine_archive_tree(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    destination: &crate::infra::path_authority::PathRef,
+    resolved: &crate::infra::path_authority::ResolvedPath,
+    staging_dir: &mut crate::infra::fs::OwnedStagingDir,
+    prepare: impl FnOnce(
+        &crate::infra::fs::OwnedStagingDir,
+        &mut crate::infra::path_authority::EngineRootProbe,
+    ) -> Result<PreparedCatalogTree, Error>,
+) -> Result<(), Error> {
+    use crate::infra::path_authority::{
+        with_engine_root_probe, with_unlocked_engine_root_probe, PathOperation,
+    };
+    let operation = PathOperation::DownloadArchive;
+    let cancellation = CancellationToken::new();
+    let prepared = with_unlocked_engine_root_probe(
+        authority,
+        destination,
+        operation,
+        &cancellation,
+        |probe| prepare(staging_dir, probe),
+    )?;
+    let publication = with_engine_root_probe(
+        authority,
+        destination,
+        operation,
+        &cancellation,
         |authority, probe| {
-            authority.publish_catalog_install_with_probe(destination, resolved, staging_dir, probe)
+            authority.place_catalog_tree(destination, resolved, staging_dir, prepared, probe)
         },
+    )?;
+    let verified = with_unlocked_engine_root_probe(
+        authority,
+        destination,
+        operation,
+        &cancellation,
+        |probe| publication.verify(probe),
+    )?;
+    with_engine_root_probe(
+        authority,
+        destination,
+        operation,
+        &cancellation,
+        |authority, probe| authority.confirm_catalog_publication(&verified, probe),
     )
 }
 

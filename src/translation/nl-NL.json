@@ -2763,6 +2763,7 @@
     "Engines.Catalog.Note.Strongest": "De sterkste engine, het best voor het analyseren van je partijen.",
     "Engines.Empty.AddHint": "Voeg een engine toe om te beginnen",
     "Engines.Empty.NoInstalled": "Geen engines geïnstalleerd",
+    "Engines.Install.ForeignFolder": "De map “{{folder}}” in je enginemap bevat andere of gewijzigde bestanden, dus deze engine kan daar niet worden geïnstalleerd. Verplaats of verwijder die map en installeer de engine daarna opnieuw.",
     "Engines.InstallStockfish": "Stockfish installeren",
     "Engines.LoadError.Changed": "Deze enginemap is vervangen. Kies deze opnieuw of kies een andere in Instellingen.",
     "Engines.LoadError.InterruptedMove": "Het verplaatsen van een enginemap is onderbroken. ChessRiddle Studio maakt het bij de volgende start af.",

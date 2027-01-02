@@ -1432,16 +1432,21 @@ fn installed_engine_registration_reuses_id_and_refuses_invalid_paths_and_directo
     fs::write(&replacement, b"replacement").unwrap();
     fs::remove_file(root_path.join("engine")).unwrap();
     fs::rename(replacement, root_path.join("engine")).unwrap();
-    let entries_before_refusal = reopened.persistent.len();
-    let error = reopened
+    let entries_before = reopened.persistent.len();
+    let replaced = reopened
         .register_installed_engine_for_test(&root, "engine")
-        .expect_err("a replaced engine must not reuse its stored capability");
-    assert!(matches!(
-        error,
-        Error::Conflict(message)
-            if message == "persistent file changed; acquire a new capability"
-    ));
-    assert_eq!(reopened.persistent.len(), entries_before_refusal);
+        .unwrap();
+    assert_ne!(
+        first.id, replaced.id,
+        "a replaced engine must not reuse its stored capability"
+    );
+    assert_eq!(reopened.persistent.len(), entries_before + 1);
+    assert!(reopened
+        .resolve(first.path_ref(), PathOperation::EngineBinaryInspect, &[])
+        .is_err());
+    assert!(reopened
+        .resolve(replaced.path_ref(), PathOperation::EngineBinaryInspect, &[])
+        .is_ok());
 }
 
 #[test]

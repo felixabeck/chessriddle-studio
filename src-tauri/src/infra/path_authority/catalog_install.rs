@@ -1,7 +1,8 @@
 //! Native provenance for catalog trees. Records confer no path capability.
 use super::*;
 use crate::infra::fs::{
-    open_removal_directory_at, open_verified_directory, remove_entry_at, MAX_REMOVE_TREE_DEPTH,
+    open_removal_directory_at, open_removal_directory_at_with_access, open_verified_directory,
+    remove_entry_at, MAX_REMOVE_TREE_DEPTH,
 };
 
 const MAX_INVENTORY_ENTRIES: usize = 16_384;
@@ -217,6 +218,210 @@ impl MovedEntry {
             _ => false,
         }
     }
+}
+
+/// What an install finds at the folder its archive names.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CatalogAdoption {
+    /// The engine is there.
+    Present,
+    Absent,
+    /// The folder is there without the engine. Only the archive can tell whether the rest is the
+    /// engine's own.
+    Incomplete(IncompleteTree),
+}
+
+/// A folder without its engine, as an install found it before the download.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct IncompleteTree {
+    executable: PathBuf,
+    /// The records of the folder. Another install that completed it meanwhile has replaced them.
+    records: BTreeSet<String>,
+}
+
+/// The tree an install will record, read and synced before the authority is taken.
+pub(crate) struct PreparedCatalogTree {
+    inventory: Vec<ManagedEntry>,
+    completion: Option<Completion>,
+}
+
+/// The entries an installed folder gets back.
+struct Completion {
+    identity: Identity,
+    records: BTreeSet<String>,
+    /// Without the contents of a missing folder, which move with it. The executable is in the
+    /// last one: until it is there, the next install completes the folder.
+    missing: Vec<PathBuf>,
+}
+
+impl PreparedCatalogTree {
+    pub(crate) fn of_archive(
+        staging: &crate::infra::fs::OwnedStagingDir,
+        probe: &mut EngineRootProbe,
+    ) -> Result<Self, Error> {
+        let inventory = staged_inventory(staging)?;
+        probe.filesystem(crate::infra::fs::sync_staged_tree(staging))?;
+        Ok(Self {
+            inventory,
+            completion: None,
+        })
+    }
+
+    /// Compares the folder with its archive, whose signed digest names it. Everything in the
+    /// folder must be in the archive with the same content; otherwise it is refused untouched.
+    /// Like [`Self::of_archive`], it then brings the staged files to the disk.
+    pub(crate) fn completing(
+        resolved: &ResolvedPath,
+        staging: &crate::infra::fs::OwnedStagingDir,
+        incomplete: IncompleteTree,
+        probe: &mut EngineRootProbe,
+    ) -> Result<Self, Error> {
+        let root = resolved.parent().ok_or_else(invalid_record)?;
+        let leaf = resolved.leaf().ok_or_else(invalid_record)?;
+        let IncompleteTree {
+            executable,
+            records,
+        } = incomplete;
+        let (a, b) = probe
+            .filesystem(catalog_directory_identity(root, leaf))?
+            .ok_or_else(|| {
+                Error::Conflict("archive destination was removed concurrently".into())
+            })?;
+        let installed = probe
+            .filesystem(open_removal_directory_at(root, leaf, (a, b)))?
+            .into_file();
+        let foreign = || Error::ForeignEngineFolder(leaf.to_string_lossy().into_owned());
+        let present = by_path(inventory(&installed, a).map_err(|error| match error {
+            // A link or special file, which no archive installs.
+            Error::Conflict(_) => foreign(),
+            error => error,
+        })?)?;
+        let archive = by_path(staged_inventory(staging)?)?;
+        let own = present.iter().all(|(path, entry)| {
+            archive
+                .get(path)
+                .is_some_and(|expected| expected.sha256 == entry.sha256)
+        });
+        if !own {
+            return Err(foreign());
+        }
+        probe.filesystem(crate::infra::fs::sync_staged_tree(staging))?;
+        let in_folder = |path: &Path| path.as_os_str().is_empty() || present.contains_key(path);
+        let (mut missing, last): (Vec<_>, Vec<_>) = archive
+            .keys()
+            .filter(|path| !in_folder(path) && path.parent().is_some_and(in_folder))
+            .cloned()
+            .partition(|path| !executable.starts_with(path));
+        missing.extend(last);
+        let mut tree = archive;
+        tree.extend(present);
+        Ok(Self {
+            inventory: tree.into_values().collect(),
+            completion: Some(Completion {
+                identity: Identity { a, b },
+                records,
+                missing,
+            }),
+        })
+    }
+
+    fn entry(&self, path: &Path) -> Result<&ManagedEntry, Error> {
+        let path = NativePath::from_path(path);
+        self.inventory
+            .iter()
+            .find(|entry| entry.relative == path)
+            .ok_or_else(invalid_record)
+    }
+}
+
+/// Opens the folder below `root` that `path` is in. Folders of an installed tree must still be the
+/// ones that were compared with the archive; those of a staged tree are this install's own.
+fn open_parent_of(
+    root: &fs::File,
+    path: &Path,
+    compared: Option<&PreparedCatalogTree>,
+) -> Result<(fs::File, OsString), Error> {
+    let mut directory = root.try_clone()?;
+    let mut parent = PathBuf::new();
+    let components = relative_components(path);
+    let (name, parents) = components.split_last().ok_or_else(invalid_record)?;
+    for component in parents {
+        parent.push(component);
+        directory = match compared {
+            Some(tree) => {
+                let Identity { a, b } = tree.entry(&parent)?.identity;
+                open_removal_directory_at_with_access(&directory, component, (a, b), true)?
+                    .into_file()
+            }
+            None => crate::infra::fs::open_directory_at(&directory, component, true)?,
+        };
+    }
+    Ok((directory, name.clone()))
+}
+
+/// Moves the missing entries of a prepared completion out of the staged tree.
+fn restore_missing_entries(
+    installed: &fs::File,
+    staging: &crate::infra::fs::OwnedStagingDir,
+    missing: &[PathBuf],
+    tree: &PreparedCatalogTree,
+) -> Result<(), Error> {
+    for path in missing {
+        let (installed_parent, name) = open_parent_of(installed, path, Some(tree))?;
+        let (staged_parent, _) = open_parent_of(staging.directory()?, path, None)?;
+        let entry = tree.entry(path)?;
+        crate::infra::fs::install_staged_entry_at(
+            &staged_parent,
+            &name,
+            (entry.identity.a, entry.identity.b),
+            entry.directory,
+            &installed_parent,
+        )?;
+    }
+    Ok(())
+}
+
+fn staged_inventory(
+    staging: &crate::infra::fs::OwnedStagingDir,
+) -> Result<Vec<ManagedEntry>, Error> {
+    let (_, _, (device, _)) = staging.binding();
+    inventory(staging.directory()?, device)
+}
+
+fn by_path(entries: Vec<ManagedEntry>) -> Result<BTreeMap<PathBuf, ManagedEntry>, Error> {
+    entries
+        .into_iter()
+        .map(|entry| Ok((entry.relative.to_path()?, entry)))
+        .collect()
+}
+
+/// A tree in its place whose record still waits for the confirming read.
+pub(crate) struct CatalogPublication {
+    id: String,
+    record: CatalogInstall,
+    root: fs::File,
+}
+
+impl CatalogPublication {
+    /// Reads the published tree back and syncs the folder it is in. The authority may be free
+    /// meanwhile: the pending record keeps the tree from being used or collected.
+    pub(crate) fn verify(
+        self,
+        probe: &mut EngineRootProbe,
+    ) -> Result<VerifiedCatalogPublication, Error> {
+        if prove_catalog_install(&self.record, Some(&self.root), probe)? {
+            Ok(VerifiedCatalogPublication(self))
+        } else {
+            Err(unconfirmed_publication())
+        }
+    }
+}
+
+/// Only a tree that was read back can be confirmed.
+pub(crate) struct VerifiedCatalogPublication(CatalogPublication);
+
+fn unconfirmed_publication() -> Error {
+    Error::Conflict("catalog publication could not be confirmed".into())
 }
 
 fn invalid_record() -> Error {
@@ -575,7 +780,20 @@ fn entry_reaches(record: &CatalogInstall, entry: &StoredEntry) -> Result<Reachab
     )
 }
 
+#[cfg(test)]
+std::thread_local! {
+    /// Runs at the start of every inventory on this thread.
+    static INVENTORY_HOOK: std::cell::RefCell<Option<Box<dyn Fn()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 fn inventory(directory: &fs::File, root_device: u64) -> Result<Vec<ManagedEntry>, Error> {
+    #[cfg(test)]
+    INVENTORY_HOOK.with(|slot| {
+        if let Some(hook) = &*slot.borrow() {
+            hook();
+        }
+    });
     let mut entries = Vec::new();
     let mut bytes = 0;
     let mut buffer = vec![0; 64 * 1024];
@@ -670,6 +888,72 @@ fn walk(
         assert_entry_identity(directory, &entry.name, entry.identity, directory_entry)?;
     }
     Ok(())
+}
+
+/// Proves that the recorded tree is in its place, exactly as recorded, and syncs the folder it is
+/// in, because the process that renamed it may have stopped before its own sync. `false` means
+/// nothing is there.
+fn prove_catalog_install(
+    record: &CatalogInstall,
+    retained_root: Option<&fs::File>,
+    probe: &mut EngineRootProbe,
+) -> Result<bool, Error> {
+    (|| {
+        let opened_root;
+        let root = if let Some(root) = retained_root {
+            if probe.filesystem(opened_file_identity(root))?
+                != (record.root.identity.a, record.root.identity.b)
+            {
+                return Err(Error::Conflict("catalog publication root changed".into()));
+            }
+            root
+        } else {
+            opened_root = probe
+                .filesystem(open_verified_directory(
+                    &record.root.path.to_path()?,
+                    (record.root.identity.a, record.root.identity.b),
+                ))?
+                .into_file();
+            &opened_root
+        };
+        let leaf = relative_path(&record.destination)?;
+        let Some(identity) =
+            probe.filesystem(catalog_directory_identity(root, leaf.as_os_str()))?
+        else {
+            return Ok(false);
+        };
+        if identity != (record.identity.a, record.identity.b) {
+            return Err(unconfirmed_publication());
+        }
+        let directory = probe
+            .filesystem(open_removal_directory_at(root, leaf.as_os_str(), identity))?
+            .into_file();
+        let observed = inventory(&directory, record.root.identity.a)?;
+        if observed.len() != record.inventory.len()
+            || !observed
+                .iter()
+                .all(|entry| record.inventory.contains(entry))
+        {
+            return Err(unconfirmed_publication());
+        }
+        probe.filesystem(assert_entry_identity(
+            root,
+            leaf.as_os_str(),
+            identity,
+            true,
+        ))?;
+        // Recovery may observe a rename whose producer never reached its parent sync.
+        // Only after exact proof may this failure be described as applied uncertainty.
+        crate::infra::fs::sync_file(root).map_err(|error| {
+            log::warn!("catalog publication parent sync failed: {error}");
+            Error::CommittedDurabilityUncertain(crate::error::DurabilityStage::DirectoryInstall)
+        })?;
+        Ok(true)
+    })()
+    .map_err(|error| match error {
+        Error::ResourceLimit(_) | Error::CommittedDurabilityUncertain(_) => error,
+        _ => unconfirmed_publication(),
+    })
 }
 
 impl PathAuthority {
@@ -846,7 +1130,8 @@ impl PathAuthority {
         Ok(root)
     }
 
-    /// The single publication-state transition used by publication, adoption and collection.
+    /// Proof and confirmation in one step, for adoption, registration and collection. An install
+    /// takes them apart to leave the authority free during the proof.
     /// A failed proof retains the original pending fence and never gains deletion authority.
     fn confirm_catalog_install(
         &mut self,
@@ -870,69 +1155,14 @@ impl PathAuthority {
         if record.publication == Some(Publication::Confirmed) || record.cleaning {
             return Ok(true);
         }
-        let present = (|| {
-            let opened_root;
-            let root = if let Some(root) = retained_root {
-                if probe.filesystem(opened_file_identity(root))?
-                    != (record.root.identity.a, record.root.identity.b)
-                {
-                    return Err(Error::Conflict("catalog publication root changed".into()));
-                }
-                root
-            } else {
-                opened_root = probe
-                    .filesystem(open_verified_directory(
-                        &record.root.path.to_path()?,
-                        (record.root.identity.a, record.root.identity.b),
-                    ))?
-                    .into_file();
-                &opened_root
-            };
-            let leaf = relative_path(&record.destination)?;
-            let Some(identity) =
-                probe.filesystem(catalog_directory_identity(root, leaf.as_os_str()))?
-            else {
-                return Ok(false);
-            };
-            if identity != (record.identity.a, record.identity.b) {
-                return Err(Error::Conflict(
-                    "catalog publication could not be confirmed".into(),
-                ));
-            }
-            let directory = probe
-                .filesystem(open_removal_directory_at(root, leaf.as_os_str(), identity))?
-                .into_file();
-            let observed = inventory(&directory, record.root.identity.a)?;
-            if observed.len() != record.inventory.len()
-                || !observed
-                    .iter()
-                    .all(|entry| record.inventory.contains(entry))
-            {
-                return Err(Error::Conflict(
-                    "catalog publication could not be confirmed".into(),
-                ));
-            }
-            probe.filesystem(assert_entry_identity(
-                root,
-                leaf.as_os_str(),
-                identity,
-                true,
-            ))?;
-            // Recovery may observe a rename whose producer never reached its parent sync.
-            // Only after exact proof may this failure be described as applied uncertainty.
-            crate::infra::fs::sync_file(root).map_err(|error| {
-                log::warn!("catalog publication parent sync failed: {error}");
-                Error::CommittedDurabilityUncertain(crate::error::DurabilityStage::DirectoryInstall)
-            })?;
-            Ok(true)
-        })()
-        .map_err(|error| match error {
-            Error::ResourceLimit(_) | Error::CommittedDurabilityUncertain(_) => error,
-            _ => Error::Conflict("catalog publication could not be confirmed".into()),
-        })?;
-        if !present {
+        if !prove_catalog_install(&record, retained_root, probe)? {
             return Ok(false);
         }
+        self.store_catalog_confirmation(id)?;
+        Ok(true)
+    }
+
+    fn store_catalog_confirmation(&mut self, id: &str) -> Result<(), Error> {
         let previous = self.catalog_installs.clone();
         let mut records = previous.clone();
         records.get_mut(id).ok_or_else(invalid_record)?.publication = Some(Publication::Confirmed);
@@ -948,7 +1178,7 @@ impl PathAuthority {
                 crate::error::DurabilityStage::RegistryReplacement,
             ));
         }
-        Ok(true)
+        Ok(())
     }
 
     fn confirm_catalog_destination(
@@ -1063,18 +1293,50 @@ impl PathAuthority {
 
     /// Adoption is valid only when registration's own resolver finds the executable. An empty
     /// leaf holds nothing to preserve, so it is cleared for a fresh install. Any other tree without
-    /// the executable stays untouched and refuses, because it may hold foreign content.
-    /// When it clears the leaf, it replaces `resolved` with a fresh resolution of the absent
-    /// destination so the caller can publish through its retained parent.
+    /// the executable is incomplete and stays untouched until the archive proves its content.
+    /// So is a tree whose publication or completion was interrupted.
+    /// Unless the engine is present, `resolved` can stage beside the destination afterwards.
     pub(crate) fn adopt_catalog_archive_with_probe(
         &mut self,
         destination: &PathRef,
         resolved: &mut ResolvedPath,
         executable: &str,
         probe: &mut EngineRootProbe,
-    ) -> Result<bool, Error> {
-        if !self.confirm_catalog_archive_adoption_with_probe(destination, resolved, probe)? {
-            return Ok(false);
+    ) -> Result<CatalogAdoption, Error> {
+        let adoption = self.observe_catalog_adoption(destination, resolved, executable, probe)?;
+        if adoption != CatalogAdoption::Present {
+            let path = resolved.target().ok_or_else(invalid_record)?;
+            let leaf = path.file_name().ok_or_else(invalid_record)?.to_os_string();
+            let root = self.catalog_destination_root(destination, path)?;
+            let directory = probe.filesystem(engine_install_directory(&root))?;
+            resolved.stage_beside_archive(directory, leaf);
+        }
+        Ok(adoption)
+    }
+
+    fn observe_catalog_adoption(
+        &mut self,
+        destination: &PathRef,
+        resolved: &mut ResolvedPath,
+        executable: &str,
+        probe: &mut EngineRootProbe,
+    ) -> Result<CatalogAdoption, Error> {
+        match self.confirm_catalog_archive_adoption_with_probe(destination, resolved, probe) {
+            Ok(true) => {}
+            Ok(false) => return Ok(CatalogAdoption::Absent),
+            Err(error) => {
+                let unconfirmed = error.root_failure().is_none()
+                    && matches!(error.unlabelled(), Error::Conflict(_))
+                    && self.holds_unconfirmed_tree(destination, resolved)?;
+                if !unconfirmed {
+                    return Err(error);
+                }
+                log::warn!(
+                    "unconfirmed catalog install will be completed: {}",
+                    error.diagnostic()
+                );
+                return self.incomplete_tree(destination, resolved, executable);
+            }
         }
         let path = resolved.target().ok_or_else(invalid_record)?;
         let leaf = path.file_name().ok_or_else(invalid_record)?.to_os_string();
@@ -1086,7 +1348,7 @@ impl PathAuthority {
             &components,
             probe,
         ) {
-            Ok(found) if found.is_regular_file() => return Ok(true),
+            Ok(found) if found.is_regular_file() => return Ok(CatalogAdoption::Present),
             Ok(_) => {}
             // Same preservation as publication confirmation: only these outcomes outrank the refusal.
             Err(error)
@@ -1110,7 +1372,7 @@ impl PathAuthority {
         let directory = probe.filesystem(engine_install_directory(&root))?;
         let Some(identity) = probe.filesystem(catalog_directory_identity(&directory, &leaf))?
         else {
-            return Ok(false);
+            return Ok(CatalogAdoption::Absent);
         };
         let empty = {
             let tree = probe
@@ -1126,22 +1388,77 @@ impl PathAuthority {
                 .is_empty()
         };
         if !empty {
-            return Err(Error::Conflict(
-                "archive destination does not contain the expected engine".into(),
-            ));
+            return self.incomplete_tree(destination, resolved, executable);
         }
         resolved.release_directory();
         probe.filesystem(crate::infra::fs::remove_empty_directory_at(
             &directory, &leaf, identity,
         ))?;
-        let cleared = self.resolve_with_engine_probe(
-            destination,
-            PathOperation::DownloadArchive,
-            std::slice::from_ref(&leaf),
-            probe,
-        )?;
-        *resolved = cleared;
-        Ok(false)
+        Ok(CatalogAdoption::Absent)
+    }
+
+    fn incomplete_tree(
+        &self,
+        destination: &PathRef,
+        resolved: &ResolvedPath,
+        executable: &str,
+    ) -> Result<CatalogAdoption, Error> {
+        let path = resolved.target().ok_or_else(invalid_record)?;
+        let root = self.catalog_destination_root(destination, path)?;
+        Ok(CatalogAdoption::Incomplete(IncompleteTree {
+            executable: engine_relative_components(executable)?.iter().collect(),
+            records: self.record_ids_of(&root, path)?,
+        }))
+    }
+
+    fn record_ids_of(&self, root: &StoredEntry, path: &Path) -> Result<BTreeSet<String>, Error> {
+        let leaf = NativePath::from_path(Path::new(path.file_name().ok_or_else(invalid_record)?));
+        Ok(self
+            .records_of_destination(root, &leaf)
+            .map(|(id, _)| id.clone())
+            .collect())
+    }
+
+    /// Whether the folder at the destination is the very one an unconfirmed record names, so that
+    /// the archive can complete it. A replaced folder, a cleanup in progress or an engine folder
+    /// move keeps its refusal.
+    fn holds_unconfirmed_tree(
+        &self,
+        destination: &PathRef,
+        resolved: &ResolvedPath,
+    ) -> Result<bool, Error> {
+        let path = resolved.target().ok_or_else(invalid_record)?;
+        let root = self.catalog_destination_root(destination, path)?;
+        if self.is_engine_root_quiesced((root.identity.a, root.identity.b)) {
+            return Ok(false);
+        }
+        let leaf = path.file_name().ok_or_else(invalid_record)?;
+        let directory = engine_install_directory(&root)?;
+        let Some((a, b)) = catalog_directory_identity(&directory, leaf)? else {
+            return Ok(false);
+        };
+        let recorded_leaf = NativePath::from_path(Path::new(leaf));
+        let mut records = self
+            .records_of_destination(&root, &recorded_leaf)
+            .map(|(_, record)| record)
+            .peekable();
+        Ok(records.peek().is_some()
+            && records.all(|record| {
+                !record.cleaning
+                    && record.publication != Some(Publication::Confirmed)
+                    && record.identity == Identity { a, b }
+            }))
+    }
+
+    /// A replacement root at the same spelling is a different cleanup locator and does not count.
+    fn records_of_destination<'a>(
+        &'a self,
+        root: &'a StoredEntry,
+        destination: &'a NativePath,
+    ) -> impl Iterator<Item = (&'a String, &'a CatalogInstall)> {
+        self.catalog_installs.iter().filter(move |(_, record)| {
+            record.root.identity == root.identity && record.destination == *destination
+        })
     }
 
     /// Retain the root during the existing precheck, without consuming the terminal resolver's
@@ -1200,9 +1517,7 @@ impl PathAuthority {
         )? {
             Ok(())
         } else {
-            Err(Error::Conflict(
-                "catalog publication could not be confirmed".into(),
-            ))
+            Err(unconfirmed_publication())
         }
     }
 
@@ -1340,7 +1655,7 @@ impl PathAuthority {
         Ok(())
     }
 
-    /// Called under authority serialization on the existing blocking worker.
+    /// The whole install under one hold of the authority.
     #[cfg(test)]
     pub(crate) fn publish_catalog_install(
         &mut self,
@@ -1348,28 +1663,43 @@ impl PathAuthority {
         resolved: &ResolvedPath,
         staging: &mut crate::infra::fs::OwnedStagingDir,
     ) -> Result<(), Error> {
-        self.publish_catalog_install_with_probe(
-            destination,
-            resolved,
-            staging,
-            &mut EngineRootProbe::default(),
-        )
+        let probe = &mut EngineRootProbe::default();
+        let tree = PreparedCatalogTree::of_archive(staging, probe)?;
+        let publication = self.place_catalog_tree(destination, resolved, staging, tree, probe)?;
+        let verified = publication.verify(probe)?;
+        self.confirm_catalog_publication(&verified, probe)
     }
 
-    pub(crate) fn publish_catalog_install_with_probe(
+    /// Puts a prepared tree in its place under a durable pending record. The caller then verifies
+    /// the publication without the authority and confirms it.
+    pub(crate) fn place_catalog_tree(
         &mut self,
         destination: &PathRef,
         resolved: &ResolvedPath,
         staging: &mut crate::infra::fs::OwnedStagingDir,
+        tree: PreparedCatalogTree,
         probe: &mut EngineRootProbe,
-    ) -> Result<(), Error> {
+    ) -> Result<CatalogPublication, Error> {
         let path = resolved.target().ok_or_else(invalid_record)?;
-        if self.confirm_catalog_archive_adoption_with_probe(destination, resolved, probe)? {
+        let root = self.catalog_destination_root(destination, path)?;
+        if let Some(completion) = &tree.completion {
+            if self.record_ids_of(&root, path)? != completion.records {
+                return Err(Error::Conflict(
+                    "archive destination was completed concurrently".into(),
+                ));
+            }
+            // Refuses a tree whose cleanup has started.
+            self.protect_catalog_context(CatalogContext {
+                path,
+                recursive: false,
+                identity: None,
+                volume: Some(root.identity.a),
+            })?;
+        } else if self.confirm_catalog_archive_adoption_with_probe(destination, resolved, probe)? {
             return Err(Error::Conflict(
                 "directory target was created concurrently".into(),
             ));
         }
-        let root = self.catalog_destination_root(destination, path)?;
         if self.is_engine_root_quiesced((root.identity.a, root.identity.b)) {
             return Err(Error::Conflict("engine folder move is in progress".into()));
         }
@@ -1386,20 +1716,65 @@ impl PathAuthority {
             (a, b),
             true,
         ))?;
-        let identity = Identity { a, b };
-        let directory = staging.directory()?;
-        let mut record = CatalogInstall {
-            root: root.clone(),
-            destination: NativePath::from_path(Path::new(
-                path.file_name().ok_or_else(invalid_record)?,
-            )),
-            inventory: inventory(directory, identity.a)?,
+        let leaf = path.file_name().ok_or_else(invalid_record)?;
+        let installed = tree
+            .completion
+            .as_ref()
+            .map(|completion| {
+                let Identity { a, b } = completion.identity;
+                probe
+                    .filesystem(open_removal_directory_at_with_access(
+                        &root_directory,
+                        leaf,
+                        (a, b),
+                        true,
+                    ))
+                    .map(VerifiedDir::into_file)
+            })
+            .transpose()?;
+        let identity = tree
+            .completion
+            .as_ref()
+            .map_or(Identity { a, b }, |completion| completion.identity.clone());
+        let (id, record) = self.record_pending_install(CatalogInstall {
+            root,
+            destination: NativePath::from_path(Path::new(leaf)),
+            inventory: tree.inventory.clone(),
             publication: Some(Publication::Pending),
-            identity: identity.clone(),
+            identity,
             cleaning: false,
             preserved: false,
             users: BTreeSet::new(),
-        };
+        })?;
+        probe.filesystem(assert_entry_identity(
+            &root_directory,
+            source_leaf,
+            (a, b),
+            true,
+        ))?;
+        if let (Some(completion), Some(installed)) = (&tree.completion, &installed) {
+            probe.filesystem(restore_missing_entries(
+                installed,
+                staging,
+                &completion.missing,
+                &tree,
+            ))?;
+        } else {
+            probe.filesystem(resolved.atomic_install_download_dir(staging))?;
+        }
+        Ok(CatalogPublication {
+            id,
+            record,
+            root: root_directory,
+        })
+    }
+
+    /// Commits the pending record that owns a tree before the tree is touched. It takes the place
+    /// and the users of every earlier record of this destination.
+    fn record_pending_install(
+        &mut self,
+        mut record: CatalogInstall,
+    ) -> Result<(String, CatalogInstall), Error> {
         // A recursive resource may have been handed to a child before provenance existed.
         for ((used, a, b), sessions) in &self.catalog_uses {
             let binding = Identity { a: *a, b: *b };
@@ -1410,38 +1785,62 @@ impl PathAuthority {
             }
         }
         let mut records = self.catalog_installs.clone();
-        let mut replaced = Vec::new();
-        for (id, existing) in &records {
-            // A replacement root at this spelling is a different cleanup locator. Preserve its
-            // predecessor's exact binding even if the native root entry has been retired.
-            if existing.root.identity == record.root.identity
-                && existing.destination == record.destination
-            {
-                replaced.push(id.clone());
+        let mut users = BTreeSet::new();
+        for (id, existing) in self.records_of_destination(&record.root, &record.destination) {
+            if existing.cleaning {
+                return Err(Error::Conflict(
+                    "catalog install cleanup is in progress".into(),
+                ));
             }
+            users.extend(existing.users.iter().cloned());
+            records.remove(id);
         }
-        for id in replaced {
-            let existing = records.remove(&id).ok_or_else(invalid_record)?;
-            record.users.extend(existing.users);
-        }
+        record.users.extend(users);
         let id = Uuid::new_v4().to_string();
-        records.insert(id.clone(), record);
+        records.insert(id.clone(), record.clone());
         self.commit_catalog(records)?;
         self.catalog_protected.insert(id.clone());
-        probe.filesystem(assert_entry_identity(
-            &root_directory,
-            source_leaf,
-            (identity.a, identity.b),
-            true,
-        ))?;
-        probe.filesystem(resolved.atomic_install_download_dir(staging))?;
-        self.confirm_catalog_install_with_probe(&id, Some(&root_directory), probe)?;
-        if !self.confirm_catalog_destination(&root, path, Some(&root_directory), None, probe)? {
-            return Err(Error::Conflict(
-                "catalog publication could not be confirmed".into(),
-            ));
+        Ok((id, record))
+    }
+
+    /// Confirms a verified publication, unless its record or its folder changed since.
+    pub(crate) fn confirm_catalog_publication(
+        &mut self,
+        publication: &VerifiedCatalogPublication,
+        probe: &mut EngineRootProbe,
+    ) -> Result<(), Error> {
+        let CatalogPublication { id, record, root } = &publication.0;
+        if self.is_engine_root_quiesced((record.root.identity.a, record.root.identity.b)) {
+            return Err(Error::Conflict("engine folder move is in progress".into()));
         }
-        Ok(())
+        let current = self
+            .catalog_installs
+            .get(id)
+            .ok_or_else(unconfirmed_publication)?;
+        // A use may have been added, and a registration may have confirmed the tree already.
+        let expected = CatalogInstall {
+            users: current.users.clone(),
+            publication: current.publication.clone(),
+            ..record.clone()
+        };
+        if *current != expected {
+            return Err(unconfirmed_publication());
+        }
+        let confirmed = current.publication == Some(Publication::Confirmed);
+        let leaf = relative_path(&record.destination)?;
+        let identity = probe.filesystem(catalog_directory_identity(root, leaf.as_os_str()))?;
+        if identity != Some((record.identity.a, record.identity.b)) {
+            return Err(unconfirmed_publication());
+        }
+        if !confirmed {
+            self.store_catalog_confirmation(id)?;
+        }
+        let path = target(record)?;
+        if self.confirm_catalog_destination(&record.root, &path, Some(root), None, probe)? {
+            Ok(())
+        } else {
+            Err(unconfirmed_publication())
+        }
     }
 
     /// The caller must first prove sealed admission, drained operations and successful reaping.
@@ -1907,7 +2306,11 @@ mod tests {
                 .confirm_catalog_archive_adoption(self.handle.path_ref(), &resolved)
         }
 
-        fn adopt_archive(&mut self, name: &str, executable: &str) -> Result<bool, Error> {
+        fn adopt_archive(
+            &mut self,
+            name: &str,
+            executable: &str,
+        ) -> Result<CatalogAdoption, Error> {
             let mut resolved = self.authority.resolve(
                 self.handle.path_ref(),
                 PathOperation::DownloadArchive,
@@ -1919,6 +2322,47 @@ mod tests {
                 executable,
                 &mut EngineRootProbe::default(),
             )
+        }
+
+        /// What an install does after the download when the folder lacks its engine.
+        fn complete(&mut self, name: &str, stage: &mut StageFixture) -> Result<(), Error> {
+            let probe = &mut EngineRootProbe::default();
+            let destination = self.handle.path_ref().clone();
+            let mut resolved = self.authority.resolve(
+                &destination,
+                PathOperation::DownloadArchive,
+                &[OsString::from(name)],
+            )?;
+            let CatalogAdoption::Incomplete(incomplete) = self
+                .authority
+                .adopt_catalog_archive_with_probe(&destination, &mut resolved, "engine", probe)?
+            else {
+                panic!("the folder must lack its engine");
+            };
+            let tree = PreparedCatalogTree::completing(&resolved, &stage.owner, incomplete, probe)?;
+            let publication = self.authority.place_catalog_tree(
+                &destination,
+                &resolved,
+                &mut stage.owner,
+                tree,
+                probe,
+            )?;
+            let verified = publication.verify(probe)?;
+            self.authority.confirm_catalog_publication(&verified, probe)
+        }
+
+        /// The sessions the one record names as users.
+        fn users(&self) -> BTreeSet<String> {
+            let records: Vec<_> = self.authority.catalog_installs.values().collect();
+            assert_eq!(records.len(), 1);
+            records[0].users.clone()
+        }
+
+        /// Every path below an installed folder with its identity and content.
+        fn contents(&self, name: &str) -> Vec<ManagedEntry> {
+            let directory = open_tree(&self.root.join(name));
+            let (device, _) = opened_file_identity(&directory).unwrap();
+            inventory(&directory, device).unwrap()
         }
 
         fn engine(&mut self, name: &str) -> EngineHandle {
@@ -1999,27 +2443,597 @@ mod tests {
         }
     }
 
+    fn open_tree(path: &Path) -> fs::File {
+        let Identity { a, b } = identity(path).unwrap();
+        open_verified_directory(path, (a, b)).unwrap().into_file()
+    }
+
+    fn assert_foreign(result: Result<(), Error>) {
+        assert!(
+            matches!(&result, Err(Error::ForeignEngineFolder(_))),
+            "{result:?}"
+        );
+    }
+
+    /// Fails the n-th rename of a completion or publication.
+    struct RenameFault(std::cell::Cell<usize>);
+    impl AtomicDirInjector for RenameFault {
+        fn inject(&self, point: AtomicDirFaultPoint) -> std::io::Result<()> {
+            if point == AtomicDirFaultPoint::InstallRename {
+                let left = self.0.get();
+                self.0.set(left.saturating_sub(1));
+                if left == 1 {
+                    return Err(std::io::Error::other("rename fault"));
+                }
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_lost_executable_comes_back_and_the_other_files_stay() {
+        for lost in [&["engine"][..], &["engine", "data/network"]] {
+            for forgotten in [false, true] {
+                let mut f = Fixture::new();
+                f.install("managed");
+                // A recorded use keeps the record through a collection.
+                if !forgotten {
+                    f.use_engine("managed");
+                }
+                let users = f.users();
+                assert_eq!(users.is_empty(), forgotten);
+                let before = f.contents("managed");
+                for path in lost {
+                    let path = f.root.join("managed").join(path);
+                    if path.is_dir() {
+                        fs::remove_dir(path).unwrap();
+                    } else {
+                        fs::remove_file(path).unwrap();
+                    }
+                }
+                let kept = f.contents("managed");
+                f.reopen();
+                f.reconcile(vec![], true).unwrap();
+                assert_eq!(f.authority.catalog_installs.is_empty(), forgotten);
+                let mut stage = f.stage();
+                f.complete("managed", &mut stage).unwrap();
+                let after = f.contents("managed");
+                assert_eq!(after.len(), before.len());
+                assert!(kept.iter().all(|entry| after.contains(entry)), "{lost:?}");
+                assert_eq!(
+                    fs::read(f.root.join("managed/engine")).unwrap(),
+                    b"managed engine"
+                );
+                assert_eq!(
+                    fs::read(f.root.join("managed/data/network")).unwrap(),
+                    b"managed network"
+                );
+                f.reopen();
+                let record = f.authority.catalog_installs.values().next().unwrap();
+                assert_eq!(f.authority.catalog_installs.len(), 1);
+                assert_eq!(record.publication, Some(Publication::Confirmed));
+                assert_eq!(record.inventory.len(), after.len());
+                assert!(after.iter().all(|entry| record.inventory.contains(entry)));
+                assert_eq!(record.users, users, "{lost:?} {forgotten}");
+                f.engine("managed");
+            }
+        }
+    }
+
+    #[test]
+    fn a_folder_with_anything_else_in_it_is_refused_untouched() {
+        for change in [
+            "addition",
+            "edit",
+            "folder for a file",
+            "addition in a folder",
+        ] {
+            for forgotten in [false, true] {
+                let mut f = Fixture::new();
+                f.install("managed");
+                let tree = f.root.join("managed");
+                fs::remove_file(tree.join("engine")).unwrap();
+                match change {
+                    "addition" => fs::write(tree.join("notes"), b"mine").unwrap(),
+                    "edit" => fs::write(tree.join("data/network"), b"edited").unwrap(),
+                    "folder for a file" => fs::create_dir(tree.join("engine")).unwrap(),
+                    _ => fs::write(tree.join("data/notes"), b"mine").unwrap(),
+                }
+                if forgotten {
+                    f.authority.catalog_installs.clear();
+                }
+                let before = f.contents("managed");
+                let records = f.authority.catalog_installs.clone();
+                let mut stage = f.stage();
+                assert_foreign(f.complete("managed", &mut stage));
+                assert_eq!(f.contents("managed"), before, "{change}");
+                assert_eq!(f.authority.catalog_installs, records, "{change}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_interrupted_completion_is_finished_by_the_next_install() {
+        let _reset = DirFaultReset;
+        // The folder moves first and the executable last.
+        for (failing, network_is_back, used) in [
+            (1, false, false),
+            (1, false, true),
+            (2, true, false),
+            (2, true, true),
+        ] {
+            let mut f = Fixture::new();
+            f.install("managed");
+            if used {
+                f.use_engine("managed");
+            }
+            let users = f.users();
+            assert_eq!(users.is_empty(), !used);
+            fs::remove_file(f.root.join("managed/engine")).unwrap();
+            fs::remove_dir_all(f.root.join("managed/data")).unwrap();
+            // Something of the archive has to be left, or the folder counts as empty.
+            let mut stage = f.stage();
+            fs::write(stage.path().join("licence"), b"licence").unwrap();
+            fs::write(f.root.join("managed/licence"), b"licence").unwrap();
+            set_test_atomic_dir_injector(Some(Box::new(RenameFault(std::cell::Cell::new(
+                failing,
+            )))));
+            f.complete("managed", &mut stage).unwrap_err();
+            set_test_atomic_dir_injector(None);
+            assert!(!f.root.join("managed/engine").exists());
+            assert_eq!(
+                f.root.join("managed/data/network").exists(),
+                network_is_back
+            );
+            drop(stage);
+
+            f.reopen();
+            f.reconcile(vec![], true).unwrap();
+            let record = f.authority.catalog_installs.values().next().unwrap();
+            assert_eq!(record.publication, Some(Publication::Pending));
+            assert_eq!(record.users, users);
+            let mut stage = f.stage();
+            fs::write(stage.path().join("licence"), b"licence").unwrap();
+            f.complete("managed", &mut stage).unwrap();
+            let record = f.authority.catalog_installs.values().next().unwrap();
+            assert_eq!(f.authority.catalog_installs.len(), 1);
+            assert_eq!(record.publication, Some(Publication::Confirmed));
+            assert_eq!(record.users, users);
+            f.engine("managed");
+        }
+    }
+
+    #[test]
+    fn an_unconfirmed_tree_is_completed_only_in_its_own_folder_and_without_changes() {
+        for case in ["lost", "restored", "edited", "replaced folder"] {
+            let mut f = Fixture::new();
+            f.pending_install("managed");
+            let tree = f.root.join("managed");
+            match case {
+                "lost" => fs::remove_file(tree.join("engine")).unwrap(),
+                "restored" => {
+                    fs::rename(tree.join("engine"), f.root.join("quarantine")).unwrap();
+                    fs::write(tree.join("engine"), b"managed engine").unwrap();
+                }
+                "edited" => fs::write(tree.join("engine"), b"edited").unwrap(),
+                _ => {
+                    fs::rename(&tree, f.root.join("original")).unwrap();
+                    fs::create_dir(&tree).unwrap();
+                    fs::write(tree.join("engine"), b"managed engine").unwrap();
+                }
+            }
+            let mut stage = f.stage();
+            let result = f.complete("managed", &mut stage);
+            match case {
+                "lost" | "restored" => {
+                    result.unwrap();
+                    f.engine("managed");
+                }
+                "edited" => assert_foreign(result),
+                _ => assert!(matches!(result, Err(Error::Conflict(_))), "{result:?}"),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tree_whose_cleanup_started_is_not_completed() {
+        use crate::infra::fs::{scoped_test_removal_injector, RemovalFault, RemovalFaultPoint};
+        let mut f = Fixture::new();
+        f.install("managed");
+        f.reopen();
+        let guard = scoped_test_removal_injector(Arc::new(RemovalFault(
+            RemovalFaultPoint::AfterEntryRemoved,
+        )));
+        f.reconcile(vec![], true).unwrap_err();
+        drop(guard);
+        let before = f.contents("managed");
+        let mut stage = f.stage();
+        let result = f.complete("managed", &mut stage);
+        assert!(matches!(result, Err(Error::Conflict(_))), "{result:?}");
+        assert_eq!(f.contents("managed"), before);
+    }
+
+    struct InventoryHookReset;
+    impl Drop for InventoryHookReset {
+        fn drop(&mut self) {
+            INVENTORY_HOOK.with(|slot| *slot.borrow_mut() = None);
+        }
+    }
+    fn on_every_inventory(hook: impl Fn() + 'static) -> InventoryHookReset {
+        INVENTORY_HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+        InventoryHookReset
+    }
+
+    /// A fixture's authority behind the shared lock, with a resolved destination.
+    fn shared_install(
+        f: Fixture,
+        adopt: bool,
+    ) -> (
+        tempfile::TempDir,
+        PathBuf,
+        PathRef,
+        ResolvedPath,
+        SharedPathAuthority,
+        Option<IncompleteTree>,
+    ) {
+        let Fixture {
+            temp,
+            root,
+            handle,
+            mut authority,
+        } = f;
+        let destination = handle.path_ref().clone();
+        let mut resolved = authority
+            .resolve(
+                &destination,
+                PathOperation::DownloadArchive,
+                &["managed".into()],
+            )
+            .unwrap();
+        let mut incomplete = None;
+        if adopt {
+            let adoption = authority
+                .adopt_catalog_archive_with_probe(
+                    &destination,
+                    &mut resolved,
+                    "engine",
+                    &mut EngineRootProbe::default(),
+                )
+                .unwrap();
+            if let CatalogAdoption::Incomplete(tree) = adoption {
+                incomplete = Some(tree);
+            }
+        }
+        (
+            temp,
+            root,
+            destination,
+            resolved,
+            SharedPathAuthority::installed(authority),
+            incomplete,
+        )
+    }
+
+    #[test]
+    fn other_commands_get_the_authority_while_an_install_reads_its_files() {
+        for completes in [false, true] {
+            let mut f = Fixture::new();
+            if completes {
+                f.install("managed");
+                fs::remove_file(f.root.join("managed/engine")).unwrap();
+            }
+            let mut stage = f.stage();
+            let (_temp, root, destination, resolved, authority, incomplete) =
+                shared_install(f, completes);
+            let reads = std::rc::Rc::new(std::cell::Cell::new(0));
+            let hook = on_every_inventory({
+                let (authority, reads) = (authority.clone(), reads.clone());
+                move || {
+                    reads.set(reads.get() + 1);
+                    let authority = authority.clone();
+                    let (done, finished) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        authority.with_mut(|_| ()).unwrap();
+                        let _ = done.send(());
+                    });
+                    finished
+                        .recv_timeout(Duration::from_secs(10))
+                        .expect("the install holds the authority while it reads its files");
+                }
+            });
+            if let Some(incomplete) = incomplete {
+                crate::fs::complete_engine_archive_tree(
+                    &authority,
+                    &destination,
+                    &resolved,
+                    &mut stage.owner,
+                    incomplete,
+                )
+            } else {
+                crate::fs::publish_engine_archive_tree(
+                    &authority,
+                    &destination,
+                    &resolved,
+                    &mut stage.owner,
+                )
+            }
+            .unwrap();
+            drop(hook);
+            assert_eq!(reads.get(), if completes { 3 } else { 2 });
+            assert!(root.join("managed/engine").exists());
+        }
+    }
+
+    #[test]
+    fn a_change_between_publication_and_confirmation_stays_refused() {
+        for change in [
+            "content",
+            "folder",
+            "folder after the read",
+            "folder move",
+            "confirmed",
+        ] {
+            let mut f = Fixture::new();
+            let mut stage = f.stage();
+            let probe = &mut EngineRootProbe::default();
+            let destination = f.handle.path_ref().clone();
+            let resolved = f
+                .authority
+                .resolve(
+                    &destination,
+                    PathOperation::DownloadArchive,
+                    &["managed".into()],
+                )
+                .unwrap();
+            let tree = PreparedCatalogTree::of_archive(&stage.owner, probe).unwrap();
+            let publication = f
+                .authority
+                .place_catalog_tree(&destination, &resolved, &mut stage.owner, tree, probe)
+                .unwrap();
+            // No command may use the tree before it is confirmed, and no cleanup may take it.
+            f.authority.collect_catalog_installs().unwrap();
+            assert!(f.root.join("managed/engine").exists());
+            let replace_folder = || {
+                fs::rename(f.root.join("managed"), f.root.join("original")).unwrap();
+                fs::create_dir(f.root.join("managed")).unwrap();
+            };
+            match change {
+                "content" => fs::write(f.root.join("managed/engine"), b"changed").unwrap(),
+                "folder" => replace_folder(),
+                _ => {}
+            }
+            let verified = match change {
+                "content" | "folder" => {
+                    let refused = publication.verify(probe).err();
+                    assert!(matches!(refused, Some(Error::Conflict(_))), "{refused:?}");
+                    let record = f.authority.catalog_installs.values().next().unwrap();
+                    assert_eq!(record.publication, Some(Publication::Pending));
+                    continue;
+                }
+                _ => publication.verify(probe).unwrap(),
+            };
+            let mut moving = None;
+            match change {
+                "folder after the read" => replace_folder(),
+                "folder move" => {
+                    let record = f.authority.catalog_installs.values().next().unwrap();
+                    let root = (record.root.identity.a, record.root.identity.b);
+                    moving = Some(f.authority.quiesce_engine_root(root));
+                }
+                _ => {
+                    f.engine("managed");
+                }
+            }
+            let confirmed = f.authority.confirm_catalog_publication(&verified, probe);
+            drop(moving);
+            let record = f.authority.catalog_installs.values().next().unwrap();
+            if change == "confirmed" {
+                confirmed.unwrap();
+                assert_eq!(record.publication, Some(Publication::Confirmed));
+            } else {
+                assert!(
+                    matches!(confirmed, Err(Error::Conflict(_))),
+                    "{confirmed:?}"
+                );
+                assert_eq!(record.publication, Some(Publication::Pending));
+            }
+        }
+    }
+
+    #[test]
+    fn a_completion_that_lost_a_race_leaves_the_winner_and_its_record() {
+        // The loser compares the folder before or after the winner gave it the engine back.
+        for compared_late in [false, true] {
+            for recorded in [false, true] {
+                let mut f = Fixture::new();
+                f.install("managed");
+                fs::remove_file(f.root.join("managed/engine")).unwrap();
+                if !recorded {
+                    f.reopen();
+                    f.reconcile(vec![], true).unwrap();
+                    assert!(f.authority.catalog_installs.is_empty());
+                }
+                let probe = &mut EngineRootProbe::default();
+                let destination = f.handle.path_ref().clone();
+                let mut resolved = f
+                    .authority
+                    .resolve(
+                        &destination,
+                        PathOperation::DownloadArchive,
+                        &["managed".into()],
+                    )
+                    .unwrap();
+                let adoption = f
+                    .authority
+                    .adopt_catalog_archive_with_probe(&destination, &mut resolved, "engine", probe)
+                    .unwrap();
+                let CatalogAdoption::Incomplete(incomplete) = adoption else {
+                    panic!("the folder must lack its engine");
+                };
+                let mut late = f.stage();
+                let mut winner = f.stage();
+                let compare = |incomplete, probe: &mut EngineRootProbe| {
+                    PreparedCatalogTree::completing(&resolved, &late.owner, incomplete, probe)
+                        .unwrap()
+                };
+                let tree = if compared_late {
+                    f.complete("managed", &mut winner).unwrap();
+                    compare(incomplete, probe)
+                } else {
+                    let tree = compare(incomplete, probe);
+                    f.complete("managed", &mut winner).unwrap();
+                    tree
+                };
+                let before = f.contents("managed");
+                let records = f.authority.catalog_installs.clone();
+                let result = f.authority.place_catalog_tree(
+                    &destination,
+                    &resolved,
+                    &mut late.owner,
+                    tree,
+                    probe,
+                );
+                assert!(matches!(result.err(), Some(Error::Conflict(_))));
+                assert_eq!(f.contents("managed"), before);
+                assert_eq!(f.authority.catalog_installs, records);
+                f.engine("managed");
+            }
+        }
+    }
+
+    #[test]
+    fn a_staged_entry_never_replaces_an_installed_one() {
+        let f = Fixture::new();
+        let stage = f.stage();
+        let root = open_tree(&f.root);
+        for (name, is_dir) in [("engine", false), ("data", true)] {
+            fs::create_dir_all(f.root.join("data")).unwrap();
+            fs::write(f.root.join("data/mine"), b"mine").unwrap();
+            fs::write(f.root.join("engine"), b"mine").unwrap();
+            let Identity { a, b } = identity(&stage.path().join(name)).unwrap();
+            let result = crate::infra::fs::install_staged_entry_at(
+                stage.owner.directory().unwrap(),
+                OsStr::new(name),
+                (a, b),
+                is_dir,
+                &root,
+            );
+            assert!(matches!(result, Err(Error::Conflict(_))), "{result:?}");
+            assert_eq!(fs::read(f.root.join("engine")).unwrap(), b"mine");
+            assert_eq!(fs::read(f.root.join("data/mine")).unwrap(), b"mine");
+            assert!(stage.path().join(name).exists());
+        }
+    }
+
+    #[test]
+    fn a_staged_tree_is_synced_before_anything_is_recorded_or_moved() {
+        let _reset = DirFaultReset;
+        for completes in [false, true] {
+            let mut f = Fixture::new();
+            if completes {
+                f.install("managed");
+                fs::remove_file(f.root.join("managed/engine")).unwrap();
+            }
+            let records = f.authority.catalog_installs.clone();
+            let mut stage = f.stage();
+            set_test_atomic_dir_injector(Some(Box::new(DirFault(AtomicDirFaultPoint::StagedSync))));
+            let result = if completes {
+                f.complete("managed", &mut stage)
+            } else {
+                f.publish_stage("managed", &mut stage)
+            };
+            set_test_atomic_dir_injector(None);
+            assert!(matches!(result, Err(Error::Io(_))), "{result:?}");
+            assert_eq!(f.authority.catalog_installs, records);
+            assert!(!f.root.join("managed/engine").exists());
+        }
+    }
+
+    #[test]
+    fn a_folder_that_goes_away_before_the_adoption_is_installed_anew() {
+        let mut f = Fixture::new();
+        f.install("managed");
+        let destination = f.handle.path_ref().clone();
+        let mut resolved = f
+            .authority
+            .resolve(
+                &destination,
+                PathOperation::DownloadArchive,
+                &["managed".into()],
+            )
+            .unwrap();
+        // Windows keeps a folder whose handle is still open.
+        #[cfg(windows)]
+        resolved.release_directory();
+        fs::remove_dir_all(f.root.join("managed")).unwrap();
+        let adoption = f
+            .authority
+            .adopt_catalog_archive_with_probe(
+                &destination,
+                &mut resolved,
+                "engine",
+                &mut EngineRootProbe::default(),
+            )
+            .unwrap();
+        assert_eq!(adoption, CatalogAdoption::Absent);
+        resolved
+            .create_archive_staging(crate::infra::fs::NewEntryAccess::Private)
+            .unwrap();
+    }
+
+    #[test]
+    fn an_unconfirmed_tree_is_not_completed_during_a_folder_move() {
+        let mut f = Fixture::new();
+        f.pending_install("managed");
+        fs::remove_file(f.root.join("managed/engine")).unwrap();
+        let destination = f.handle.path_ref().clone();
+        let mut resolved = f
+            .authority
+            .resolve(
+                &destination,
+                PathOperation::DownloadArchive,
+                &["managed".into()],
+            )
+            .unwrap();
+        let root = identity(&f.root).unwrap();
+        let _moving = f.authority.quiesce_engine_root((root.a, root.b));
+        let result = f.authority.adopt_catalog_archive_with_probe(
+            &destination,
+            &mut resolved,
+            "engine",
+            &mut EngineRootProbe::default(),
+        );
+        assert!(matches!(result, Err(Error::Conflict(_))), "{result:?}");
+    }
+
     #[test]
     fn archive_adoption_requires_the_executable_of_a_published_tree() {
         let mut f = Fixture::new();
         f.install("managed");
-        assert!(f.adopt_archive("managed", "engine").unwrap());
-        assert!(!f.adopt_archive("missing", "engine").unwrap());
+        assert_eq!(
+            f.adopt_archive("managed", "engine").unwrap(),
+            CatalogAdoption::Present
+        );
+        assert_eq!(
+            f.adopt_archive("missing", "engine").unwrap(),
+            CatalogAdoption::Absent
+        );
         assert!(matches!(
-            f.adopt_archive("managed", "absent"),
-            Err(Error::Conflict(_))
+            f.adopt_archive("managed", "absent").unwrap(),
+            CatalogAdoption::Incomplete(_)
         ));
         assert_eq!(
             fs::read(f.root.join("managed/engine")).unwrap(),
             b"managed engine"
         );
         assert!(matches!(
-            f.adopt_archive("managed", "data"),
-            Err(Error::Conflict(_))
+            f.adopt_archive("managed", "data").unwrap(),
+            CatalogAdoption::Incomplete(_)
         ));
         assert!(matches!(
-            f.adopt_archive("managed", "engine/child"),
-            Err(Error::Conflict(_))
+            f.adopt_archive("managed", "engine/child").unwrap(),
+            CatalogAdoption::Incomplete(_)
         ));
         assert_eq!(
             fs::read(f.root.join("managed/engine")).unwrap(),
@@ -2033,7 +3047,10 @@ mod tests {
         f.install("managed");
         fs::remove_file(f.root.join("managed/engine")).unwrap();
         fs::remove_dir_all(f.root.join("managed/data")).unwrap();
-        assert!(!f.adopt_archive("managed", "engine").unwrap());
+        assert_eq!(
+            f.adopt_archive("managed", "engine").unwrap(),
+            CatalogAdoption::Absent
+        );
         assert!(!f.root.join("managed").exists());
         let mut stage = f.stage();
         f.publish_stage("managed", &mut stage).unwrap();
@@ -2053,10 +3070,8 @@ mod tests {
         fs::write(f.root.join("foreign-engine"), b"foreign engine").unwrap();
         let executable = directory.join("engine");
         std::os::unix::fs::symlink(f.root.join("foreign-engine"), &executable).unwrap();
-        assert!(matches!(
-            f.adopt_archive("engine.tar.gz-digest", "engine"),
-            Err(Error::Conflict(_))
-        ));
+        let mut stage = f.stage();
+        assert_foreign(f.complete("engine.tar.gz-digest", &mut stage));
         assert!(fs::symlink_metadata(&executable)
             .unwrap()
             .file_type()

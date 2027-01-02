@@ -338,6 +338,10 @@ pub struct ErrorPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub missing_entry: Option<bool>,
+    /// The name of the folder that keeps a catalog engine from being installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub foreign_engine_folder: Option<String>,
 }
 
 /// Why a native database (ChessBase or SCID) or a ChessBase archive could not be imported. The
@@ -623,6 +627,10 @@ pub enum Error {
     /// The program file of an engine is no longer the file that was chosen.
     #[error("Engine program unavailable: {0}")]
     EngineProgram(#[source] Box<Error>),
+
+    /// The folder a catalog engine is installed to holds something its archive does not.
+    #[error("Engine folder holds other files: {0}")]
+    ForeignEngineFolder(String),
 
     #[error("Progress lease is stale, cleared, or expired")]
     StaleProgressLease,
@@ -987,6 +995,7 @@ impl Error {
             | Self::NotHumanTurn
             | Self::NotEngineTurn
             | Self::Conflict(_)
+            | Self::ForeignEngineFolder(_)
             | Self::StaleProgressLease => ErrorCategory::Conflict,
             Self::ResourceLimit(_) => ErrorCategory::ResourceLimit,
             Self::OAuthFailure(_) | Self::OAuthAccountMismatch => ErrorCategory::Authentication,
@@ -1572,6 +1581,10 @@ impl Error {
             players_faced_each_other: matches!(self.unlabelled(), Self::PlayersFacedEachOther)
                 .then_some(true),
             missing_entry: self.unlabelled().is_missing_entry().then_some(true),
+            foreign_engine_folder: match self.unlabelled() {
+                Self::ForeignEngineFolder(folder) => Some(folder.clone()),
+                _ => None,
+            },
         }
     }
 }
@@ -1607,6 +1620,19 @@ mod chessbase_tests {
         }
         let other = serde_json::to_value(Error::Conflict("other".into()))?;
         assert!(other.get("playersFacedEachOther").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_foreign_engine_folder_is_named() -> Result<(), serde_json::Error> {
+        let foreign = || Error::ForeignEngineFolder("engine.zip-digest".into());
+        for error in [foreign(), Error::Shared(std::sync::Arc::new(foreign()))] {
+            let payload = serde_json::to_value(error)?;
+            assert_eq!(payload["category"], "conflict");
+            assert_eq!(payload["foreignEngineFolder"], "engine.zip-digest");
+        }
+        let other = serde_json::to_value(Error::Conflict("other".into()))?;
+        assert!(other.get("foreignEngineFolder").is_none());
         Ok(())
     }
 

@@ -2763,6 +2763,7 @@
     "Engines.Catalog.Note.Strongest": "Den sterkeste motoren, best for å analysere partiene dine.",
     "Engines.Empty.AddHint": "Legg til en motor for å komme i gang",
     "Engines.Empty.NoInstalled": "Ingen motorer installert",
+    "Engines.Install.ForeignFolder": "Mappen «{{folder}}» i motormappen din inneholder andre eller endrede filer, så denne motoren kan ikke installeres der. Flytt eller slett mappen, og installer motoren på nytt.",
     "Engines.InstallStockfish": "Installer Stockfish",
     "Engines.LoadError.Changed": "Denne motormappen er erstattet. Velg den på nytt eller velg en annen i Innstillinger.",
     "Engines.LoadError.InterruptedMove": "Flyttingen av motormappen ble avbrutt. ChessRiddle Studio fullfører den ved neste oppstart.",

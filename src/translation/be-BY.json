@@ -2997,6 +2997,7 @@
     "Engines.Catalog.Note.Strongest": "Самы моцны рухавік, найлепш падыходзіць для аналізу вашых партый.",
     "Engines.Empty.AddHint": "Дадайце рухавік, каб пачаць",
     "Engines.Empty.NoInstalled": "Няма ўсталяваных рухавікоў",
+    "Engines.Install.ForeignFolder": "Папка «{{folder}}» у вашай папцы рухавікоў змяшчае іншыя або змененыя файлы, таму гэты рухавік нельга ўсталяваць туды. Перамясціце або выдаліце гэту папку, а потым усталюйце рухавік зноў.",
     "Engines.InstallStockfish": "Усталяваць Stockfish",
     "Engines.LoadError.Changed": "Гэту папку рухавікоў замянілі. Выберыце яе зноў або выберыце іншую ў наладах.",
     "Engines.LoadError.InterruptedMove": "Перанос папкі рухавікоў быў перарваны. ChessRiddle Studio завершыць яго пры наступным запуску.",

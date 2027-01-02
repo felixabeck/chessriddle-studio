@@ -2763,6 +2763,7 @@
     "Engines.Catalog.Note.Strongest": "The strongest engine, best for analyzing your games.",
     "Engines.Empty.AddHint": "Add an engine to get started",
     "Engines.Empty.NoInstalled": "No engines installed",
+    "Engines.Install.ForeignFolder": "The folder “{{folder}}” in your engine folder holds other or changed files, so this engine cannot be installed there. Move or delete that folder, then install the engine again.",
     "Engines.InstallStockfish": "Install Stockfish",
     "Engines.LoadError.Changed": "This engine folder was replaced. Choose it again or choose another in Settings.",
     "Engines.LoadError.InterruptedMove": "An engine folder move was interrupted. ChessRiddle Studio will finish it on the next start.",

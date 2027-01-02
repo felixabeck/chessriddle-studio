@@ -2646,6 +2646,7 @@
     "Engines.Catalog.Note.Strongest": "Mesin terkuat, paling baik untuk menganalisis partai Anda.",
     "Engines.Empty.AddHint": "Tambahkan mesin untuk memulai",
     "Engines.Empty.NoInstalled": "Tidak ada mesin terpasang",
+    "Engines.Install.ForeignFolder": "Folder “{{folder}}” di folder mesin Anda berisi berkas lain atau berkas yang diubah, sehingga mesin ini tidak dapat dipasang di sana. Pindahkan atau hapus folder itu, lalu pasang mesin lagi.",
     "Engines.InstallStockfish": "Pasang Stockfish",
     "Engines.LoadError.Changed": "Folder mesin ini telah diganti. Pilih lagi atau pilih yang lain di Pengaturan.",
     "Engines.LoadError.InterruptedMove": "Pemindahan folder mesin terhenti. ChessRiddle Studio akan menyelesaikannya saat dimulai berikutnya.",

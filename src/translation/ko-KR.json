@@ -2646,6 +2646,7 @@
     "Engines.Catalog.Note.Strongest": "가장 강한 엔진으로, 내 대국 분석에 가장 좋습니다.",
     "Engines.Empty.AddHint": "시작하려면 엔진을 추가하세요",
     "Engines.Empty.NoInstalled": "설치된 엔진 없음",
+    "Engines.Install.ForeignFolder": "엔진 폴더 안의 “{{folder}}” 폴더에 다른 파일이나 변경된 파일이 있어 이 엔진을 그곳에 설치할 수 없습니다. 그 폴더를 옮기거나 삭제한 다음 엔진을 다시 설치하세요.",
     "Engines.InstallStockfish": "Stockfish 설치",
     "Engines.LoadError.Changed": "이 엔진 폴더가 교체되었습니다. 설정에서 다시 선택하거나 다른 폴더를 선택하세요.",
     "Engines.LoadError.InterruptedMove": "엔진 폴더 이동이 중단되었습니다. ChessRiddle Studio가 다음 시작 시 완료합니다.",

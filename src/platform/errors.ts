@@ -45,6 +45,7 @@ export type AppError = {
     pgnBatch?: PgnBatchRefusal;
     playersFacedEachOther?: true;
     missingEntry?: true;
+    foreignEngineFolder?: string;
     /** `message` is finished copy in the player's language: it is shown as it is, and nothing replaces it. */
     translated?: true;
 };
@@ -273,6 +274,29 @@ function classify(source: string): AppErrorCategory {
     return "unexpected";
 }
 
+/** Payload fields that count only when exactly `true`, and those that are copied as they are. */
+const PAYLOAD_FLAGS = [
+    "nameTaken",
+    "folderNotEmpty",
+    "crossDevice",
+    "databaseAdmission",
+    "databaseBusy",
+    "databaseDiskFull",
+    "chessBaseDatabase",
+    "engineProgramUnavailable",
+    "playersFacedEachOther",
+    "missingEntry",
+] as const satisfies readonly (keyof AppError & keyof ErrorPayload)[];
+const PAYLOAD_DETAILS = [
+    "databaseImport",
+    "openingBook",
+    "engineResource",
+    "rootFailure",
+    "folderSwitch",
+    "pgnBatch",
+    "foreignEngineFolder",
+] as const satisfies readonly (keyof AppError & keyof ErrorPayload)[];
+
 export function normalizeError(error: unknown): AppError {
     if (isErrorPayload(error)) {
         const rejection = error.remoteHttpRejection;
@@ -280,17 +304,12 @@ export function normalizeError(error: unknown): AppError {
             category: BACKEND_CATEGORY[error.category],
             backendCategory: error.category,
             message: redact(error.message),
-            ...(error.nameTaken === true ? { nameTaken: true } : {}),
-            ...(error.folderNotEmpty === true ? { folderNotEmpty: true } : {}),
-            ...(error.crossDevice === true ? { crossDevice: true } : {}),
-            ...(error.databaseAdmission === true ? { databaseAdmission: true } : {}),
-            ...(error.databaseBusy === true ? { databaseBusy: true } : {}),
-            ...(error.databaseDiskFull === true ? { databaseDiskFull: true } : {}),
-            ...(error.chessBaseDatabase === true ? { chessBaseDatabase: true } : {}),
-            ...(error.databaseImport == null ? {} : { databaseImport: error.databaseImport }),
-            ...(error.openingBook == null ? {} : { openingBook: error.openingBook }),
-            ...(error.engineResource == null ? {} : { engineResource: error.engineResource }),
-            ...(error.engineProgramUnavailable === true ? { engineProgramUnavailable: true } : {}),
+            ...Object.fromEntries(
+                [
+                    ...PAYLOAD_FLAGS.filter((flag) => error[flag] === true),
+                    ...PAYLOAD_DETAILS.filter((detail) => error[detail] != null),
+                ].map((field) => [field, error[field]]),
+            ),
             ...(typeof error.progressGeneration === "string"
                 ? { progress_generation: error.progressGeneration }
                 : {}),
@@ -306,11 +325,6 @@ export function normalizeError(error: unknown): AppError {
                       },
                   }
                 : {}),
-            ...(error.rootFailure == null ? {} : { rootFailure: error.rootFailure }),
-            ...(error.folderSwitch == null ? {} : { folderSwitch: error.folderSwitch }),
-            ...(error.pgnBatch == null ? {} : { pgnBatch: error.pgnBatch }),
-            ...(error.playersFacedEachOther === true ? { playersFacedEachOther: true } : {}),
-            ...(error.missingEntry === true ? { missingEntry: true } : {}),
             ...(error.engineFailure == null
                 ? {}
                 : { engineFailure: safeEngineFailure(error.engineFailure) }),

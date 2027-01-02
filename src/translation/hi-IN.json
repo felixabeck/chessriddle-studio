@@ -2763,6 +2763,7 @@
     "Engines.Catalog.Note.Strongest": "सबसे ताकतवर इंजन, आपकी बाजियों के विश्लेषण के लिए सर्वोत्तम।",
     "Engines.Empty.AddHint": "शुरू करने के लिए कोई इंजन जोड़ें",
     "Engines.Empty.NoInstalled": "कोई इंजन इंस्टॉल नहीं है",
+    "Engines.Install.ForeignFolder": "आपके इंजन फ़ोल्डर के “{{folder}}” फ़ोल्डर में दूसरी या बदली हुई फ़ाइलें हैं, इसलिए यह इंजन वहाँ इंस्टॉल नहीं हो सकता। उस फ़ोल्डर को कहीं और ले जाएँ या हटाएँ, फिर इंजन को दोबारा इंस्टॉल करें।",
     "Engines.InstallStockfish": "Stockfish इंस्टॉल करें",
     "Engines.LoadError.Changed": "इस इंजन फ़ोल्डर की जगह दूसरा फ़ोल्डर आ गया है। सेटिंग्स में इसे फिर से चुनें या कोई और चुनें।",
     "Engines.LoadError.InterruptedMove": "इंजन फ़ोल्डर को ले जाना बीच में रुक गया। ChessRiddle Studio अगली शुरुआत पर इसे पूरा करेगा।",

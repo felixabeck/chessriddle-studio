@@ -2997,6 +2997,7 @@
     "Engines.Catalog.Note.Strongest": "Najsilniejszy silnik, najlepszy do analizy twoich partii.",
     "Engines.Empty.AddHint": "Dodaj silnik, aby rozpocząć",
     "Engines.Empty.NoInstalled": "Nie zainstalowano żadnych silników",
+    "Engines.Install.ForeignFolder": "Folder „{{folder}}” w Twoim folderze silników zawiera inne lub zmienione pliki, więc nie można tam zainstalować tego silnika. Przenieś lub usuń ten folder, a potem zainstaluj silnik ponownie.",
     "Engines.InstallStockfish": "Zainstaluj Stockfish",
     "Engines.LoadError.Changed": "Ten folder silników został zastąpiony. Wybierz go ponownie lub wybierz inny w Ustawieniach.",
     "Engines.LoadError.InterruptedMove": "Przenoszenie folderu silników zostało przerwane. ChessRiddle Studio dokończy je przy następnym uruchomieniu.",

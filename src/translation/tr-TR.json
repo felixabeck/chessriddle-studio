@@ -2763,6 +2763,7 @@
     "Engines.Catalog.Note.Strongest": "En güçlü motor, oyunlarınızı analiz etmek için en iyisi.",
     "Engines.Empty.AddHint": "Bir satranç motoru ekleyerek başlayın.",
     "Engines.Empty.NoInstalled": "Yüklü motor yok",
+    "Engines.Install.ForeignFolder": "Motor klasörünüzdeki “{{folder}}” klasöründe başka veya değiştirilmiş dosyalar var, bu yüzden bu motor oraya yüklenemiyor. O klasörü taşıyın veya silin, ardından motoru yeniden yükleyin.",
     "Engines.InstallStockfish": "Stockfish'i yükle",
     "Engines.LoadError.Changed": "Bu motor klasörünün yerine başka bir klasör konmuş. Ayarlar’dan yeniden seçin veya başka birini seçin.",
     "Engines.LoadError.InterruptedMove": "Motor klasörü taşıma işlemi kesintiye uğradı. ChessRiddle Studio bunu bir sonraki başlangıçta tamamlayacak.",

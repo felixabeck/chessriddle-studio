@@ -2646,6 +2646,7 @@
     "Engines.Catalog.Note.Strongest": "最强的引擎，最适合分析你的对局。",
     "Engines.Empty.AddHint": "添加引擎以开始使用",
     "Engines.Empty.NoInstalled": "未安装任何引擎",
+    "Engines.Install.ForeignFolder": "引擎文件夹中的“{{folder}}”文件夹包含其他文件或已更改的文件，因此无法将此引擎安装到那里。请移动或删除该文件夹，然后重新安装引擎。",
     "Engines.InstallStockfish": "安装 Stockfish",
     "Engines.LoadError.Changed": "此引擎文件夹已被替换。请在设置中重新选择它，或选择其他文件夹。",
     "Engines.LoadError.InterruptedMove": "引擎文件夹移动已中断。ChessRiddle Studio 将在下次启动时完成。",

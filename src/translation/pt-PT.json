@@ -2880,6 +2880,7 @@
     "Engines.Catalog.Note.Strongest": "O motor mais forte, ideal para analisar as suas partidas.",
     "Engines.Empty.AddHint": "Adicione um motor para começar",
     "Engines.Empty.NoInstalled": "Não há motores instalados",
+    "Engines.Install.ForeignFolder": "A pasta “{{folder}}” na sua pasta de motores contém outros ficheiros ou ficheiros alterados, por isso este motor não pode ser instalado aí. Mova ou elimine essa pasta e instale o motor novamente.",
     "Engines.InstallStockfish": "Instalar Stockfish",
     "Engines.LoadError.Changed": "Esta pasta de motores foi substituída. Escolha-a novamente ou escolha outra nas Definições.",
     "Engines.LoadError.InterruptedMove": "A movimentação da pasta de motores foi interrompida. O ChessRiddle Studio concluirá no próximo arranque.",

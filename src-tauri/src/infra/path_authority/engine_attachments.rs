@@ -102,7 +102,7 @@ impl PathAuthority {
             operations,
             None,
             None,
-            RegistrationDoor::PickerSelection,
+            RegistrationDoor::UserSelection,
         )?;
         let stored = &self
             .persistent
@@ -122,6 +122,8 @@ impl PathAuthority {
         ))
     }
 
+    /// Registers an installed executable. Installing it again after its file was lost or replaced
+    /// leaves the stale entry to startup reconciliation, as in [`Self::register_engine_file`].
     pub(super) fn register_engine_file_from_resolved(
         &mut self,
         path: &Path,
@@ -136,7 +138,7 @@ impl PathAuthority {
             display_name,
             operations,
             binding,
-            RegistrationDoor::ExplicitReauthorization,
+            RegistrationDoor::UserSelection,
         )?;
         Ok(keep_adopted_handle(
             commit.durability,
@@ -397,7 +399,7 @@ impl PathAuthority {
             canonical_operations(EntryPurpose::OpeningBook),
             None,
             None,
-            RegistrationDoor::PickerSelection,
+            RegistrationDoor::UserSelection,
         )?;
         Ok(keep_adopted_handle(
             commit.durability,

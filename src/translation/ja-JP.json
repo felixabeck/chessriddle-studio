@@ -2646,6 +2646,7 @@
     "Engines.Catalog.Note.Strongest": "最強のエンジンで、対局の分析に最適です。",
     "Engines.Empty.AddHint": "まずエンジンを追加してください",
     "Engines.Empty.NoInstalled": "エンジンがインストールされていません",
+    "Engines.Install.ForeignFolder": "エンジンフォルダー内のフォルダー「{{folder}}」に別のファイルまたは変更されたファイルがあるため、このエンジンをそこにインストールできません。そのフォルダーを移動または削除してから、もう一度エンジンをインストールしてください。",
     "Engines.InstallStockfish": "Stockfish をインストール",
     "Engines.LoadError.Changed": "このエンジンフォルダーは置き換えられました。設定でもう一度選ぶか、別のフォルダーを選んでください。",
     "Engines.LoadError.InterruptedMove": "エンジンフォルダーの移動が中断されました。次回の起動時に ChessRiddle Studio が完了します。",
