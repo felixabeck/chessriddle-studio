@@ -46430,7 +46430,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### The first opening of a large tab after a start compresses the whole game twice only to reorder its fields
 
-* **ID:** f-20270102-06 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270102-06 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src/state/store/tabStorage.ts:1027-1036` (`readTreeValue`), `src/state/store/tabStorage.ts:945-963` (`readTree`, `inspectTree`), `src/state/store/tree.ts:2767-2780` (`partialize`)
@@ -46440,6 +46440,9 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Fix direction:** Delete the write-back in `readTreeValue` and with it the `migrate` option. Every read runs the migration anyway, and the next ordinary write stores the current form, so the write-back protects nothing. It once served uncompressed values, which no released Studio ever stored: all tags from v1.0.0 on write compressed version 1 trees. Keep `migrateTreeForStorage` and the plain-JSON decoding; older tree fields still arrive from the native session copies since v1.3.0 and from the `unsaved-games` records of v1.1.0 and v1.2.0. `readTree` and `inspectTree` then differ only in recording the status.
 * **Proof:** New test in `src/state/store/tabStorage.test.ts`: a tree written by the store and read by a fresh repository leaves the stored text unchanged and calls `setItem` zero times (red today). These tests there pin the write-back and have to assert the returned tree instead: "legacy NAG migration preserves order, duplicates and children and writes back" (line 362), "failed legacy NAG write-back returns the migrated tree and retries on the next read" (line 543, delete), "hydrates legacy uncompressed trees and rewrites the compressed current envelope" (line 1169), "scrubs legacy-only fields ... before rewriting" (line 1180), and the boundary case at line 475. The file is in the mutation package `workspace-storage` (`scripts/frontend-mutation-packages.mjs`).
 * **Repair order:** After the save schedule got a maximum wait (same file).
+* **Handled 2027-01-02** (drain session ef3467c1, together with f-20270102-04 and f-20270102-05): the write-back in `readTreeValue` and its `migrate` option are gone. Every read still migrates older forms; the stored text changes with the next ordinary write.
+* **Proof:** "reading a tree the store wrote leaves the stored bytes and writes nothing" in `tabStorage.test.ts`, red against the old source. The tests that pinned the write-back now assert the returned tree; the two tests of a failed write-back were removed with it.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"e2b91176f1be69c7d4a487fa2ad487bff86f099553b5cb984fda32bb662d7a43","header_sha256":"0ec8cb08573cead801cb6ca06f22323be721432ae76f448c39502d83bc57bc42","header_status":"handled","input_sha256":"7d8b8e820a10359320da759429a9ccd9c43f7d834aba35c8b8ae8e84b57f0bf7","kind":"mutation-receipt","operation":"b80358ff6371fc47d4f68aff6341e2941e6a5cec0eb5ae8b3a7851019b3f040d","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-06"],"target":"f-20270102-06","v":1} -->
 
 ### Migration of pre-1.0 session data can never meet such data, yet runs at each start and records junk for every closed tab
 
