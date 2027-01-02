@@ -47265,3 +47265,19 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Fix direction:** First the measurement: in `windows_non_ntfs_volume_records_ex_status` write a separate line for each volume, `<filesystem> folder-flush durable` or `<filesystem> folder-flush uncertain <os error>`, from the outcome of the replace. Use a new line, because the workflow step demands exactly one `<filesystem> replace <number> committed`. Let that step in `.github/workflows/test.yml` require exactly one folder-flush line for each volume. Push and read the log of `rust-windows-test`. If both are durable: require `durable` in the test and close. If not: in `sync_file` on Windows treat exactly the measured error as done, only for a folder handle and only when the volume is FAT, FAT32 or exFAT (`GetVolumeInformationByHandleW`), as the macOS branch treats ENOTSUP. Every other error stays unconfirmed, on NTFS above all.
 * **Proof:** The line in the Windows job's log is the measurement. Afterwards the same test requires `AtomicFileOutcome::DurableCommit` for the replace on both volumes, which is red before the second step if the suspicion holds and then green. The NTFS test `windows_replace_at_records_real_durability_sequence` must stay green.
 * **Root evidence:** The durability classification in `src-tauri/src/infra/fs.rs` assumes what a FAT32 or exFAT drive answers on Windows, the cause already named for f-20261222-12.
+
+---
+
+## 2027-01-02 — filed through the inbox spool
+
+### In a 320 px wide window the "Add a task" field of the day card is squeezed to its plus sign under "More…"
+
+* **ID:** f-20270102-74 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2027-01-02, while looking at the screenshots of the task's number of games.
+* **Where:** `src/components/coach/TrainingDayCard.tsx:770` (the add row, `wrap="nowrap"`), `src/components/coach/CoachPage.module.css:984` (`.dayAddInput`, `min-width: 0`)
+* **Defect:** The row holds the field and two buttons and never wraps, and the field may shrink to nothing. In German and other languages with longer button texts this starts at wider windows.
+* **Failure scenario:** Open Coach, Training in a 320 px wide window or at a large font scale. The field shows only its plus sign, partly covered by "More…", so nobody sees that a task can be typed there.
+* **Evidence:** Seen in `e2e/coach-page.spec.ts-snapshots/coach-training-task-games-row-coach-page-320.png`.
+* **Fix direction:** Let the row wrap and give the field a minimum width, so the two buttons move below it.
+* **Proof:** In the e2e project `coach-page-320` the field is at least 160 px wide and does not overlap "More…"; the moved snapshots show only that row.
