@@ -46723,7 +46723,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### Three comments about stored paths state a rule the code no longer follows, and one function has two equal platform arms
 
-* **ID:** f-20270102-27 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270102-27 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** [Part 1] `src/state/atoms/database.ts:228` (gameListSortsAtom), `src-tauri/src/infra/path_authority/mod.rs:6` (module comment), `src-tauri/src/infra/path_authority/mod.rs:4007` (get_or_create_persistent_file), `src-tauri/src/infra/path_authority/mod.rs:3086` (acquire_target) [Part 2] `src/state/atoms/database.ts:226` (gameListSortsAtom comment), `src/state/pathOwners.ts:164` (the code it contradicts), `src/state/atoms/directories.ts:18` (misplaced comment), `src/state/atoms/rendererState.ts:12` (where the scrubbing happens)
@@ -46732,6 +46732,10 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Evidence:** [Part 1] Read from source; both halves of (1) came with the same commit f73533fe2. [Part 2] Read from source, not reproduced.
 * **Fix direction:** [Part 1] Correct the three comments. Merge the two arms of `acquire_target` into one and keep the test hook at its place (it may then run on Windows too, where no test sets it, or stay under `cfg(unix)`). No behaviour changes. [Part 2] Change the first comment to say that the key keeps its database's id alive through `src/state/pathOwners.ts`. Delete the first two sentences in `src/state/atoms/directories.ts` (lines 18 to 19); `src/state/atoms/rendererState.ts` already explains the deletion.
 * **Proof:** [Part 1] No test turns red for a comment. For the merged arm the existing path authority tests and the Windows check stay green. [Part 2] None needed beyond reading; comments only.
+* **Done:** 080155487. The comments in `path_authority/mod.rs` (module exceptions, spelling of a leafless path), `src/state/atoms/database.ts` and `src/state/atoms/directories.ts` are corrected. The two identical platform arms of `acquire_target` are one; its test hook stays Unix-only.
+* **Also changed:** `infra/platform_support/tests.rs` pinned the text of the removed Windows arm. The pins for the canonical path and the parent access remain and now cover the shared code.
+* **Proof:** the Rust suite and the Windows lint are green.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"7e79328e48d83c00ec8e795d213321fa85a8511d29328b324e15d12f46d244da","header_sha256":"a39eee9344fcab31aceb7afbd6d0a05a1d06dc4599b9b01a2040818476eb25f2","header_status":"handled","input_sha256":"463f9db729a12e1522a5c03dc41e8523c8810ada9c45670df4e149fefd7b02ca","kind":"mutation-receipt","operation":"011f7a3808755470463527ae569ecb5be73825ab02ee8c7c16e482a5655efa4b","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-27"],"target":"f-20270102-27","v":1} -->
 
 ### An account's PGN renamed in the file manager while Studio is closed still loses its account link and gets a second index
 
