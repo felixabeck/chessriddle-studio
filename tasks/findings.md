@@ -46359,7 +46359,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### One read error on the saved session at start puts all open tabs, unsaved games included, aside for good
 
-* **ID:** f-20270102-02 · **Status:** open · **Area:** app-startup · **Root:** saved-session-unavailable-at-start · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270102-02 · **Status:** handled · **Area:** app-startup · **Root:** saved-session-unavailable-at-start · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; several agents found it independently, another tried to disprove it.
 * **Where:** `src-tauri/src/workspace_session.rs:141` (state_for_entry), `src-tauri/src/workspace_session.rs:234` (quarantine_into_bucket_in), `src-tauri/src/keyed_leaf_store.rs:113` (read_leaf_file), `src-tauri/src/keyed_leaf_store.rs:166` (owned_entries), `src/state/workspaceSession.ts:296` (restoreWorkspaceSessionAtStart)
@@ -46370,6 +46370,10 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Proof:** Rust, unix: `workspace.json` with mode 000 (skip when root) makes `read_fixed_in` return `Err`, and nothing in the folder moves; today it returns `Skipped`. Rust, every system: a blocker file `workspace.json` already in the bucket makes `quarantine_into_bucket_in(.., None)` report `workspace` as failed and leave both trees in place; today they move. Keep `workspace_session_quarantine_moves_selected_or_all_and_reports_partial_failure` green. `src/state/workspaceSession.test.ts`: `readFixed` rejects, then no `quarantine` call, and the next start restores all tabs with their trees.
 * **Root evidence:** `restoreWorkspaceSessionAtStart` in `src/state/workspaceSession.ts` is the one place that decides what happens to a saved session it cannot use, and the three entries are its three wrong outcomes: owners reported as gone, a read error treated as damage, one unknown tab treated as damage to all.
 * **Repair order:** After the repair of the path owners, or in the same change.
+* **Resolution (2027-01-02):** `src-tauri/src/workspace_session.rs` repeats failed leaf reads up to three times with one shared 100 ms pause per round, whatever the error kind (`Io` and the Windows `Conflict`). If `workspace.json` still cannot be read, `read_fixed_in` fails, so the renderer leaves the disk alone, shows the existing notice and stops the mirror for this run. `page-tabs` and single trees stay `Skipped` after the retries, otherwise one bad file would lock out all tabs. Putting everything aside moves `workspace` first and stops if that fails.
+* **Proof:** three new Rust tests are red without the fix and green with it (read error with mode 000, blocked move of `workspace`, retry bound); a Windows test holds the files without sharing (runs in CI). `src/state/workspaceSession.test.ts`: a rejected read quarantines nothing and the next start restores all tabs.
+* **Rejected:** retrying each leaf with its own pause (100 unreadable trees would delay the start by 30 s).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"91434fb14e9bed4bd2c6d1740fb4a7be38ef63219d50be2e5b429890d7ef7c4c","header_sha256":"ac20e6080389dbabc01da05f16aef00a4b30348d1c6e6ceba97066730bd973dc","header_status":"handled","input_sha256":"cf20bc85e2acdfde262c85d94fe775230358f2d639845e72e590ea62eadca7dc","kind":"mutation-receipt","operation":"4dc9dad0a64b33f5aeb05df24d64d9c5f81418112e6c096f48ae7537a7fabf43","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-02"],"target":"f-20270102-02","v":1} -->
 
 ### After going back to an older version, one tab of a newer kind puts the whole saved session aside for good
 
