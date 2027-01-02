@@ -224,11 +224,11 @@ impl ResolvedPath {
         self.directory = None;
     }
 
-    /// Stages beside an existing archive folder. Resolving a folder keeps that folder and not its
-    /// parent, so the caller hands over the verified engine root.
-    pub(super) fn stage_beside_archive(&mut self, parent: fs::File, leaf: OsString) {
+    /// Stages beside an existing archive folder. Where resolving a folder kept that folder and not
+    /// its parent, the caller hands over the verified engine root; a parent it kept stays.
+    pub(super) fn stage_beside_archive(&mut self, parent: Option<fs::File>, leaf: OsString) {
         self.directory = None;
-        self.parent = Some(parent);
+        self.parent = self.parent.take().or(parent);
         self.leaf = Some(leaf);
     }
 

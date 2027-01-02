@@ -1307,9 +1307,15 @@ impl PathAuthority {
         if adoption != CatalogAdoption::Present {
             let path = resolved.target().ok_or_else(invalid_record)?;
             let leaf = path.file_name().ok_or_else(invalid_record)?.to_os_string();
-            let root = self.catalog_destination_root(destination, path)?;
-            let directory = probe.filesystem(engine_install_directory(&root))?;
-            resolved.stage_beside_archive(directory, leaf);
+            // The parent kept since the resolution stays: on Windows its handle refuses a rename of
+            // the engine root, and one opened here would allow it.
+            let opened = if resolved.parent().is_none() {
+                let root = self.catalog_destination_root(destination, path)?;
+                Some(probe.filesystem(engine_install_directory(&root))?)
+            } else {
+                None
+            };
+            resolved.stage_beside_archive(opened, leaf);
         }
         Ok(adoption)
     }
@@ -2468,6 +2474,35 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fresh_install_keeps_the_root_handle_of_its_resolution() {
+        use std::os::fd::AsRawFd;
+        // On Windows only that handle refuses a rename of the engine root while an archive unpacks.
+        let mut f = Fixture::new();
+        let destination = f.handle.path_ref().clone();
+        let mut resolved = f
+            .authority
+            .resolve(
+                &destination,
+                PathOperation::DownloadArchive,
+                &[OsString::from("fresh")],
+            )
+            .unwrap();
+        let kept = resolved.parent().unwrap().as_raw_fd();
+        let adoption = f
+            .authority
+            .adopt_catalog_archive_with_probe(
+                &destination,
+                &mut resolved,
+                "engine",
+                &mut EngineRootProbe::default(),
+            )
+            .unwrap();
+        assert_eq!(adoption, CatalogAdoption::Absent);
+        assert_eq!(resolved.parent().unwrap().as_raw_fd(), kept);
     }
 
     #[test]
