@@ -47165,7 +47165,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### A folder move that fails because the new disk is full only says "Moving files failed"
 
-* **ID:** f-20270102-63 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270102-63 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/infra/path_authority/folder_switch.rs:2936` (`settle_failed_move`), `src-tauri/src/error.rs:700` (`is_database_disk_full`), `src/components/settings/folderSwitch.ts:66` (`folderSwitchFailureMessage`)
@@ -47175,6 +47175,9 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Fix direction:** Add `FolderSwitchFailure::DiskFull`, set in `settle_failed_move` after a complete rollback if the cause is a full disk, and map it to the existing `Common.DiskFull`; no new translation. Extend the closed matches in `src-tauri/src/error.rs` and `src-tauri/src/workspace_commands.rs:1353` (`migration_failure_reason_class`), and regenerate the bindings. Leave out a check before the copy and a separate text for a file too large for FAT32.
 * **Proof:** In `src-tauri/src/infra/path_authority/folder_switch_tests.rs` a fault that returns a full-disk error in mid-file: the failure is `DiskFull`, the source is untouched and the target empty. A test of `folderSwitchFailureMessage` for the sentence. Red today.
 * **Repair order:** After the entry that makes a full disk recognisable on Windows and in the Library.
+* **Done (b019c88e6):** `FolderSwitchFailure::DiskFull` after a complete rollback, shown with `Common.DiskFull`. An incomplete rollback still says so.
+* **Proof run:** `a_full_disk_in_mid_copy_is_named_after_the_rollback` and the message test.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1e9934c36d8ed08be797a3a3a1e32ee0e0cb8fe649b0713372a7448fa8663583","header_sha256":"14219a3ad0ef9589d31d3a265ffdafbfe01ee13867ba47fa5e25f9dc24ab4cb8","header_status":"handled","input_sha256":"7737aa7ad909b66ac06a3469dec4c66bd3fd900abb5dc9fafffb7f7335ac568a","kind":"mutation-receipt","operation":"3779cc63463dd37f91930b48d651879a2370b7e41f38eefd15f22987a0f3c238","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-63"],"target":"f-20270102-63","v":1} -->
 
 ### Nothing can be saved on a Linux drive that everybody may write to but whose files belong to root
 
