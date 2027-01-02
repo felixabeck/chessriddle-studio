@@ -209,6 +209,18 @@ pub enum InstanceAdmission {
     HeldElsewhere,
 }
 
+/// How long a refused launch waits for an instance that is closing: the whole shutdown budget, and
+/// the steps before and after it.
+const CLOSING_INSTANCE_WAIT: std::time::Duration =
+    crate::shutdown::SHUTDOWN_BUDGET.saturating_add(std::time::Duration::from_secs(5));
+
+/// The pause between two looks at a held instance lock.
+const CLOSING_INSTANCE_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Admits this process, or refuses it while another one holds a lock. An instance stops publishing
+/// its handoff endpoint as the first step of its shutdown, so a lock that is held without an
+/// endpoint belongs to one that is closing or only just starting: the launch waits for either to
+/// change. Blocking, by design: no window or runtime work exists yet.
 pub fn admit_instance<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     app_data: &AppDataDir,
@@ -222,16 +234,53 @@ pub fn admit_instance<R: tauri::Runtime>(
         .path()
         .app_local_data_dir()
         .map_err(|error| instance_lock_failure(error.into()))?;
-    admit_instance_with_lock(
-        app_data,
-        &[("configuration", &config), ("local data", &local)],
-        |file| {
-            crate::infra::fs::lock_advisory_file(
-                file,
-                crate::infra::fs::AdvisoryLockMode::NonBlocking,
+    let endpoint = app_data
+        .handoff_directory()
+        .map_err(instance_lock_failure)?;
+    wait_for_closing_instance(
+        || {
+            admit_instance_with_lock(
+                app_data,
+                &[("configuration", &config), ("local data", &local)],
+                |file| {
+                    crate::infra::fs::lock_advisory_file(
+                        file,
+                        crate::infra::fs::AdvisoryLockMode::NonBlocking,
+                    )
+                },
             )
         },
+        || matches!(endpoint.read(), Ok(Some(_))),
+        CLOSING_INSTANCE_WAIT,
+        CLOSING_INSTANCE_PAUSE,
     )
+}
+
+pub(super) fn wait_for_closing_instance(
+    mut admit: impl FnMut() -> Result<InstanceAdmission, Error>,
+    mut endpoint_is_published: impl FnMut() -> bool,
+    limit: std::time::Duration,
+    pause: std::time::Duration,
+) -> Result<InstanceAdmission, Error> {
+    let deadline = std::time::Instant::now() + limit;
+    let mut waiting = false;
+    loop {
+        let admission = admit()?;
+        if !matches!(admission, InstanceAdmission::HeldElsewhere) {
+            return Ok(admission);
+        }
+        if endpoint_is_published() || std::time::Instant::now() >= deadline {
+            log::warn!(
+                "another ChessRiddle Studio process holds the application data directory; this launch exits"
+            );
+            return Ok(admission);
+        }
+        if !waiting {
+            log::info!("waiting for another ChessRiddle Studio process that is closing");
+            waiting = true;
+        }
+        std::thread::sleep(pause);
+    }
 }
 
 fn instance_lock_failure(error: Error) -> Error {
@@ -290,9 +339,6 @@ pub(super) fn admit_instance_with_lock(
                     files.push(file);
                 }
                 Err(AdvisoryLockError::HeldElsewhere(_)) => {
-                    log::warn!(
-                        "another ChessRiddle Studio process holds the application data directory; this launch exits"
-                    );
                     return Ok(InstanceAdmission::HeldElsewhere);
                 }
                 Err(AdvisoryLockError::Io(error))

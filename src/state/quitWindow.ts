@@ -1,5 +1,5 @@
 import { warnSafely } from "@/platform/errors";
-import { getCurrentWebviewWindow, platform } from "@/platform/native";
+import { exit, getCurrentWebviewWindow, platform } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
 
 /** How long the quit waits for WebKit to confirm the page's last writes. */
@@ -50,4 +50,29 @@ export async function destroyMainWindow(): Promise<void> {
         return;
     }
     await getCurrentWebviewWindow().destroy();
+}
+
+/**
+ * Ends Studio the way a quit does, with its whole shutdown, and starts it again. Call it after
+ * `settleBeforeExit`. Rejects when the process could not be ended; then nothing restarts later.
+ */
+export async function restartStudio(): Promise<void> {
+    await tauri.setRestartAtExit(true);
+    try {
+        await destroyMainWindow();
+    } catch (error) {
+        warnSafely(
+            `Restart: the window could not be destroyed, so the process is ended: ${
+                error instanceof Error ? error.message : String(error)
+            }`,
+        );
+        try {
+            await exit(0);
+        } catch (exitError) {
+            await tauri
+                .setRestartAtExit(false)
+                .catch((e) => warnSafely(`Restart: it could not be taken back: ${e}`));
+            throw exitError;
+        }
+    }
 }

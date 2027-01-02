@@ -289,7 +289,8 @@ const LAST_WRITE_KEY = "verify-app-last-write";
 const LAST_WRITE_VALUE = "saved while closing";
 /** How long the seeded puzzle's timer runs before the app is closed over it. */
 const PUZZLE_TIME_RUN_MS = 3_000;
-const INSTANCE_PROBE_TIMEOUT_MS = 15_000;
+// A launch that finds the instance lock held without a handoff endpoint waits 20 s before it gives up.
+const INSTANCE_PROBE_TIMEOUT_MS = 40_000;
 const CSP_PROBE_TIMEOUT_MS = 4_000;
 const FILES_PROBE_TIMEOUT_MS = 20_000;
 // PAGE_TABS_STORAGE_KEY in src/state/pageTabs.ts; imported as a string so this
@@ -11949,6 +11950,73 @@ function appLogFile(profileDirectory) {
   return join(profileDirectory, ".local/share/com.chessriddle.studio/logs/chessriddle-studio.log");
 }
 
+/**
+ * The restart after an update, without the update: a catalog engine has run, the restart is
+ * recorded and the window closes. The old process has to finish its shutdown and give up its marks
+ * on the engine's files, and the new one has to be admitted although it starts while the old one
+ * still holds the instance lock.
+ */
+async function verifyUpdateRestart(session, profileDirectory) {
+  const readUses = async () =>
+    JSON.parse(
+      await readFile(
+        join(profileDirectory, ".config/com.chessriddle.studio/path-authority.json"),
+        "utf8",
+      ),
+    ).catalog_uses;
+  const readLog = () => readFile(appLogFile(profileDirectory), "utf8");
+  const starts = (log) => log.split("Finished rust initialization").length - 1;
+  const used = await readUses();
+  check(used.length > 0, "the engine's files are marked as used by this run", JSON.stringify(used));
+
+  const recorded = await invokeAndWait(
+    session,
+    "the restart to be recorded",
+    "__verifyRestartAtExit",
+    `window.__TAURI_INTERNALS__.invoke("set_restart_at_exit", { wanted: true }).then(() => true)`,
+  );
+  check(recorded.value === "true", "the restart is recorded", JSON.stringify(recorded));
+  try {
+    const closed = await closeApplicationThroughTitlebar(session, "update-restart");
+    check(closed.gone, "the old process and its WebKit processes end", closed.survivors.join(", "));
+    await waitFor(
+      "the second process to finish its start",
+      async () => starts(await readLog()) === 2,
+      {
+        timeoutMs: INSTANCE_PROBE_TIMEOUT_MS,
+      },
+    ).catch(() => false);
+    const log = await readLog();
+    const restarted = appProcesses().find(({ cmd }) => cmd.includes(APP_BINARY));
+    check(
+      restarted !== undefined && restarted.pid !== closed.application.pid,
+      "Studio runs again as a new process",
+      JSON.stringify(restarted),
+    );
+    const cleaned = log.indexOf("Shutdown cleanup finished");
+    check(
+      cleaned !== -1 && cleaned < log.lastIndexOf("Setting up application"),
+      "the shutdown cleanup finished before the new process started",
+      log,
+    );
+    check(
+      starts(log) === 2 && !log.includes("this launch exits"),
+      "the new process is admitted although it starts beside the old one",
+      log,
+    );
+    const left = await readUses();
+    check(left.length === 0, "no mark on the engine's files is left", JSON.stringify(left));
+  } finally {
+    // The driver does not know the process that Studio started itself.
+    for (const { pid } of appProcesses().filter(({ cmd }) => cmd.includes(APP_BINARY))) {
+      process.kill(pid, "SIGTERM");
+      await waitFor(`pid ${pid} to exit`, () => !processExists(pid), { timeoutMs: 30_000 }).catch(
+        () => process.kill(pid, "SIGKILL"),
+      );
+    }
+  }
+}
+
 async function printAppLogErrors(profileDirectory, label) {
   try {
     const text = await readFile(appLogFile(profileDirectory), "utf8");
@@ -20430,6 +20498,14 @@ export const FLOWS = [
     takesPictures: true,
     run: ({ profileDirectory, screenshotDirectory }) =>
       verifyTrainingPause(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--update-restart",
+    summary:
+      "Restart now after an update, without the update: the whole shutdown, then Studio again",
+    needs: "network (Stockfish)",
+    run: ({ profileDirectory }) =>
+      withInstalledEngine((session) => verifyUpdateRestart(session, profileDirectory)),
   },
   {
     flag: "--workspace-restore",

@@ -1209,6 +1209,26 @@ async closeSettledWindow() : Promise<Result<null, ErrorPayload>> {
 }
 },
 /**
+ * Makes the next ordinary exit start Studio again, or takes that back. Tauri's own restart is no
+ * substitute: it ignores `prevent_exit`, so the shutdown cleanup would never run.
+ */
+async setRestartAtExit(wanted: boolean) : Promise<void> {
+    await TAURI_INVOKE("set_restart_at_exit", { wanted });
+},
+/**
+ * Runs the shutdown cleanup before the Windows updater's `install()`, which ends the process
+ * without an exit event. Engines, stores and native work are closed for good afterwards, so the
+ * caller has to install or restart.
+ */
+async shutDownBeforeUpdate() : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("shut_down_before_update") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The native picker creates a persistent, least-privilege root for one-file downloads.
  * The renderer receives only the opaque capability ID, never a filesystem path.
  */

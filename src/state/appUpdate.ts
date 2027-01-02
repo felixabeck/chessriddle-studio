@@ -1,10 +1,12 @@
 import { atom, getDefaultStore } from "jotai";
 import i18n from "@/i18n";
 import { normalizeError, warnSafely } from "@/platform/errors";
-import { ask, check, platform, relaunch, type Update } from "@/platform/native";
+import { ask, check, platform, type Update } from "@/platform/native";
+import { tauri } from "@/platform/tauri";
 import { tabsAtom } from "./atoms";
 import { hasChangedForm } from "./openForms";
 import { isQuitGateInProgress, scanBlockingTabs, settleBeforeExit } from "./quitGate";
+import { restartStudio } from "./quitWindow";
 
 /** Upper bound for the startup update check; a slow or unreachable endpoint must not linger. */
 export const UPDATE_CHECK_TIMEOUT_MS = 15_000;
@@ -137,16 +139,6 @@ async function installUpdate(update: Update, signal: AbortSignal): Promise<void>
         warnSafely(`Failed to install update ${version}: ${e}`);
         show({ phase: "failed", version, message: normalizeError(e).message, dismiss });
     };
-    const install = async (): Promise<boolean> => {
-        try {
-            await update.install();
-            return true;
-        } catch (e) {
-            reportFailure(e);
-            return false;
-        }
-    };
-
     show({ phase: "downloading", version, percent: null });
     // A late event of the plugin's channel must not bring the progress back.
     let downloading = true;
@@ -163,7 +155,12 @@ async function installUpdate(update: Update, signal: AbortSignal): Promise<void>
     const installsBeforeRestart = !installEndsProcess();
     if (installsBeforeRestart) {
         show({ phase: "installing", version });
-        if (!(await install())) return;
+        try {
+            await update.install();
+        } catch (e) {
+            reportFailure(e);
+            return;
+        }
         // The plugin API takes no AbortSignal: an install that settles after unmount offers nothing.
         if (signal.aborted) return;
     }
@@ -186,15 +183,33 @@ async function installUpdate(update: Update, signal: AbortSignal): Promise<void>
         heldBack = true;
     }
 
+    let installFailure: { cause: unknown } | undefined;
     if (!installsBeforeRestart) {
-        await install();
-        return;
+        try {
+            await tauri.shutDownBeforeUpdate();
+        } catch (e) {
+            // Refused only while Studio is closing already: that exit is not turned into a restart.
+            reportFailure(e);
+            return;
+        }
+        try {
+            await update.install();
+            return;
+        } catch (e) {
+            // The backend is shut down for good, so only a restart makes Studio usable again.
+            warnSafely(`Failed to install update ${version}, restarting without it: ${e}`);
+            installFailure = { cause: e };
+        }
     }
     try {
-        await relaunch();
+        await restartStudio();
     } catch (e) {
-        if (signal.aborted) return;
         warnSafely(`Failed to restart after update ${version}: ${e}`);
+        if (signal.aborted) return;
+        if (installFailure) {
+            reportFailure(installFailure.cause);
+            return;
+        }
         show({ phase: "restartFailed", version, dismiss });
     }
 }

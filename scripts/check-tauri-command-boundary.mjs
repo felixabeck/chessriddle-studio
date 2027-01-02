@@ -50,7 +50,6 @@ export const NATIVE_EXPORT_ALLOWLIST = Object.freeze(
     ["@tauri-apps/plugin-os", "type", "osType"],
     ["@tauri-apps/plugin-os", "version", "OSVersion"],
     ["@tauri-apps/plugin-process", "exit", "exit"],
-    ["@tauri-apps/plugin-process", "relaunch", "relaunch"],
     ["@tauri-apps/plugin-updater", "check", "check"],
     ["@tauri-apps/plugin-updater", "Update", "Update"],
   ].map(([specifier, exported, local]) => Object.freeze({ specifier, exported, local })),

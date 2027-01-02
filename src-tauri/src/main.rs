@@ -747,6 +747,8 @@ fn print_failure(error: tauri::Error) -> Error {
 const EXIT_IDLE: u8 = 0;
 const EXIT_RUNNING: u8 = 1;
 const EXIT_DONE: u8 = 2;
+/// The cleanup runs, and an exit that arrived meanwhile was held back.
+const EXIT_RUNNING_EXIT_HELD: u8 = 3;
 
 #[derive(Debug, PartialEq, Eq)]
 enum ExitDecision {
@@ -760,21 +762,162 @@ struct ExitGuard(std::sync::atomic::AtomicU8);
 
 impl ExitGuard {
     fn request(&self) -> ExitDecision {
-        match self.0.compare_exchange(
-            EXIT_IDLE,
-            EXIT_RUNNING,
-            std::sync::atomic::Ordering::SeqCst,
-            std::sync::atomic::Ordering::SeqCst,
-        ) {
-            Ok(_) => ExitDecision::StartCleanup,
-            Err(EXIT_RUNNING) => ExitDecision::PreventExit,
+        use std::sync::atomic::Ordering::SeqCst;
+        match self
+            .0
+            .compare_exchange(EXIT_IDLE, EXIT_RUNNING, SeqCst, SeqCst)
+        {
+            Ok(_) => return ExitDecision::StartCleanup,
+            Err(EXIT_DONE) => return ExitDecision::AllowExit,
+            Err(_) => {}
+        }
+        match self
+            .0
+            .compare_exchange(EXIT_RUNNING, EXIT_RUNNING_EXIT_HELD, SeqCst, SeqCst)
+        {
+            // The cleanup ended between the two looks.
             Err(EXIT_DONE) => ExitDecision::AllowExit,
-            Err(_) => ExitDecision::PreventExit,
+            _ => ExitDecision::PreventExit,
         }
     }
 
-    fn finish(&self) {
-        self.0.store(EXIT_DONE, std::sync::atomic::Ordering::SeqCst);
+    /// Lets every later exit pass. Returns whether an exit was held back during the cleanup.
+    fn finish(&self) -> bool {
+        self.0.swap(EXIT_DONE, std::sync::atomic::Ordering::SeqCst) == EXIT_RUNNING_EXIT_HELD
+    }
+}
+
+/// Runs the whole shutdown cleanup, in its own task so that a panic inside it arrives here as a
+/// `JoinError` and the caller still ends the process.
+async fn clean_up_before_exit(app: &tauri::AppHandle) {
+    if let Err(error) = tauri::async_runtime::spawn(shutdown_cleanup(app.clone())).await {
+        log::error!("shutdown cleanup did not finish: {error}");
+    }
+}
+
+async fn shutdown_cleanup(app: tauri::AppHandle) {
+    // First, so a launch during shutdown waits for the instance lock (`admit_instance`) instead
+    // of handing its link to an instance that is leaving.
+    if let Some(handoff) = app.try_state::<GameLinkHandoff>() {
+        handoff.shutdown().await;
+    }
+    if let Some(sweep) = app.try_state::<coach::ScoresheetPhotoSweep>() {
+        sweep.shutdown().await;
+    }
+    let state = app.state::<StudioState>();
+    state.folder_switch.cancel_migrations();
+    shutdown_with_catalog_authority(
+        shutdown_backend_with_attachments(
+            state.engine_supervisor.as_ref(),
+            &state.game_manager,
+            app.try_state::<SoundServerLifecycle>().as_deref(),
+            &state.operations,
+            async {
+                // A sign-in that still waits for its browser ends here,
+                // with its listener, before the process does. One that
+                // is revoking a token must not use up the others' budget.
+                let sign_ins = state.sign_ins.shutdown();
+                if tokio::time::timeout(SHUTDOWN_BUDGET / 4, sign_ins)
+                    .await
+                    .is_err()
+                {
+                    log::warn!("a sign-in was still ending at shutdown");
+                }
+                state.review_cache.shutdown().await;
+                state.notebook.shutdown().await;
+                state.material_files.shutdown().await;
+                state.practice_sessions.shutdown().await;
+                state.saved_conversations.shutdown().await;
+                state.repertoire_checks.shutdown().await;
+                // The speech helper is a child process: reaped here.
+                state.speech.shutdown().await;
+                library_sync::shutdown(&state).await;
+                state
+                    .folder_switch
+                    .shutdown_migrations(SHUTDOWN_BUDGET / 2)
+                    .await;
+                shutdown_engine_attachments(app.clone())
+                    .await
+                    .map_err(|error| error.diagnostic())
+            },
+            {
+                let authority = state.pgn_path_authority.clone();
+                async move {
+                    shutdown_engine_launch_root(authority)
+                        .await
+                        .map_err(|error| error.diagnostic())
+                }
+            },
+            SHUTDOWN_BUDGET,
+        ),
+        state.pgn_path_authority.clone(),
+        SHUTDOWN_BUDGET,
+    )
+    .await;
+}
+
+/// Whether the end of this process starts Studio again (`restartStudio` in `quitWindow.ts`).
+#[derive(Default)]
+struct RestartAtExit(std::sync::atomic::AtomicBool);
+
+/// Makes the next ordinary exit start Studio again, or takes that back. Tauri's own restart is no
+/// substitute: it ignores `prevent_exit`, so the shutdown cleanup would never run.
+#[tauri::command]
+#[specta::specta]
+fn set_restart_at_exit(restart: tauri::State<'_, RestartAtExit>, wanted: bool) {
+    restart.0.store(wanted, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Runs the shutdown cleanup before the Windows updater's `install()`, which ends the process
+/// without an exit event. Engines, stores and native work are closed for good afterwards, so the
+/// caller has to install or restart.
+#[tauri::command]
+#[specta::specta]
+async fn shut_down_before_update(app: tauri::AppHandle) -> Result<(), Error> {
+    let guard = app.state::<ExitGuard>();
+    if guard.request() != ExitDecision::StartCleanup {
+        return Err(Error::Conflict("the application is already closing".into()));
+    }
+    clean_up_before_exit(&app).await;
+    if guard.finish() {
+        // The exit that was held back meanwhile has nobody else to carry it out.
+        app.exit(0);
+        return Err(Error::Cancellation);
+    }
+    // The installer starts Studio again with this process's arguments.
+    let remembered = tauri::async_runtime::spawn_blocking(move || {
+        let app_data = crate::infra::path_authority::AppDataDir::for_app(&app)?;
+        infra::game_link_handoff::remember_opened_launch_link(&app_data, std::env::args_os())
+    })
+    .await;
+    match remembered {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => log::warn!(
+            "the opened game link could not be remembered for the restart: {}",
+            error.diagnostic()
+        ),
+        Err(error) => log::warn!("remembering the opened game link failed: {error}"),
+    }
+    Ok(())
+}
+
+/// The environment of the restarted process, without the arguments of this one: a game link this
+/// run was started with has been opened already.
+fn restart_environment(mut environment: tauri::Env) -> tauri::Env {
+    environment.args_os.truncate(1);
+    environment
+}
+
+/// Ends the process by starting Studio again, when that was asked for. The new process may meet
+/// the instance lock this one still holds for a moment, and waits for it (`admit_instance`).
+fn restart_if_wanted(app: &tauri::AppHandle) {
+    if app
+        .state::<RestartAtExit>()
+        .0
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        app.cleanup_before_exit();
+        tauri::process::restart(&restart_environment(app.env()));
     }
 }
 
@@ -963,6 +1106,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             open_external_url,
             print_webview,
             close_settled_window,
+            set_restart_at_exit,
+            shut_down_before_update,
             issue_download_destination,
             download_destination_is_known,
             issue_database_workspace,
@@ -1435,6 +1580,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &app_data,
                 app_data_locked,
             ));
+            let launch_link =
+                infra::game_link_handoff::launch_link_to_open(&app_data, std::env::args_os());
             infra::appimage_handler::reconcile_in_background();
             // Each credential store backs one optional feature. A store that cannot be opened
             // leaves that feature unavailable for this run instead of keeping the application
@@ -1706,7 +1853,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             // A link this launch was started with waits in the queue until the renderer's
             // startup drain. The log line never contains the link.
-            if let Some(link) = infra::game_link::launch_link(std::env::args_os()) {
+            if let Some(link) = launch_link {
                 if accept_game_link(app.handle(), &link) == infra::game_link::Intake::Queued {
                     log::info!("queued a game link from the command line");
                 }
@@ -1760,8 +1907,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             crate::infra::path_authority::AppDataDir::for_app(&endgame_handle)
         }),
     )));
+    app.manage(ExitGuard::default());
+    app.manage(RestartAtExit::default());
     app.run({
-        let guard = Arc::new(ExitGuard::default());
         move |app, event| {
             if let tauri::RunEvent::WindowEvent {
                 label,
@@ -1782,10 +1930,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
+            // The plugins have had this event already, so the window state is saved.
+            if let tauri::RunEvent::Exit = &event {
+                restart_if_wanted(app);
+            }
             let tauri::RunEvent::ExitRequested { api, .. } = &event else {
                 return;
             };
-            match guard.request() {
+            match app.state::<ExitGuard>().request() {
                 ExitDecision::StartCleanup => api.prevent_exit(),
                 ExitDecision::PreventExit => {
                     api.prevent_exit();
@@ -1797,80 +1949,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // this point gets a second chance: the event loop has to stay
             // alive until the children are reaped.
             let app_handle = app.clone();
-            let guard = guard.clone();
             tauri::async_runtime::spawn(async move {
-                // The cleanup runs in its own task so that a panic inside it
-                // arrives here as a `JoinError` instead of unwinding past the
-                // `exit` below.
-                let cleanup = tauri::async_runtime::spawn({
-                    let app_handle = app_handle.clone();
-                    async move {
-                        // First, so a launch during shutdown starts on its own instead of
-                        // handing its link to an instance that is leaving.
-                        if let Some(handoff) = app_handle.try_state::<GameLinkHandoff>() {
-                            handoff.shutdown().await;
-                        }
-                        if let Some(sweep) = app_handle.try_state::<coach::ScoresheetPhotoSweep>() {
-                            sweep.shutdown().await;
-                        }
-                        let state = app_handle.state::<StudioState>();
-                        state.folder_switch.cancel_migrations();
-                        shutdown_with_catalog_authority(
-                            shutdown_backend_with_attachments(
-                                state.engine_supervisor.as_ref(),
-                                &state.game_manager,
-                                app_handle.try_state::<SoundServerLifecycle>().as_deref(),
-                                &state.operations,
-                                async {
-                                    // A sign-in that still waits for its browser ends here,
-                                    // with its listener, before the process does. One that
-                                    // is revoking a token must not use up the others' budget.
-                                    let sign_ins = state.sign_ins.shutdown();
-                                    if tokio::time::timeout(SHUTDOWN_BUDGET / 4, sign_ins)
-                                        .await
-                                        .is_err()
-                                    {
-                                        log::warn!("a sign-in was still ending at shutdown");
-                                    }
-                                    state.review_cache.shutdown().await;
-                                    state.notebook.shutdown().await;
-                                    state.material_files.shutdown().await;
-                                    state.practice_sessions.shutdown().await;
-                                    state.saved_conversations.shutdown().await;
-                                    state.repertoire_checks.shutdown().await;
-                                    // The speech helper is a child process: reaped here.
-                                    state.speech.shutdown().await;
-                                    library_sync::shutdown(&state).await;
-                                    state
-                                        .folder_switch
-                                        .shutdown_migrations(SHUTDOWN_BUDGET / 2)
-                                        .await;
-                                    shutdown_engine_attachments(app_handle.clone())
-                                        .await
-                                        .map_err(|error| error.diagnostic())
-                                },
-                                {
-                                    let authority = state.pgn_path_authority.clone();
-                                    async move {
-                                        shutdown_engine_launch_root(authority)
-                                            .await
-                                            .map_err(|error| error.diagnostic())
-                                    }
-                                },
-                                SHUTDOWN_BUDGET,
-                            ),
-                            state.pgn_path_authority.clone(),
-                            SHUTDOWN_BUDGET,
-                        )
-                        .await;
-                    }
-                });
-                if let Err(error) = cleanup.await {
-                    log::error!("shutdown cleanup did not finish: {error}");
-                }
+                clean_up_before_exit(&app_handle).await;
                 // Unconditional, and outside the budget: a cleanup that hung
                 // or panicked must never leave a windowless process running.
-                guard.finish();
+                app_handle.state::<ExitGuard>().finish();
                 app_handle.exit(0);
             });
         }
@@ -1892,7 +1975,10 @@ fn is_bmi2_compatible() -> bool {
 #[tauri::command]
 #[specta::specta]
 fn memory_size() -> u32 {
-    let total_bytes = sysinfo::System::new_all().total_memory();
+    // `new_all` would also read every process, disk and network, on the window's own thread.
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    let total_bytes = system.total_memory();
     (total_bytes / 1024 / 1024) as u32
 }
 
@@ -2232,8 +2318,46 @@ mod tests {
             matches!(guard.request(), ExitDecision::PreventExit),
             "a second request must remain blocked while cleanup runs"
         );
-        guard.finish();
+        assert!(guard.finish(), "the held exit has to be carried out");
         assert!(matches!(guard.request(), ExitDecision::AllowExit));
+    }
+
+    #[test]
+    fn a_cleanup_without_a_held_exit_leaves_the_process_to_its_caller() {
+        let guard = ExitGuard::default();
+        assert_eq!(guard.request(), ExitDecision::StartCleanup);
+        assert!(!guard.finish());
+        assert_eq!(guard.request(), ExitDecision::AllowExit);
+    }
+
+    #[test]
+    fn memory_size_reads_the_memory_alone() {
+        use crate::infra::blocking::source_scan::body_at_indent;
+        assert!(memory_size() > 0);
+        let body = body_at_indent(include_str!("main.rs"), "fn memory_size()");
+        assert!(!body.contains("System::new_all("), "{body}");
+    }
+
+    #[test]
+    fn the_restarted_process_gets_no_argument_of_this_one() {
+        let mut environment = tauri::Env::default();
+        environment.args_os = ["studio", "chessriddle-studio://import?url=x"]
+            .map(std::ffi::OsString::from)
+            .to_vec();
+        assert_eq!(restart_environment(environment).args_os, ["studio"]);
+    }
+
+    #[test]
+    fn a_wanted_restart_happens_only_at_the_exit_event_after_the_guard() {
+        use crate::infra::blocking::source_scan::body_at_indent;
+        let source = include_str!("main.rs");
+        let main = body_at_indent(source, "fn main()");
+        assert_eq!(main.matches("restart_if_wanted(app);").count(), 1);
+        assert!(main.contains(
+            "if let tauri::RunEvent::Exit = &event {\n                restart_if_wanted(app);"
+        ));
+        assert!(body_at_indent(source, "fn restart_if_wanted(")
+            .contains("tauri::process::restart(&restart_environment(app.env()));"));
     }
 }
 
@@ -2850,9 +2974,16 @@ mod blocking_offload_scans {
             .nth(1)
             .expect("ExitRequested event branch");
         let dispatch = body_at_indent(exit, "tauri::async_runtime::spawn(async move {");
+        let update = body_at_indent(source, "async fn shut_down_before_update(");
+        for caller in [dispatch, update] {
+            let cleaned = caller.find("clean_up_before_exit(&app").expect("cleanup");
+            assert!(cleaned < caller.find(".finish()").unwrap(), "{caller}");
+        }
+        assert!(body_at_indent(source, "async fn clean_up_before_exit(")
+            .contains("spawn(shutdown_cleanup(app.clone())).await"),);
         let cleanup = call_arguments(
-            dispatch,
-            "ExitRequested cleanup",
+            body_at_indent(source, "async fn shutdown_cleanup("),
+            "shutdown cleanup",
             "shutdown_backend_with_attachments",
         );
         for argument in [
@@ -2891,14 +3022,9 @@ mod blocking_offload_scans {
 
     #[test]
     fn shutdown_cleanup_dispatch_preserves_native_error_diagnostics() {
-        let main = body_at_indent(include_str!("main.rs"), "fn main()");
-        let exit = main
-            .split_once("let tauri::RunEvent::ExitRequested")
-            .expect("ExitRequested event branch")
-            .1;
-        let dispatch = body_at_indent(exit, "tauri::async_runtime::spawn(async move {");
+        let dispatch = body_at_indent(include_str!("main.rs"), "async fn shutdown_cleanup(");
         for call in [
-            "shutdown_engine_attachments(app_handle.clone())",
+            "shutdown_engine_attachments(app.clone())",
             "shutdown_engine_launch_root(authority)",
         ] {
             let mapping = dispatch
@@ -3188,10 +3314,22 @@ mod blocking_offload_scans {
             .map(|offset| held + offset)
             .expect("end of admission match");
         let launch_link = setup
-            .find("if let Some(link) = infra::game_link::launch_link(std::env::args_os()) {")
+            .find("if let Some(link) = launch_link {")
             .expect("launch link intake");
+        // What an update's restart hands over again is left out.
+        let opened = setup
+            .find("let launch_link =\n                infra::game_link_handoff::launch_link_to_open(&app_data, std::env::args_os());")
+            .expect("launch link of this start");
+        assert!(admission_end < opened && opened < launch_link, "{setup}");
         assert!(admission_end < reconcile, "{setup}");
         assert!(reconcile < launch_link, "{setup}");
+    }
+
+    #[test]
+    fn the_opened_link_is_remembered_only_when_an_installer_may_follow() {
+        let update = body_at_indent(include_str!("main.rs"), "async fn shut_down_before_update(");
+        let released = update.find("if guard.finish() {").unwrap();
+        assert!(released < update.find("remember_opened_launch_link(").unwrap());
     }
 
     #[test]
@@ -3200,9 +3338,7 @@ mod blocking_offload_scans {
         let setup = setup.split("\n        })").next().unwrap();
         // The command-line plugin handed the first argument to the renderer; it must not return.
         assert!(!include_str!("main.rs").contains(concat!("tauri_plugin_", "cli")));
-        let queued = setup
-            .find("if let Some(link) = infra::game_link::launch_link(std::env::args_os()) {")
-            .unwrap();
+        let queued = setup.find("if let Some(link) = launch_link {").unwrap();
         assert_eq!(
             setup
                 .matches("accept_game_link(app.handle(), &link)")
@@ -5782,6 +5918,14 @@ mod blocking_offload_scans {
                 "ends the calling window at quit; touches no root",
             ),
             (
+                "set_restart_at_exit",
+                "sets a flag for the end of the process; touches no root",
+            ),
+            (
+                "shut_down_before_update",
+                "ends the backend before an installer runs; must never block on migration",
+            ),
+            (
                 "is_bmi2_compatible",
                 "pure CPU feature detection in memory",
             ),
@@ -6889,12 +7033,12 @@ mod game_link_intake_tests {
     #[test]
     fn application_exit_stops_the_handoff_before_the_backend_shuts_down() {
         let source = include_str!("main.rs");
-        let exit = &source[source
-            .find("tauri::RunEvent::ExitRequested")
-            .expect("the exit handler")..];
-        let stopped = exit
-            .find("if let Some(handoff) = app_handle.try_state::<GameLinkHandoff>() {\n                            handoff.shutdown().await;\n                        }")
+        let cleanup = &source[source
+            .find("async fn shutdown_cleanup(")
+            .expect("the shutdown cleanup")..];
+        let stopped = cleanup
+            .find("if let Some(handoff) = app.try_state::<GameLinkHandoff>() {\n        handoff.shutdown().await;\n    }")
             .expect("the exit cleanup stops the game-link handoff");
-        assert!(stopped < exit.find("shutdown_with_catalog_authority(").unwrap());
+        assert!(stopped < cleanup.find("shutdown_with_catalog_authority(").unwrap());
     }
 }

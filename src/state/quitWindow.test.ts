@@ -1,23 +1,33 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { warnSafely } from "@/platform/errors";
 import { platform } from "@/platform/native";
-import { destroyMainWindow, PAGE_SETTLE_LIMIT_MS } from "./quitWindow";
+import { destroyMainWindow, PAGE_SETTLE_LIMIT_MS, restartStudio } from "./quitWindow";
 
 const steps: string[] = [];
+const failures = vi.hoisted(() => ({ destroy: false, exit: false, takeBack: false }));
 
 vi.mock("@/platform/native", () => ({
     platform: vi.fn(() => "linux"),
     getCurrentWebviewWindow: () => ({
         destroy: async () => {
+            if (failures.destroy) throw new Error("no window");
             steps.push("ordinary destroy");
         },
     }),
+    exit: async (code: number) => {
+        if (failures.exit) throw new Error("no exit");
+        steps.push(`exit ${code}`);
+    },
 }));
 vi.mock("@/platform/errors", () => ({ warnSafely: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({
     tauri: {
         closeSettledWindow: async () => {
             steps.push("settled close");
+        },
+        setRestartAtExit: async (wanted: boolean) => {
+            if (!wanted && failures.takeBack) throw new Error("no answer");
+            steps.push(`restart ${wanted}`);
         },
     },
 }));
@@ -27,6 +37,7 @@ const storageAnswer = vi.fn<(name: string) => Promise<boolean>>();
 
 beforeEach(() => {
     steps.length = 0;
+    Object.assign(failures, { destroy: false, exit: false, takeBack: false });
     vi.mocked(platform).mockReturnValue("linux");
     vi.mocked(warnSafely).mockClear();
     storageAnswer.mockReset();
@@ -80,4 +91,31 @@ test.each(["macos", "windows"] as const)("%s keeps the ordinary close", async (o
     await destroyMainWindow();
     expect(steps).toEqual(["ordinary destroy"]);
     expect(storageAnswer).not.toHaveBeenCalled();
+});
+
+test("a restart is recorded before the window closes the way a quit closes it", async () => {
+    storageAnswer.mockResolvedValue(false);
+    await restartStudio();
+    expect(steps).toEqual(["restart true", "page saved", "settled close"]);
+});
+
+test("a restart whose window stays ends the process, which starts again", async () => {
+    vi.mocked(platform).mockReturnValue("windows");
+    failures.destroy = true;
+    await restartStudio();
+    expect(steps).toEqual(["restart true", "exit 0"]);
+});
+
+test("a restart that cannot end the process is taken back and reported", async () => {
+    vi.mocked(platform).mockReturnValue("windows");
+    Object.assign(failures, { destroy: true, exit: true });
+    await expect(restartStudio()).rejects.toThrow("no exit");
+    expect(steps).toEqual(["restart true", "restart false"]);
+});
+
+test("a restart that cannot be taken back still reports why the process did not end", async () => {
+    vi.mocked(platform).mockReturnValue("windows");
+    Object.assign(failures, { destroy: true, exit: true, takeBack: true });
+    await expect(restartStudio()).rejects.toThrow("no exit");
+    expect(warnSafely).toHaveBeenCalledWith(expect.stringContaining("no answer"));
 });

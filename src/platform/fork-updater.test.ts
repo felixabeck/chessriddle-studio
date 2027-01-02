@@ -65,10 +65,11 @@ test("capability grants exact updater permissions, never updater:default", () =>
             "updater:allow-check",
             "updater:allow-download",
             "updater:allow-install",
-            "process:allow-restart",
         ]),
     );
     expect(permissions).not.toContain("updater:default");
+    // Tauri's own restart skips the shutdown cleanup.
+    expect(permissions).not.toContain("process:allow-restart");
     expect(
         permissions.filter((p) => typeof p === "string" && p.startsWith("updater:")).sort(),
     ).toEqual(["updater:allow-check", "updater:allow-download", "updater:allow-install"]);

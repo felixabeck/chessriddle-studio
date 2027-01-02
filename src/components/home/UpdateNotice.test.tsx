@@ -18,7 +18,8 @@ const mocks = vi.hoisted(() => ({
   ask: vi.fn(),
   check: vi.fn(),
   platform: vi.fn(),
-  relaunch: vi.fn(),
+  restartStudio: vi.fn(),
+  shutDownBeforeUpdate: vi.fn(),
   warn: vi.fn(),
   scanBlockingTabs: vi.fn(),
   isQuitGateInProgress: vi.fn(),
@@ -32,9 +33,12 @@ vi.mock("@/platform/native", async (importOriginal) => ({
   ask: mocks.ask,
   check: mocks.check,
   platform: mocks.platform,
-  relaunch: mocks.relaunch,
   warn: mocks.warn,
 }));
+vi.mock("@/platform/tauri", () => ({
+  tauri: { shutDownBeforeUpdate: mocks.shutDownBeforeUpdate },
+}));
+vi.mock("@/state/quitWindow", () => ({ restartStudio: mocks.restartStudio }));
 vi.mock("@/i18n", () => ({ default: { t: mocks.t } }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: mocks.t }) }));
 vi.mock("@/state/quitGate", () => ({
@@ -101,7 +105,8 @@ beforeEach(async () => {
   mocks.ask.mockReset().mockResolvedValue(true);
   mocks.check.mockReset().mockResolvedValue(null);
   mocks.platform.mockReset().mockReturnValue("linux");
-  mocks.relaunch.mockReset().mockResolvedValue(undefined);
+  mocks.restartStudio.mockReset().mockResolvedValue(undefined);
+  mocks.shutDownBeforeUpdate.mockReset().mockResolvedValue(null);
   mocks.warn.mockReset().mockResolvedValue(undefined);
   mocks.scanBlockingTabs.mockReset().mockReturnValue([]);
   mocks.isQuitGateInProgress.mockReset().mockReturnValue(false);
@@ -194,12 +199,12 @@ test("never restarts by itself: only Restart now does, after the last changes ar
   await start();
   expect(update.install).toHaveBeenCalledOnce();
   expect(shownText()).toContain("Updater.ReadyInstalled");
-  expect(mocks.relaunch).not.toHaveBeenCalled();
+  expect(mocks.restartStudio).not.toHaveBeenCalled();
   expect(mocks.drainWorkspaceSession).not.toHaveBeenCalled();
   expect(update.close).not.toHaveBeenCalled();
 
   await press("Updater.RestartNow");
-  expect(mocks.relaunch).toHaveBeenCalledOnce();
+  expect(mocks.restartStudio).toHaveBeenCalledOnce();
   expect(mocks.scanBlockingTabs).toHaveBeenCalledWith(getDefaultStore().get(tabsAtom));
   const [stored] = mocks.drainWorkspaceSession.mock.invocationCallOrder;
   expect(stored).toBeLessThan(mocks.scanBlockingTabs.mock.invocationCallOrder[0]!);
@@ -215,6 +220,8 @@ test("shows the install while it runs", async () => {
 
 test("on Windows installs only at Restart now, with the handle still open", async () => {
   mocks.platform.mockReturnValue("windows");
+  const shutdown = deferred<null>();
+  mocks.shutDownBeforeUpdate.mockReturnValue(shutdown.promise);
   const update = mockUpdate({ install: neverResolves });
   await start();
   expect(shownText()).toContain("Updater.ReadyToInstall");
@@ -222,11 +229,16 @@ test("on Windows installs only at Restart now, with the handle still open", asyn
   expect(update.close).not.toHaveBeenCalled();
 
   await press("Updater.RestartNow");
+  // `install()` ends the process, so Studio's own shutdown has to be over by then.
+  expect(mocks.shutDownBeforeUpdate).toHaveBeenCalledOnce();
+  expect(mocks.scanBlockingTabs).toHaveBeenCalledOnce();
+  expect(update.install).not.toHaveBeenCalled();
+  await act(async () => shutdown.resolve(null));
   expect(update.install).toHaveBeenCalledOnce();
   const [installed] = update.install.mock.invocationCallOrder;
   expect(mocks.drainWorkspaceSession.mock.invocationCallOrder[0]).toBeLessThan(installed!);
   expect(mocks.scanBlockingTabs.mock.invocationCallOrder[0]).toBeLessThan(installed!);
-  expect(mocks.relaunch).not.toHaveBeenCalled();
+  expect(mocks.restartStudio).not.toHaveBeenCalled();
   expect(update.close).not.toHaveBeenCalled();
 });
 
@@ -237,7 +249,7 @@ test.each(["linux", "windows"])("on %s Later ends the notice and the handle", as
   await press("Updater.Later");
   expect(shownText()).toBe("");
   expect(update.install).toHaveBeenCalledTimes(os === "windows" ? 0 : 1);
-  expect(mocks.relaunch).not.toHaveBeenCalled();
+  expect(mocks.restartStudio).not.toHaveBeenCalled();
   expect(update.close).toHaveBeenCalledOnce();
 });
 
@@ -254,7 +266,7 @@ test.each([
 ])("%s holds the restart back until a later press", async (_name, block) => {
   for (const os of ["linux", "windows"]) {
     mocks.platform.mockReturnValue(os);
-    mocks.relaunch.mockClear();
+    mocks.restartStudio.mockClear();
     const update = mockUpdate();
     block();
     await start();
@@ -262,13 +274,13 @@ test.each([
     await press("Updater.RestartNow");
     expect(shownText()).toContain("Updater.SaveFirst");
     expect(update.install).not.toHaveBeenCalled();
-    expect(mocks.relaunch).not.toHaveBeenCalled();
+    expect(mocks.restartStudio).not.toHaveBeenCalled();
     expect(update.close).not.toHaveBeenCalled();
 
     mocks.scanBlockingTabs.mockReset().mockReturnValue([]);
     mocks.isQuitGateInProgress.mockReturnValue(false);
     await press("Updater.RestartNow");
-    expect(os === "windows" ? update.install : mocks.relaunch).toHaveBeenCalledOnce();
+    expect(os === "windows" ? update.install : mocks.restartStudio).toHaveBeenCalledOnce();
   }
 });
 
@@ -279,10 +291,10 @@ test("a changed form holds the restart back until it is closed", async () => {
   await start();
   await press("Updater.RestartNow");
   expect(shownText()).toContain("Updater.SaveFirst");
-  expect(mocks.relaunch).not.toHaveBeenCalled();
+  expect(mocks.restartStudio).not.toHaveBeenCalled();
   closeForm();
   await press("Updater.RestartNow");
-  expect(mocks.relaunch).toHaveBeenCalledOnce();
+  expect(mocks.restartStudio).toHaveBeenCalledOnce();
 });
 
 test("a failed download replaces the progress and can be closed", async () => {
@@ -300,20 +312,49 @@ test("a failed download replaces the progress and can be closed", async () => {
   expect(shownText()).toBe("");
 });
 
-test.each(["linux", "windows"])("on %s a failed install replaces the notice", async (os) => {
-  mocks.platform.mockReturnValue(os);
+test("a failed install replaces the notice", async () => {
   const update = mockUpdate({ install: () => Promise.reject(new Error("installer refused")) });
   await start();
-  if (os === "windows") await press("Updater.RestartNow");
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("installer refused");
   expect(button("Updater.RestartNow")).toBeUndefined();
-  expect(mocks.relaunch).not.toHaveBeenCalled();
+  expect(mocks.restartStudio).not.toHaveBeenCalled();
   expect(update.close).toHaveBeenCalledOnce();
+});
+
+test("on Windows Studio starts again when the installer fails, because its backend is closed", async () => {
+  mocks.platform.mockReturnValue("windows");
+  mockUpdate({ install: () => Promise.reject(new Error("installer refused")) });
+  await start();
+  await press("Updater.RestartNow");
+  expect(mocks.restartStudio).toHaveBeenCalledOnce();
+  expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining("installer refused"));
+  expect(shownText()).toBe("Updater.Restarting");
+});
+
+test("on Windows a shutdown refused by a running exit neither installs nor restarts", async () => {
+  mocks.platform.mockReturnValue("windows");
+  mocks.shutDownBeforeUpdate.mockRejectedValue(new Error("already closing"));
+  const update = mockUpdate();
+  await start();
+  await press("Updater.RestartNow");
+  expect(update.install).not.toHaveBeenCalled();
+  expect(mocks.restartStudio).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("already closing");
+});
+
+test("on Windows a failed install and a failed restart show the install's cause", async () => {
+  mocks.platform.mockReturnValue("windows");
+  mockUpdate({ install: () => Promise.reject(new Error("installer refused")) });
+  mocks.restartStudio.mockRejectedValue(new Error("exit refused"));
+  await start();
+  await press("Updater.RestartNow");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("installer refused");
+  expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining("exit refused"));
 });
 
 test("a failed restart says that the new version waits for the next start", async () => {
   mockUpdate();
-  mocks.relaunch.mockRejectedValue(new Error("spawn refused"));
+  mocks.restartStudio.mockRejectedValue(new Error("spawn refused"));
   await start();
   await press("Updater.RestartNow");
   expect(shownText()).toContain("Updater.RestartToApply:9.9.9");
@@ -379,7 +420,7 @@ test.each(["resolves", "rejects"])(
 
 test("an unmount during a restart that fails shows nothing more", async () => {
   const restart = deferred();
-  mocks.relaunch.mockReturnValue(restart.promise);
+  mocks.restartStudio.mockReturnValue(restart.promise);
   mockUpdate();
   await start();
   await press("Updater.RestartNow");
@@ -394,7 +435,7 @@ test("an unmount while the restart is offered ends the offer and releases the ha
   await act(async () => controller.abort());
   expect(shownText()).toBe("");
   expect(update.close).toHaveBeenCalledOnce();
-  expect(mocks.relaunch).not.toHaveBeenCalled();
+  expect(mocks.restartStudio).not.toHaveBeenCalled();
 });
 
 test("an unmount while the last changes are stored stops the restart", async () => {
@@ -405,7 +446,7 @@ test("an unmount while the last changes are stored stops the restart", async () 
   await press("Updater.RestartNow");
   await act(async () => controller.abort());
   await act(async () => stored.resolve({ finished: true }));
-  expect(mocks.relaunch).not.toHaveBeenCalled();
+  expect(mocks.restartStudio).not.toHaveBeenCalled();
   expect(shownText()).toBe("");
 });
 

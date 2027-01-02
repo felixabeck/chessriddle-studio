@@ -1,4 +1,4 @@
-//! The game-link handoff endpoint file.
+//! The game-link handoff endpoint file, and the file of the launch link opened before an update.
 //!
 //! The instance that owns the application data directory publishes here where a later launch
 //! can deliver a game link (`crate::infra::game_link_handoff`). Every access is relative to a
@@ -22,6 +22,12 @@ const ENDPOINT_LEAF: &str = "link-handoff.json";
 /// A port and a 64-character token fit several times over; a larger file is not ours.
 const MAX_ENDPOINT_BYTES: usize = 256;
 
+/// The game link the last run was started with, left for the start that follows its update.
+const OPENED_LINK_LEAF: &str = "opened-launch-link.txt";
+
+/// Longer than every accepted game link; a larger file is not ours.
+const MAX_OPENED_LINK_BYTES: usize = 1024;
+
 /// Where the owning instance listens, and the secret a deliverer must present.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct HandoffEndpoint {
@@ -29,7 +35,8 @@ pub(crate) struct HandoffEndpoint {
     pub(crate) token: String,
 }
 
-/// A descriptor of the application data directory, held for the endpoint file alone.
+/// A descriptor of the application data directory, held for the endpoint file and the file of the
+/// opened launch link.
 #[derive(Debug)]
 pub struct HandoffDirectory(File);
 
@@ -81,6 +88,36 @@ impl HandoffDirectory {
             identity,
             endpoint: endpoint.clone(),
         })
+    }
+
+    /// Leaves `link` for the next start, in place of any earlier one.
+    pub(crate) fn remember_opened_link(&self, link: &str) -> Result<(), Error> {
+        let leaf = OsStr::new(OPENED_LINK_LEAF);
+        remove_optional_regular_at(&self.0, leaf)?;
+        let (mut file, _) = create_regular_at(&self.0, leaf, NewEntryAccess::Private)?;
+        file.write_all(link.as_bytes())?;
+        Ok(file.flush()?)
+    }
+
+    /// Takes the link the last run left. The file is removed before its content counts, so it
+    /// never holds back a second click on the same link.
+    pub(crate) fn take_opened_link(&self) -> Result<Option<String>, Error> {
+        let leaf = OsStr::new(OPENED_LINK_LEAF);
+        let mut file = match open_regular_at(&self.0, leaf, RegularFileAccess::ReadOnly) {
+            Ok(file) => file,
+            Err(error) if error.is_missing_entry() => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let bytes = read_bounded_bytes(
+            &mut file,
+            0,
+            MAX_OPENED_LINK_BYTES,
+            "the opened launch link file is too large",
+            || Ok(()),
+        );
+        drop(file);
+        remove_optional_regular_at(&self.0, leaf)?;
+        Ok(String::from_utf8(bytes?).ok())
     }
 
     /// Reads the published endpoint; `None` when no file exists. A file that is too large, not

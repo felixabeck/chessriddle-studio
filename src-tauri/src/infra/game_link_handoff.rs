@@ -9,6 +9,7 @@
 //! The port is reachable by every local user and by any web page in a browser, which is why a
 //! request must begin with the token and why the link is parsed again by the owner.
 
+use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -348,6 +349,36 @@ pub fn hand_launch_link_to_owner(app_data: &AppDataDir) -> bool {
     }
 }
 
+/// The game link this start has to open. An updater may start Studio again with the arguments of
+/// the run before it; the link that run has opened already is left out, once.
+pub fn launch_link_to_open(
+    app_data: &AppDataDir,
+    arguments: impl IntoIterator<Item = OsString>,
+) -> Option<String> {
+    let opened = app_data
+        .handoff_directory()
+        .and_then(|directory| directory.take_opened_link())
+        .unwrap_or_else(|error| {
+            log::warn!(
+                "the game link opened before the restart could not be read: {}",
+                error.diagnostic()
+            );
+            None
+        });
+    launch_link(arguments).filter(|link| opened.as_ref() != Some(link))
+}
+
+/// Leaves the game link this process was started with for [`launch_link_to_open`] of the next one.
+pub fn remember_opened_launch_link(
+    app_data: &AppDataDir,
+    arguments: impl IntoIterator<Item = OsString>,
+) -> Result<(), Error> {
+    match launch_link(arguments) {
+        Some(link) => app_data.handoff_directory()?.remember_opened_link(&link),
+        None => Ok(()),
+    }
+}
+
 /// Reads the endpoint anew for every attempt and retries only while nothing has been sent: a
 /// missing or unreadable endpoint and a refused connection are retried until the deadline, an
 /// exchange that has begun is final whatever its outcome.
@@ -438,6 +469,65 @@ mod tests {
 
     /// The owner's side of the same: no request of a test outlasts it.
     const PATIENT_OWNER: Duration = Duration::from_secs(30);
+
+    fn arguments(link: &str) -> [OsString; 2] {
+        ["studio", link].map(OsString::from)
+    }
+
+    #[test]
+    fn a_link_opened_before_an_update_is_not_opened_again_by_the_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let app_data = AppDataDir::for_test(root.path());
+        remember_opened_launch_link(&app_data, arguments(LINK)).unwrap();
+
+        assert_eq!(launch_link_to_open(&app_data, arguments(LINK)), None);
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+        // A later click on the same link.
+        assert_eq!(
+            launch_link_to_open(&app_data, arguments(LINK)).as_deref(),
+            Some(LINK)
+        );
+    }
+
+    #[test]
+    fn another_link_is_opened_and_still_uses_up_the_remembered_one() {
+        let root = tempfile::tempdir().unwrap();
+        let app_data = AppDataDir::for_test(root.path());
+        let other = LINK.replace("abcdefgh", "hgfedcba");
+        remember_opened_launch_link(&app_data, arguments(LINK)).unwrap();
+
+        assert_eq!(
+            launch_link_to_open(&app_data, arguments(&other)),
+            Some(other)
+        );
+        assert_eq!(
+            launch_link_to_open(&app_data, arguments(LINK)).as_deref(),
+            Some(LINK)
+        );
+    }
+
+    #[test]
+    fn a_damaged_remembered_link_is_removed_and_holds_nothing_back() {
+        let root = tempfile::tempdir().unwrap();
+        let app_data = AppDataDir::for_test(root.path());
+        remember_opened_launch_link(&app_data, arguments(LINK)).unwrap();
+        let file = std::fs::read_dir(root.path()).unwrap().next().unwrap();
+        std::fs::write(file.unwrap().path(), vec![0xff; 5000]).unwrap();
+
+        assert_eq!(
+            launch_link_to_open(&app_data, arguments(LINK)).as_deref(),
+            Some(LINK)
+        );
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_start_without_a_link_remembers_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let app_data = AppDataDir::for_test(root.path());
+        remember_opened_launch_link(&app_data, [OsString::from("studio")]).unwrap();
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
 
     struct Fixture {
         _root: tempfile::TempDir,

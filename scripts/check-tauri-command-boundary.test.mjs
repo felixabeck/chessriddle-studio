@@ -400,8 +400,8 @@ describe("native facade contract", () => {
 
   test("rejects a missing allowlisted export", () => {
     const withoutExit = NATIVE_SOURCE.replace(
-      'export { exit, relaunch } from "@tauri-apps/plugin-process";\n',
-      'export { relaunch } from "@tauri-apps/plugin-process";\n',
+      'export { exit } from "@tauri-apps/plugin-process";\n',
+      "",
     );
     expectViolation("platform/native.ts", withoutExit, /missing.*plugin-process:exit/);
   });

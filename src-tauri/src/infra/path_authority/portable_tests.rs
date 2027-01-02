@@ -50,13 +50,8 @@ fn instance_lock_refuses_competitor_and_keeps_leaf_after_drop() {
         admit_test_instance(&app_data, &[]).unwrap(),
         InstanceAdmission::HeldElsewhere
     ));
-    let records = capture.records();
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0].level, log::Level::Warn);
-    assert_eq!(
-        records[0].message,
-        "another ChessRiddle Studio process holds the application data directory; this launch exits"
-    );
+    // The caller reports the refusal once, after its last try.
+    assert!(capture.records().is_empty());
     drop(guard);
     assert!(temp.path().join("instance.lock").is_file());
     assert_eq!(
@@ -72,6 +67,64 @@ fn instance_lock_refuses_competitor_and_keeps_leaf_after_drop() {
     })
     .expect("instance lock was not released within the deadline after the holder dropped");
     assert!(temp.path().join("instance.lock").is_file());
+}
+
+/// Admission that is refused `refusals` times, and how often it was asked.
+fn admitted_after(
+    refusals: usize,
+    endpoint_is_published: bool,
+    limit: Duration,
+) -> (InstanceAdmission, usize) {
+    let mut tries = 0;
+    let admission = wait_for_closing_instance(
+        || {
+            tries += 1;
+            Ok(if tries > refusals {
+                InstanceAdmission::Unguarded
+            } else {
+                InstanceAdmission::HeldElsewhere
+            })
+        },
+        || endpoint_is_published,
+        limit,
+        Duration::from_millis(1),
+    )
+    .unwrap();
+    (admission, tries)
+}
+
+#[test]
+fn a_launch_waits_for_an_instance_that_is_closing() {
+    let capture = crate::error::LogCaptureScope::start();
+    let (admission, tries) = admitted_after(2, false, Duration::from_secs(60));
+    assert!(matches!(admission, InstanceAdmission::Unguarded));
+    assert_eq!(tries, 3);
+    assert!(capture
+        .records()
+        .iter()
+        .all(|record| record.level != log::Level::Warn));
+}
+
+#[test]
+fn a_launch_beside_a_living_instance_is_refused_at_once() {
+    let capture = crate::error::LogCaptureScope::start();
+    let (admission, tries) = admitted_after(usize::MAX, true, Duration::from_secs(60));
+    assert!(matches!(admission, InstanceAdmission::HeldElsewhere));
+    assert_eq!(tries, 1);
+    let records = capture.records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].level, log::Level::Warn);
+    assert_eq!(
+        records[0].message,
+        "another ChessRiddle Studio process holds the application data directory; this launch exits"
+    );
+}
+
+#[test]
+fn a_launch_gives_up_when_the_lock_is_never_released() {
+    let (admission, tries) = admitted_after(usize::MAX, false, Duration::from_millis(20));
+    assert!(matches!(admission, InstanceAdmission::HeldElsewhere));
+    assert!(tries > 1);
 }
 
 fn admit_test_instance(
@@ -105,8 +158,7 @@ fn instance_lock_refuses_shared_config_with_distinct_data_roots() {
         .unwrap(),
         InstanceAdmission::HeldElsewhere
     ));
-    assert_eq!(capture.records().len(), 1);
-    assert_eq!(capture.records()[0].level, log::Level::Warn);
+    assert!(capture.records().is_empty());
     // A failed admission must release the data-root lock it acquired before finding contention.
     let _second_guard =
         crate::infra::fs::retry_until_lock_released(|| {

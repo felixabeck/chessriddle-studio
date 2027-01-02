@@ -99,7 +99,8 @@ pub use default_dirs::{
 };
 #[cfg(test)]
 use default_dirs::{
-    admit_instance_with_lock, app_data_acquisition_failure, APP_OWNED_DEFAULT_ROOT_LEAVES,
+    admit_instance_with_lock, app_data_acquisition_failure, wait_for_closing_instance,
+    APP_OWNED_DEFAULT_ROOT_LEAVES,
 };
 use default_dirs::{authorize_existing_dir, probe_plain_dir_identity};
 pub(crate) use default_dirs::{

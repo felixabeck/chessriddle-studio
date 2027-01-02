@@ -31,7 +31,6 @@
         "os:allow-platform",
         "os:allow-version",
         "process:allow-exit",
-        "process:allow-restart",
         "updater:allow-check",
         "updater:allow-download",
         "updater:allow-install",
