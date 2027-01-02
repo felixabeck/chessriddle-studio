@@ -47363,7 +47363,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### The browser test of the update notice waits for a restart call Studio no longer makes
 
-* **ID:** f-20270102-75 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270102-75 · **Status:** handled · **Area:** app-startup · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 1683b49f-937b-4926-873f-4fe1e01c2fe4
 * **Impact class:** tooling
 * **CI run:** 53289318838
@@ -47374,6 +47374,10 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Failure scenario:** The job stays red and every code push is refused. Studio itself is not affected.
 * **Fix direction:** Count `set_restart_at_exit` with `wanted: true` and the close of the window, before and after "Restart now".
 * **Proof:** The spec passes in the e2e container in all three sizes.
+* **Closed:** 2027-01-02, commit c062136e2. The spec counts `set_restart_at_exit` with `wanted: true` and `close_settled_window`, neither before "Restart now".
+* **Proven:** the spec passes in the e2e container in all three sizes.
+* **Review:** correctness, root-cause and tests as read-only Claude Opus reviewers without family separation, because agy's quota was used up.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"b468f07bb431eff257d51f4f774325c34bae754e1853e86854bf32a7e60e92af","header_sha256":"3798777b93ef250742ffafe00107ee324e1e3f8408d9dde6124febb7ec167197","header_status":"handled","input_sha256":"29b61aab14a9c2bf70dc3d03060664860af87385d46e99e58c2f3c6205595fdf","kind":"mutation-receipt","operation":"8b3468ee82f4560fe0eee5e1b62f3f68ed6b8544ffc2a59d0a4150e581e9fdfe","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-75"],"target":"f-20270102-75","v":1} -->
 
 ### The daily mutation run finds 14 changes to the tab storage and workspace code that no test notices
 
