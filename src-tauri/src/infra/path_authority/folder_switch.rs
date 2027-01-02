@@ -2297,7 +2297,10 @@ impl PathAuthority {
             answers.deadline(),
             &CancellationToken::new(),
         ) {
-            Ok(silent) => silent.into_iter().map(|asked| asked.into_path()).collect(),
+            Ok(silent) => silent
+                .into_iter()
+                .map(|asked| asked.into_location())
+                .collect(),
             Err(error) => {
                 log::error!(
                     "the folders of an interrupted move could not be asked: {}",

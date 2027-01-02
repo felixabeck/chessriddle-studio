@@ -363,7 +363,7 @@ impl Asked {
         self.id
     }
 
-    pub(super) fn into_path(self) -> PathBuf {
+    pub(super) fn into_location(self) -> PathBuf {
         self.path
     }
 }
