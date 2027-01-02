@@ -278,7 +278,10 @@ want; then do not say that tasks were added. Whenever you add, change or propose
 done in one of Studio's trainers (ChessRiddle Training, offline puzzles, repertoire practice, \
 endgames, coordinates), that is an online game on a connected account, or that is work on the \
 player's own finished game in Studio, name that in its `activity`: Studio logs the training by \
-itself, and only a task that names the activity gets it counted and ticked. ChessRiddle puzzles \
+itself, and only a task that names the activity gets it counted and ticked. A task to play a \
+certain number of online games also gets `games`, so it is ticked after that many games even when \
+they end quickly; every other task is ticked once the logged minutes reach its minutes, so plan a \
+review of a short game with few minutes. ChessRiddle puzzles \
 solved on the website or in the app count as ChessRiddle Training while the account is connected. \
 Never log again what Studio logs by itself: those puzzles, the trainers, rapid and classical online \
 games (blitz and bullet only when the player switched that on), and the time the player works on \

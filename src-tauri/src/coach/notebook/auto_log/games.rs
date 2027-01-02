@@ -2,31 +2,37 @@
 //! they worked on their finished games.
 //!
 //! The renderer knows both. It finds the played games in the databases of the connected accounts and
-//! measures the work on a board; native decides what is logged. A game is one entry (`game-<content
-//! id>`), so sending it again changes nothing. The time on a game arrives as segments whose time only
+//! measures the work on a board; native decides what is logged. A game is one entry, known by its start
+//! and its players ([`played_game_id`]), so sending it again changes nothing, also after the player
+//! wrote comments into it. The time on a game arrives as segments whose time only
 //! grows, so a segment sent again never counts twice; the segments of a day and game are one
 //! session, written by the rules of every other one.
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use super::{
-    auto_log_since, meta_ms, set_auto_log_tx, set_meta_ms, write_sessions, LoggedSession,
-    PassWritten,
+    auto_log_since, meta_ms, refresh_task_progress, set_auto_log_tx, set_meta_ms, write_sessions,
+    LoggedSession, PassWritten, UNTOUCHED_ENTRY,
 };
 use crate::coach::{
+    game_content_id::hex_sha256,
     notebook::{
-        maybe_run_daily_backup, truncate_chars, validate_id, NotebookError, NotebookStore,
-        TrainingActivity, MAX_SESSION_MINUTES,
+        calendar::format_date, maybe_run_daily_backup, truncate_chars, validate_id, NotebookError,
+        NotebookStore, TrainingActivity, MAX_SESSION_MINUTES,
     },
     review_cache::{is_valid_sha256_hex, ReviewTimeClass},
     sqlite_store::valid_renderer_time,
 };
 
-/// The ledger's id of a played game is this and its content id.
-const GAME_PREFIX: &str = "game-";
+/// The ledger's id of a played game starts with this ([`played_game_id`]).
+const PLAYED_PREFIX: &str = "played-";
+/// Until Studio 1.23 the ledger's id of a played game was this and its content id. That id covers the
+/// comments too, so a game commented on between two passes was logged again
+/// ([`adopt_content_id_entries`]).
+const CONTENT_ID_PREFIX: &str = "game-";
 /// The ledger's id of the work on a game on one day is this, the date and the game's key.
 const ANALYSIS_PREFIX: &str = "analysis-";
 
@@ -61,7 +67,8 @@ pub(crate) struct AutoLogSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PlayedGameInput {
-    /// The game's content id, a SHA-256 in hexadecimal.
+    /// The game's content id, a SHA-256 in hexadecimal: changes with every comment, so it only finds
+    /// the entry an earlier version wrote.
     pub(crate) content_id: String,
     pub(crate) started_at: f64,
     /// The time both sides spent, by the game's clocks.
@@ -121,10 +128,101 @@ fn games_since(conn: &Connection, now: i64) -> rusqlite::Result<Option<i64>> {
     Ok(Some(since.max(auto_since)))
 }
 
+/// What makes a played game the same one on every pass: when it started and who played. Nothing the
+/// player adds to the game changes either, and no one starts two games against the same opponent in
+/// the same second.
+fn played_game_id(started_at: i64, white: &str, black: &str) -> String {
+    let players = hex_sha256(format!("{white}\0{black}").as_bytes());
+    format!("{PLAYED_PREFIX}{started_at}-{players}")
+}
+
+/// Gives `session`, a played game not logged under its own id yet, the entry an earlier version
+/// logged under `content_id`, and removes the further entries the same game got each time a comment
+/// was written into it: the untouched ones of its day, players and minutes. An entry the player
+/// changed stays, and so does one that belongs to another game of this pass (`listed_ids`, as
+/// an earlier version's ledger named them). Answers how
+/// many it removed.
+fn adopt_content_id_entries(
+    conn: &Connection,
+    session: &LoggedSession,
+    content_id: &str,
+    listed_ids: &HashSet<String>,
+    date: &str,
+    now: i64,
+) -> rusqlite::Result<u32> {
+    let known: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM AutoLoggedSessions WHERE PracticeSessionId = ?1)",
+        [&session.id],
+        |row| row.get(0),
+    )?;
+    if known {
+        return Ok(0);
+    }
+    let own = format!("{CONTENT_ID_PREFIX}{content_id}");
+    struct Earlier {
+        id: String,
+        note_id: Option<String>,
+        task_id: Option<String>,
+        untouched: bool,
+    }
+    // The one to keep comes first: an entry over a deleted one, then one the player changed.
+    let earlier: Vec<Earlier> = conn
+        .prepare_cached(&format!(
+            "SELECT l.PracticeSessionId, n.Id, n.TaskId, {UNTOUCHED_ENTRY} AS Untouched \
+             FROM AutoLoggedSessions l LEFT JOIN TrainingSessionNotes n ON n.Id = l.NoteId \
+             WHERE l.PracticeSessionId = ?1 \
+                 OR (l.PracticeSessionId LIKE '{CONTENT_ID_PREFIX}%' AND n.Source = ?2 \
+                     AND n.Date = ?3 AND n.Subject = ?4 AND l.Minutes = ?5) \
+             ORDER BY n.Id IS NULL, Untouched, l.PracticeSessionId <> ?1, l.LoggedAt"
+        ))?
+        .query_map(
+            params![
+                own,
+                session.activity.key(),
+                date,
+                session.subject,
+                session.minutes()
+            ],
+            |row| {
+                Ok(Earlier {
+                    id: row.get(0)?,
+                    note_id: row.get(1)?,
+                    task_id: row.get(2)?,
+                    untouched: row.get(3)?,
+                })
+            },
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut earlier = earlier
+        .into_iter()
+        .filter(|entry| entry.id == own || !listed_ids.contains(&entry.id));
+    let Some(kept) = earlier.next() else {
+        return Ok(0);
+    };
+    conn.execute(
+        "UPDATE AutoLoggedSessions SET PracticeSessionId = ?2 WHERE PracticeSessionId = ?1",
+        params![kept.id, session.id],
+    )?;
+    let mut removed = 0;
+    for entry in earlier.filter(|entry| entry.untouched) {
+        conn.execute(
+            "DELETE FROM AutoLoggedSessions WHERE PracticeSessionId = ?1",
+            [&entry.id],
+        )?;
+        conn.execute(
+            "DELETE FROM TrainingSessionNotes WHERE Id = ?1",
+            params![entry.note_id],
+        )?;
+        refresh_task_progress(conn, entry.task_id.as_deref(), now)?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
 /// The session of a played game; `None` when it is not logged. An invalid one is left out alone,
 /// with a warning.
 fn game_session(
-    game: PlayedGameInput,
+    game: &PlayedGameInput,
     since: i64,
     fast_since: Option<i64>,
 ) -> Option<LoggedSession> {
@@ -145,7 +243,7 @@ fn game_session(
     }
     let active_ms = i64::from(game.played_ms).min(MAX_ENTRY_MS);
     Some(LoggedSession {
-        id: format!("{GAME_PREFIX}{}", game.content_id),
+        id: played_game_id(started_at, &game.white, &game.black),
         activity: TrainingActivity::OnlineGames,
         started_at,
         ended_at: started_at + active_ms,
@@ -254,11 +352,31 @@ impl NotebookStore {
                 return Ok(PassWritten::default());
             };
             let fast_since = meta_ms(&tx, FAST_GAMES_SINCE_KEY)?;
-            let sessions: Vec<LoggedSession> = games
-                .into_iter()
-                .filter_map(|game| game_session(game, since, fast_since))
+            let listed_ids: HashSet<String> = games
+                .iter()
+                .map(|game| format!("{CONTENT_ID_PREFIX}{}", game.content_id))
                 .collect();
-            let written = write_sessions(&tx, &sessions, &*local_day, now, max_session_notes)?;
+            let mut sessions = Vec::with_capacity(games.len());
+            let mut removed = 0;
+            for game in &games {
+                let Some(session) = game_session(game, since, fast_since) else {
+                    continue;
+                };
+                if let Some(day) = local_day(session.started_at as f64) {
+                    removed += adopt_content_id_entries(
+                        &tx,
+                        &session,
+                        &game.content_id,
+                        &listed_ids,
+                        &format_date(day),
+                        now,
+                    )?;
+                }
+                sessions.push(session);
+            }
+            let mut written = write_sessions(&tx, &sessions, &*local_day, now, max_session_notes)?;
+            // A removed repeat changes the log as an updated entry does: the page reads it again.
+            written.updated += removed;
             tx.commit()?;
             Ok(written)
         })
@@ -378,7 +496,8 @@ pub(crate) async fn notebook_played_games_since(
     Ok(since.map(|since| since as f64))
 }
 
-/// Logs the online games not logged yet, and answers how many entries were written. Games that do
+/// Logs the online games not logged yet, and answers how many entries were written, or removed
+/// as repeats of one game. Games that do
 /// not count are left out.
 #[tauri::command]
 #[specta::specta]

@@ -30,7 +30,8 @@
 //! the entry was written; an entry the player detached stays detached.
 //!
 //! A task's progress is kept by [`refresh_task_progress`] in `TrainingTasks.AutoDone`: a task whose
-//! attached entries reach its planned minutes (or that has any, without minutes) is ticked
+//! attached entries reach its goal (its number of online games, else its planned minutes, else any
+//! entry) is ticked
 //! ([`TICKED_BY_ITSELF`]), and a task ticked by itself whose entries fall below is unticked again.
 //! A tick by hand clears the mark; an untick by hand sets [`UNTICKED_BY_HAND`], and such a task is
 //! not ticked by itself again until the player ticks it.
@@ -46,9 +47,9 @@ use specta::Type;
 use uuid::Uuid;
 
 use super::{
-    fetch_session_note_by_id, insert_session_note_tx, maybe_run_daily_backup, NotebookError,
-    NotebookStore, StoreOpError, TrainingActivity, ValidatedSessionNoteFields, AREA_OF_ENTRY,
-    MAX_SESSION_MINUTES, MIN_SESSION_MINUTES,
+    calendar::fetch_task, fetch_session_note_by_id, insert_session_note_tx, maybe_run_daily_backup,
+    NotebookError, NotebookStore, StoreOpError, TrainingActivity, ValidatedSessionNoteFields,
+    AREA_OF_ENTRY, MAX_SESSION_MINUTES, MIN_SESSION_MINUTES,
 };
 use crate::coach::practice_sessions::{
     active_minutes, LoggableSession, PracticeSessionStore, PracticeStoreError, MAX_ACTIVE_GAP_MS,
@@ -65,10 +66,10 @@ pub(super) const AUTO_LOG_SINCE_KEY: &str = "auto_log_since";
 /// logged"); a day's short sessions of one activity count together.
 pub(crate) const MIN_AUTO_LOG_ACTIVE_MS: i64 = 2 * 60_000;
 
-/// `TrainingTasks.AutoDone`: Studio may tick the task when its entries reach its minutes; any tick
+/// `TrainingTasks.AutoDone`: Studio may tick the task when its entries reach its goal; any tick
 /// it has is the player's.
 pub(super) const AUTO_TICK_ALLOWED: i64 = 0;
-/// `TrainingTasks.AutoDone`: Studio ticked the task when its entries reached its minutes.
+/// `TrainingTasks.AutoDone`: Studio ticked the task when its entries reached its goal.
 pub(super) const TICKED_BY_ITSELF: i64 = 1;
 /// `TrainingTasks.AutoDone`: the player unticked the task; Studio does not tick it again.
 pub(super) const UNTICKED_BY_HAND: i64 = 2;
@@ -145,6 +146,14 @@ impl From<LoggableSession> for LoggedSession {
 }
 
 impl LoggedSession {
+    /// The minutes its entry says.
+    fn minutes(&self) -> i64 {
+        active_minutes(self.active_ms).clamp(
+            i64::from(MIN_SESSION_MINUTES),
+            i64::from(MAX_SESSION_MINUTES),
+        )
+    }
+
     pub(super) fn is_long_enough(&self) -> bool {
         self.active_ms >= MIN_AUTO_LOG_ACTIVE_MS
     }
@@ -226,35 +235,28 @@ pub(super) fn refresh_task_progress<'a>(
 ) -> rusqlite::Result<()> {
     let ids: BTreeSet<&str> = task_ids.into_iter().collect();
     for id in ids {
-        let row: Option<(Option<i64>, i64, i64, i64, i64)> = conn
-            .query_row(
-                "SELECT t.Minutes, t.Done, t.AutoDone, \
-                     (SELECT COUNT(*) FROM TrainingSessionNotes n WHERE n.TaskId = t.Id), \
-                     (SELECT COALESCE(SUM(n.Minutes), 0) FROM TrainingSessionNotes n \
-                         WHERE n.TaskId = t.Id) \
-                 FROM TrainingTasks t WHERE t.Id = ?1",
-                [id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .optional()?;
-        let Some((planned, done, auto_done, attached, logged)) = row else {
+        // Read as a task is shown, so the tick and the shown progress cannot differ.
+        let Some(task) = fetch_task(conn, id)? else {
             continue;
         };
-        let reached = attached > 0 && planned.is_none_or(|planned| logged >= planned);
-        if reached && done == 0 && auto_done != UNTICKED_BY_HAND {
+        let auto_done: i64 = conn.query_row(
+            "SELECT AutoDone FROM TrainingTasks WHERE Id = ?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        let logged = task.logged_minutes;
+        let reached = match task.games {
+            Some(games) => task.logged_games >= games,
+            None => {
+                logged.is_some_and(|logged| task.minutes.is_none_or(|planned| logged >= planned))
+            }
+        };
+        if reached && !task.done && auto_done != UNTICKED_BY_HAND {
             conn.execute(
                 "UPDATE TrainingTasks SET Done = 1, AutoDone = ?3, UpdatedAt = ?2 WHERE Id = ?1",
                 params![id, now, TICKED_BY_ITSELF],
             )?;
-        } else if !reached && done != 0 && auto_done == TICKED_BY_ITSELF {
+        } else if !reached && task.done && auto_done == TICKED_BY_ITSELF {
             conn.execute(
                 "UPDATE TrainingTasks SET Done = 0, AutoDone = ?3, UpdatedAt = ?2 WHERE Id = ?1",
                 params![id, now, AUTO_TICK_ALLOWED],
@@ -597,10 +599,7 @@ pub(super) fn write_sessions(
 ) -> Result<PassWritten, StoreOpError<NotebookError>> {
     let mut written = PassWritten::default();
     for session in sessions {
-        let minutes = active_minutes(session.active_ms).clamp(
-            i64::from(MIN_SESSION_MINUTES),
-            i64::from(MAX_SESSION_MINUTES),
-        );
+        let minutes = session.minutes();
         let ledger: Option<(Option<String>, Option<i64>)> = conn
             .query_row(
                 "SELECT NoteId, NoteUpdatedAt FROM AutoLoggedSessions WHERE PracticeSessionId = ?1",

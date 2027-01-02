@@ -10,8 +10,8 @@ use super::super::{
 use super::*;
 use crate::coach::{
     notebook::{
-        calendar::CalendarRangeQuery, EditBase, SaveTrainingAreaInput, SaveTrainingPlanInput,
-        TrainingSessionNote,
+        calendar::{CalendarRangeQuery, CreateTrainingTasksInput, UpdateTrainingTaskInput},
+        EditBase, SaveTrainingAreaInput, SaveTrainingPlanInput, TrainingSessionNote,
     },
     practice_sessions::tests::{practice, riddle},
 };
@@ -101,6 +101,263 @@ async fn a_rapid_game_is_logged_once_and_ticks_the_task_that_names_online_games(
     assert_eq!(entry.task_id, Some(play.id.clone()));
     assert!(task_now(&store, &play.id).await.unwrap().done);
     assert!(!task_now(&store, &other.id).await.unwrap().done);
+}
+
+/// The same game after the player wrote a comment into it: only its content id is another one.
+fn commented(n: u8, game: &PlayedGameInput) -> PlayedGameInput {
+    PlayedGameInput {
+        content_id: key(n),
+        ..game.clone()
+    }
+}
+
+#[tokio::test]
+async fn a_game_commented_on_between_two_passes_stays_one_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let first = game(1, 30, 4, ReviewTimeClass::Rapid);
+    store.log_played_games(vec![first.clone()]).await.unwrap();
+    for n in 2..5 {
+        let pass = store.log_played_games(vec![commented(n, &first)]).await;
+        let pass = pass.unwrap();
+        assert_eq!((pass.created, pass.updated), (0, 0), "comment {n}");
+    }
+    assert_eq!(only(&store).await.minutes, 4);
+
+    // A rematch is another game, and so is one that starts in the same second against another.
+    let rematch = game(6, 40, 4, ReviewTimeClass::Rapid);
+    let other = PlayedGameInput {
+        black: "Another".into(),
+        ..game(7, 30, 4, ReviewTimeClass::Rapid)
+    };
+    let pass = store.log_played_games(vec![rematch, other]).await.unwrap();
+    assert_eq!(pass.created, 2);
+
+    // A deleted entry stays deleted, whatever is written into the game afterwards.
+    for entry in entries(&store).await {
+        store.delete_session_note(entry.id).await.unwrap();
+    }
+    store
+        .log_played_games(vec![commented(8, &first)])
+        .await
+        .unwrap();
+    assert!(entries(&store).await.is_empty());
+}
+
+/// Writes the entries Studio 1.23 wrote for `games`: one for each content id.
+async fn log_as_before(store: &Arc<NotebookStore>, games: Vec<PlayedGameInput>) {
+    let now = store.now_ms();
+    let local_day = store.local_day();
+    let max_session_notes = store.max_session_notes;
+    store
+        .run_db("log_as_before", move |open, _max_entries, _cancel| {
+            let sessions: Vec<LoggedSession> = games
+                .iter()
+                .map(|game| LoggedSession {
+                    id: format!("{CONTENT_ID_PREFIX}{}", game.content_id),
+                    ..game_session(game, 0, None).unwrap()
+                })
+                .collect();
+            write_sessions(
+                &open.connection,
+                &sessions,
+                &*local_day,
+                now,
+                max_session_notes,
+            )
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_game_an_earlier_version_logged_again_with_every_comment_is_one_entry_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let play = task(
+        &store,
+        "Play one rapid game",
+        Some(12),
+        Some(TrainingActivity::OnlineGames),
+    )
+    .await;
+    let first = game(1, 30, 4, ReviewTimeClass::Rapid);
+    let rematch = game(9, 60, 4, ReviewTimeClass::Rapid);
+    let longer = game(10, 90, 7, ReviewTimeClass::Rapid);
+    let mut before: Vec<_> = (1..5).map(|n| commented(n, &first)).collect();
+    before.extend([rematch.clone(), longer.clone()]);
+    log_as_before(&store, before).await;
+    assert_eq!(entries(&store).await.len(), 6);
+    assert!(task_now(&store, &play.id).await.unwrap().done);
+
+    // The last comment came after the last pass of the earlier version: no entry has this id.
+    let now = vec![commented(5, &first), rematch, longer];
+    let pass = store.log_played_games(now.clone()).await.unwrap();
+    assert_eq!((pass.created, pass.updated), (0, 3));
+    let mut minutes: Vec<u32> = entries(&store).await.iter().map(|e| e.minutes).collect();
+    minutes.sort_unstable();
+    assert_eq!(minutes, [4, 4, 7]);
+    assert_eq!(
+        task_now(&store, &play.id).await.unwrap().logged_minutes,
+        Some(15)
+    );
+    let again = store.log_played_games(now).await.unwrap();
+    assert_eq!((again.created, again.updated), (0, 0));
+}
+
+#[tokio::test]
+async fn the_repair_keeps_what_the_player_changed_and_unticks_a_task_only_repeats_had_ticked() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let play = task(&store, "Play", Some(8), Some(TrainingActivity::OnlineGames)).await;
+    let first = game(1, 30, 4, ReviewTimeClass::Rapid);
+    log_as_before(&store, (1..4).map(|n| commented(n, &first)).collect()).await;
+    assert!(task_now(&store, &play.id).await.unwrap().done);
+    let changed = entries(&store).await.remove(1).id;
+    let id = changed.clone();
+    store
+        .run_db("player_writes", move |open, _max_entries, _cancel| {
+            open.connection.execute(
+                "UPDATE TrainingSessionNotes SET Text = 'A hard game.', UpdatedAt = UpdatedAt + 1 \
+                 WHERE Id = ?1",
+                [id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    store
+        .log_played_games(vec![commented(3, &first)])
+        .await
+        .unwrap();
+    let kept = only(&store).await;
+    assert_eq!((kept.id, kept.text.as_str()), (changed, "A hard game."));
+    assert!(!task_now(&store, &play.id).await.unwrap().done);
+}
+
+#[tokio::test]
+async fn what_the_player_deleted_or_changed_before_the_repair_stays_so() {
+    let first = game(1, 30, 4, ReviewTimeClass::Rapid);
+    let changed = |id: String| {
+        move |open: &mut crate::coach::notebook::OpenNotebook| {
+            open.connection.execute(
+                "UPDATE TrainingSessionNotes SET Text = 'Mine.', UpdatedAt = UpdatedAt + 1 \
+                 WHERE Id = ?1",
+                [id],
+            )
+        }
+    };
+
+    // Deleted before the update: not written again under the new id.
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    log_as_before(&store, vec![first.clone()]).await;
+    let deleted = only(&store).await.id;
+    store.delete_session_note(deleted).await.unwrap();
+    store.log_played_games(vec![first.clone()]).await.unwrap();
+    assert!(entries(&store).await.is_empty());
+
+    // The entry of the newest text was deleted and an older repeat kept: the kept one stays.
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    log_as_before(&store, vec![commented(2, &first)]).await;
+    let kept = only(&store).await.id;
+    log_as_before(&store, vec![first.clone()]).await;
+    let newest = entries(&store).await.into_iter().find(|e| e.id != kept);
+    store.delete_session_note(newest.unwrap().id).await.unwrap();
+    store.log_played_games(vec![first.clone()]).await.unwrap();
+    assert_eq!(only(&store).await.id, kept);
+
+    // Two of three repeats were changed: both stay, only the untouched one goes.
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    log_as_before(&store, (1..4).map(|n| commented(n, &first)).collect()).await;
+    for entry in entries(&store).await.into_iter().take(2) {
+        let write = changed(entry.id);
+        store
+            .run_db("player_writes", move |open, _max_entries, _cancel| {
+                write(open)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+    store.log_played_games(vec![first]).await.unwrap();
+    let left = entries(&store).await;
+    assert_eq!(left.len(), 2);
+    assert!(left.iter().all(|entry| entry.text == "Mine."));
+}
+
+#[tokio::test]
+async fn a_task_for_a_number_of_games_goes_by_the_games_and_not_by_the_minutes() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let input = |games| CreateTrainingTasksInput {
+        date: DAY.into(),
+        title: "Play two rapid games".into(),
+        minutes: Some(45),
+        area_id: None,
+        material_id: None,
+        repeat: None,
+        activity: Some(TrainingActivity::OnlineGames),
+        games,
+    };
+    for refused in [
+        input(Some(0)),
+        input(Some(21)),
+        CreateTrainingTasksInput {
+            activity: Some(TrainingActivity::GameAnalysis),
+            ..input(Some(1))
+        },
+    ] {
+        assert_eq!(
+            store.create_tasks(refused).await,
+            Err(crate::coach::notebook::NotebookError::InvalidInput)
+        );
+    }
+    let play = store.create_tasks(input(Some(2))).await.unwrap().remove(0);
+    let first = game(1, 30, 60, ReviewTimeClass::Rapid);
+    store.log_played_games(vec![first]).await.unwrap();
+    let halfway = task_now(&store, &play.id).await.unwrap();
+    assert!(!halfway.done, "the minutes alone do not complete it");
+    assert_eq!(
+        (halfway.logged_games, halfway.logged_minutes),
+        (1, Some(60))
+    );
+    // A session the player logged for the task is no game Studio saw.
+    store
+        .create_session_note(crate::coach::notebook::CreateTrainingSessionNoteInput {
+            date: DAY.into(),
+            minutes: 5,
+            area_id: None,
+            material_id: None,
+            text: "Warm-up".into(),
+            task_id: Some(play.id.clone()),
+        })
+        .await
+        .unwrap();
+    let with_session = task_now(&store, &play.id).await.unwrap();
+    assert_eq!((with_session.done, with_session.logged_games), (false, 1));
+    let second = game(2, 100, 1, ReviewTimeClass::Rapid);
+    store.log_played_games(vec![second]).await.unwrap();
+    assert!(task_now(&store, &play.id).await.unwrap().done);
+
+    // Asking for a third game opens it again; without a number its minutes decide.
+    let edit = |games| UpdateTrainingTaskInput {
+        id: play.id.clone(),
+        date: DAY.into(),
+        title: play.title.clone(),
+        minutes: play.minutes,
+        area_id: None,
+        material_id: None,
+        activity: play.activity,
+        games,
+    };
+    let more = store.update_task(edit(Some(3)), EditBase::Replace).await;
+    assert!(!more.unwrap().done);
+    let by_minutes = store.update_task(edit(None), EditBase::Replace).await;
+    assert!(by_minutes.unwrap().done);
 }
 
 #[tokio::test]
@@ -363,6 +620,7 @@ async fn an_entry_goes_to_its_activitys_area_and_a_tasks_area_comes_first() {
     // A task in another area takes the entry with it, and leaves it to its activity's again.
     let planned = store
         .create_tasks(crate::coach::notebook::calendar::CreateTrainingTasksInput {
+            games: None,
             date: DAY.into(),
             title: "A game as study".into(),
             minutes: Some(20),
@@ -378,6 +636,7 @@ async fn an_entry_goes_to_its_activitys_area_and_a_tasks_area_comes_first() {
     store
         .update_task(
             crate::coach::notebook::calendar::UpdateTrainingTaskInput {
+                games: None,
                 id: planned.id,
                 date: DAY.into(),
                 title: planned.title,

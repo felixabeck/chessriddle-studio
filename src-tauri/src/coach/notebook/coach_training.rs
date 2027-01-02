@@ -842,6 +842,8 @@ pub(crate) struct CoachTaskPatch {
     pub(crate) area_id: Patch<String>,
     pub(crate) material_id: Patch<String>,
     pub(crate) activity: Patch<TrainingActivity>,
+    /// A change of the activity away from online games drops the stored number by itself.
+    pub(crate) games: Patch<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1122,6 +1124,7 @@ impl NotebookStore {
         area_id: Option<String>,
         material_id: Option<String>,
         activity: Option<TrainingActivity>,
+        games: Option<u32>,
     ) -> Result<CoachTrainingOutcome<TrainingTask>, NotebookError> {
         let today = self.local_now().date();
         self.coach_training_write("coach_add_task", turn_id, move |tx, log, _cancel| {
@@ -1132,6 +1135,7 @@ impl NotebookStore {
                 &area_id,
                 &material_id,
                 activity,
+                games,
             ) {
                 Ok(fields) => fields,
                 Err(_) => return Ok(Err(CoachTrainingRefusal::Invalid)),
@@ -1153,6 +1157,7 @@ impl NotebookStore {
                         material_id: fields.material_id.as_deref(),
                         series_id: None,
                         activity: fields.activity,
+                        games: fields.games,
                     },
                     log.now,
                 )?)
@@ -1203,6 +1208,11 @@ impl NotebookStore {
             let area_id = patch.area_id.unwrap_or(current.area_id);
             let material_id = patch.material_id.unwrap_or(current.material_id);
             let activity = patch.activity.unwrap_or(current.activity);
+            let games = patch.games.unwrap_or_else(|| {
+                current
+                    .games
+                    .filter(|_| activity == Some(TrainingActivity::OnlineGames))
+            });
             let fields = match validate_task_fields(
                 &date,
                 &title,
@@ -1210,6 +1220,7 @@ impl NotebookStore {
                 &area_id,
                 &material_id,
                 activity,
+                games,
             ) {
                 Ok(fields) => fields,
                 Err(_) => return Ok(Err(CoachTrainingRefusal::Invalid)),
@@ -2766,6 +2777,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -2775,6 +2787,7 @@ mod tests {
     async fn player_task(store: &Arc<NotebookStore>, title: &str) -> TrainingTask {
         store
             .create_tasks(CreateTrainingTasksInput {
+                games: None,
                 date: "2026-12-17".into(),
                 title: title.into(),
                 minutes: Some(45),
@@ -2798,6 +2811,7 @@ mod tests {
                 yesterday.into(),
                 "Caro-Kann".into(),
                 Some(10),
+                None,
                 None,
                 None,
                 None,
@@ -2916,6 +2930,7 @@ mod tests {
         store
             .update_task(
                 UpdateTrainingTaskInput {
+                    games: None,
                     id: done.item.id.clone(),
                     date: "2026-12-18".into(),
                     title: "Calculation (mine)".into(),
@@ -3641,6 +3656,7 @@ mod tests {
                     None,
                     None,
                     None,
+                    None,
                 )
                 .await
                 .unwrap()
@@ -3651,6 +3667,7 @@ mod tests {
                 TURN.into(),
                 "2026-12-20".into(),
                 "One more".into(),
+                None,
                 None,
                 None,
                 None,
@@ -3955,6 +3972,7 @@ mod tests {
         store
             .update_task(
                 UpdateTrainingTaskInput {
+                    games: None,
                     id: task.id.clone(),
                     date: task.date.clone(),
                     title: task.title.clone(),
@@ -4268,6 +4286,7 @@ mod tests {
                 None,
                 Some(material.id.clone()),
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4340,6 +4359,7 @@ mod tests {
                 Some(area.clone()),
                 Some(material.id.clone()),
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -4399,6 +4419,7 @@ mod tests {
         store
             .update_task(
                 UpdateTrainingTaskInput {
+                    games: None,
                     id: task.id.clone(),
                     date: task.date.clone(),
                     title: task.title.clone(),

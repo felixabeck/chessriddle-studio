@@ -1626,6 +1626,8 @@ mod actual_training_tests {
     #[test]
     fn the_planned_minutes_stand_beside_the_weekly_targets_for_this_and_the_next_week() {
         let task = |date: &str, area: &str, minutes: Option<u32>| TrainingTask {
+            games: None,
+            logged_games: 0,
             coach_written: false,
             id: date.into(),
             date: date.into(),

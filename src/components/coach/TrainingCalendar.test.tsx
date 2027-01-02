@@ -148,6 +148,8 @@ function makeTask(fields: Partial<TrainingTask>): TrainingTask {
     comment: "",
     seriesId: null,
     activity: null,
+    games: null,
+    loggedGames: 0,
     loggedMinutes: null,
     doneMinutes: null,
     createdAt: 0,
@@ -1226,6 +1228,7 @@ describe("Training calendar view", () => {
       areaId: null,
       materialId: null,
       activity: null,
+      games: null,
       repeat: { weekdays: [1, 3], until: "2027-01-05" },
     });
     expect(onChanged).toHaveBeenCalled();
@@ -1277,6 +1280,7 @@ describe("Training calendar view", () => {
         areaId: null,
         materialId: null,
         activity: "chessriddle",
+        games: null,
       },
       { kind: "loaded", updatedAt: 0 },
     );
@@ -1324,6 +1328,63 @@ describe("Training calendar view", () => {
       expect.objectContaining({ id: "t1", activity: null }),
       { kind: "loaded", updatedAt: 0 },
     );
+  });
+
+  test("a task for online games takes a number of games, which goes with the activity", async () => {
+    await render();
+    await type(inputOf("training-day-add-input"), "Play one rapid game");
+    await click(byTestId("training-day-add-more"));
+    expect(byTestId("training-task-games-input")).toBeNull();
+    await choose("training-task-activity-select", "Coach.Training.Activity.OnlineGames");
+    for (const wrong of ["0", "two"]) {
+      await type(inputOf("training-task-games-input"), wrong);
+      await click(byTestId("training-task-save-button"));
+      expect(mocks.notebookCreateTasks).not.toHaveBeenCalled();
+      expect(byTestId("training-task-dialog")!.textContent).toContain(
+        "Coach.Training.Task.Validation.GamesOutOfRange",
+      );
+    }
+    await type(inputOf("training-task-games-input"), "1");
+    mocks.notebookCreateTasks.mockResolvedValueOnce([makeTask({ id: "t9" })]);
+    await click(byTestId("training-task-save-button"));
+    expect(mocks.notebookCreateTasks).toHaveBeenCalledWith(
+      expect.objectContaining({ activity: "onlineGames", games: 1 }),
+    );
+
+    stored.tasks[0] = makeTask({ id: "t1", activity: "onlineGames", games: 2, minutes: 45 });
+    await render(createStore(), null, 1);
+    await click(rows()[0].querySelector('[data-testid="training-task-edit"]'));
+    expect(inputOf("training-task-games-input").value).toBe("2");
+    await choose("training-task-activity-select", "Coach.Training.Activity.GameAnalysis");
+    mocks.notebookUpdateTask.mockResolvedValueOnce(makeTask({ id: "t1" }));
+    await click(byTestId("training-task-save-button"));
+    expect(mocks.notebookUpdateTask).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t1", activity: "gameAnalysis", games: null }),
+      { kind: "loaded", updatedAt: 0 },
+    );
+  });
+
+  test("a task for a number of games shows the games played, not a share of its minutes", async () => {
+    stored.tasks = [
+      makeTask({
+        id: "t1",
+        activity: "onlineGames",
+        games: 1,
+        loggedGames: 1,
+        minutes: 45,
+        loggedMinutes: 4,
+        done: true,
+      }),
+      makeTask({ id: "t2", activity: "onlineGames", games: 2, minutes: 90 }),
+    ];
+    await render();
+    const progress = rows().map(
+      (row) => row.querySelector('[data-testid="training-task-progress"]')?.textContent,
+    );
+    expect(progress[0]).toContain("Coach.Training.Task.GamesProgress");
+    expect(progress[0]).toContain("Coach.Training.Task.Logged");
+    expect(progress[0]).not.toContain("Coach.Training.Task.Progress");
+    expect(progress[1]).toContain("Coach.Training.Task.GamesProgress");
   });
 
   test("today's card lists what is due and starts each trainer; a task shows its logged minutes (#21)", async () => {

@@ -20,7 +20,7 @@ use super::{
     notebook::{
         calendar::{
             format_date, with_week_restored, with_week_skipped, CalendarEvent, CalendarEventInput,
-            CalendarEventKind, TrainingTask, MAX_TASK_MINUTES,
+            CalendarEventKind, TrainingTask, MAX_TASK_GAMES, MAX_TASK_MINUTES,
         },
         coach_training::{
             CoachAreaChange, CoachDeletedItem, CoachMaterialPatch, CoachMaterialSort,
@@ -69,6 +69,7 @@ const TASK_FIELDS: &[&str] = &[
     "area",
     "material_id",
     "activity",
+    "games",
 ];
 const DATE_FIELDS: &[&str] = &[
     "kind",
@@ -243,7 +244,7 @@ fn calendar_spec() -> ToolSpec {
         name: WRITE_CALENDAR,
         description: "Write the player's calendar and training log directly, 1 to 42 \
                       operations per call. op: add_task (date, title, minutes?, area?, \
-                      material_id?, activity?), change_task (id and the fields to change), \
+                      material_id?, activity?, games?), change_task (id and the fields to change), \
                       tick_task (id, done, minutes? it took), comment_task (id, text, mode?), delete_task (id), \
                       add_date (kind, title, start_date, end_date?, start_time?, end_time?, \
                       location?, note?, repeat_weekly?, repeat_until?), change_date (id and the \
@@ -260,9 +261,13 @@ fn calendar_spec() -> ToolSpec {
                       alone moves the whole date and keeps its length; a weekly date then has no \
                       weeks before the new start_date, so for a change from some week on end the \
                       series with repeat_until and add a new one. Only a date of one day has \
-                      times or repeats weekly. minutes 0, area '', material_id '', activity '' and task_id \
+                      times or repeats weekly. minutes 0, area '', material_id '', activity '', games 0 and task_id \
                       '' remove the value. activity is what Studio \
-                      logs by itself and counts toward the task. add_task takes no day before \
+                      logs by itself and counts toward the task. A task for a certain number of games \
+                      ('play one rapid game') takes activity online_games and games: it is ticked \
+                      after that many games, however short; minutes stays the time you plan. \
+                      Without games, and for every other activity, it is ticked once the logged \
+                      minutes reach its minutes. add_task takes no day before \
                       today: training already done is a session, never a task added afterwards. task_id names a task of the \
                       session's own day that the session counts toward; the session takes the \
                       task's area and material where it has none. set_auto_log switches \
@@ -313,6 +318,7 @@ fn calendar_spec() -> ToolSpec {
                                 "enum": std::iter::once("").chain(ACTIVITY_KEYS).collect::<Vec<_>>(),
                                 "description": "practice: repertoire practice; chessriddle: ChessRiddle tactics; offline_puzzles; endgames: the endgame trainer; coordinates; online_games: games on a connected account; game_analysis: work on the player's own finished games in Studio."
                             },
+                            "games": { "type": "integer", "minimum": 0, "maximum": MAX_TASK_GAMES, "description": "How many online games complete the task. Only with activity online_games." },
                             "task_id": { "type": "string" },
                             "on": { "type": "boolean" },
                             "fast_games": { "type": "boolean" },
@@ -613,6 +619,8 @@ struct CalendarOp {
     #[serde(default)]
     activity: Option<String>,
     #[serde(default)]
+    games: Option<u32>,
+    #[serde(default)]
     task_id: Option<String>,
     #[serde(default)]
     on: Option<bool>,
@@ -894,6 +902,7 @@ fn task_value(task: &TrainingTask) -> Value {
         "id": task.id, "date": task.date, "title": task.title, "minutes": task.minutes,
         "area": task.area_name, "done": task.done, "comment": task.comment,
         "activity": task.activity.map(TrainingActivity::key),
+        "games": task.games, "logged_games": task.logged_games,
         "logged_minutes": task.logged_minutes, "done_minutes": task.done_minutes,
     })
 }
@@ -1450,6 +1459,7 @@ impl TrainingWriteTools {
                             area.flatten(),
                             material.flatten(),
                             activity.flatten(),
+                            op.games.filter(|games| *games > 0),
                         )
                         .await,
                     task_value,
@@ -1466,6 +1476,7 @@ impl TrainingWriteTools {
                     area_id: area,
                     material_id: material,
                     activity,
+                    games: op.games.map(|games| (games > 0).then_some(games)),
                 };
                 outcome(
                     store
@@ -2256,6 +2267,42 @@ mod tests {
         let ops = changed["operations"].as_array().unwrap();
         assert!(ops[0]["item"]["task_id"].is_null());
         assert!(ops[1]["item"]["activity"].is_null());
+
+        // A number of games goes with online games only, and leaves with that activity.
+        let add = |activity: &str| {
+            json!({ "op": "add_task", "date": "2026-12-17", "title": "Play one game",
+                "minutes": 45, "activity": activity, "games": 1 })
+        };
+        let games = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [add("online_games"), add("game_analysis")] }),
+        )
+        .await;
+        let ops = games["operations"].as_array().unwrap();
+        assert_eq!(ops[0]["item"]["games"], 1);
+        assert_eq!(ops[0]["item"]["logged_games"], 0);
+        assert_eq!(ops[1]["outcome"], "refused");
+        let play = ops[0]["item"]["id"].as_str().unwrap();
+        let changed = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [
+                { "op": "change_task", "id": play, "title": "Play two games", "games": 2 },
+                { "op": "change_task", "id": play, "minutes": 30 },
+                { "op": "change_task", "id": play, "games": 0 },
+                { "op": "change_task", "id": play, "games": 3 },
+                { "op": "change_task", "id": play, "activity": "game_analysis" }
+            ] }),
+        )
+        .await;
+        let ops = changed["operations"].as_array().unwrap();
+        assert_eq!(ops[0]["item"]["games"], 2);
+        assert_eq!(ops[1]["item"]["games"], 2, "what is not named stays");
+        assert!(ops[2]["item"]["games"].is_null(), "0 removes the number");
+        assert_eq!(ops[2]["item"]["activity"], "online_games");
+        assert_eq!(ops[3]["item"]["games"], 3);
+        assert!(ops[4]["item"]["games"].is_null());
 
         let off = call(
             &on,

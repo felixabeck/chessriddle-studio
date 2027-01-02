@@ -8466,6 +8466,7 @@ async fn v7_notebook_migrates_to_v8_keeps_its_sessions_and_takes_tasks_and_dates
     assert_eq!(summary.total_minutes, 40);
     let tasks = store
         .create_tasks(calendar::CreateTrainingTasksInput {
+            games: None,
             date: "2026-12-02".into(),
             title: "Tactics".into(),
             minutes: Some(20),
@@ -9133,6 +9134,7 @@ async fn a_task_with_a_coach_material_ends_its_undo() {
         .unwrap();
     store
         .create_tasks(calendar::CreateTrainingTasksInput {
+            games: None,
             date: "2026-12-10".into(),
             title: "Read it".into(),
             minutes: Some(20),

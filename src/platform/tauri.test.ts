@@ -1172,6 +1172,7 @@ test.each([
                         areaId: null,
                         materialId: null,
                         activity: null,
+                        games: null,
                     },
                     { kind: "replace" },
                 );

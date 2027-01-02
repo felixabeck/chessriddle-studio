@@ -160,6 +160,8 @@ const tasksProposalSchema = z.object({
             materialTitle: z.string().nullable(),
             // #21: the trainer a proposed task names; a conversation saved before has none.
             activity: z.enum(TRAINING_ACTIVITIES).nullable().default(null),
+            // Absent in conversations saved before a task could ask for a number of games.
+            games: z.number().int().positive().nullable().default(null),
         }),
     ),
     // Absent while every task is kept, and in conversations saved before 2026-12-29.

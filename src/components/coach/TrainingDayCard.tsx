@@ -554,13 +554,21 @@ function TrainingTaskRow({
     task.areaName,
     task.materialTitle,
   ].filter((item): item is string => Boolean(item));
-  // The real minutes of the sessions attached to the task (#21): "8 of 20 min", or "8 min".
-  const progress =
+  // The real minutes of the sessions attached to the task (#21): "8 of 20 min", or "8 min" where
+  // no minutes decide. A task for a number of games says how many were played.
+  const byGames = task.games !== null;
+  const progress = [
+    byGames
+      ? t("Coach.Training.Task.GamesProgress", { played: task.loggedGames, planned: task.games })
+      : null,
     task.loggedMinutes === null
       ? null
-      : task.minutes === null
+      : task.minutes === null || byGames
         ? t("Coach.Training.Task.Logged", { logged: task.loggedMinutes })
-        : t("Coach.Training.Task.Progress", { logged: task.loggedMinutes, planned: task.minutes });
+        : t("Coach.Training.Task.Progress", { logged: task.loggedMinutes, planned: task.minutes }),
+  ]
+    .filter((item): item is string => item !== null)
+    .join(" · ");
 
   return (
     <div

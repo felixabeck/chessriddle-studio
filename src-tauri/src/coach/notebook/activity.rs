@@ -48,6 +48,7 @@ impl TrainingActivity {
             Self::Coordinates => PracticeSurface::Coordinates.key(),
             Self::OfflinePuzzles => PracticeSurface::OfflinePuzzles.key(),
             Self::Endgames => PracticeSurface::Endgames.key(),
+            // `TASK_SELECT` in `calendar.rs` spells it too.
             Self::OnlineGames => "online_games",
             Self::GameAnalysis => "game_analysis",
         }

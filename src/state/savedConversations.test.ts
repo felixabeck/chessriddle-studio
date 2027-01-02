@@ -292,6 +292,7 @@ describe("the stored projection", () => {
                         materialId: "m1",
                         materialTitle: "Silman",
                         activity: "endgames",
+                        games: null,
                     },
                 ],
                 unticked: [0],
@@ -381,6 +382,7 @@ describe("the stored projection", () => {
         const parsed = readStoredConversation(JSON.stringify(stored));
         const answer = parsed?.messages[0];
         expect(answer?.role === "assistant" && answer.tasksProposal?.tasks[0].activity).toBeNull();
+        expect(answer?.role === "assistant" && answer.tasksProposal?.tasks[0].games).toBeNull();
     });
 
     test("an answer stored before lines had a start keeps its lines at the answer's position", () => {

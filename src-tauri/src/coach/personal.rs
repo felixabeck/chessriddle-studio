@@ -594,6 +594,8 @@ pub(crate) struct ProposedTask {
     pub material_title: Option<String>,
     /// The activity whose sessions count toward the task (#21).
     pub activity: Option<TrainingActivity>,
+    /// How many online games complete the task.
+    pub games: Option<u32>,
 }
 
 /// Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
@@ -5164,6 +5166,7 @@ pub(crate) mod tests {
             for i in 0..6 {
                 let task = store
                     .create_tasks(crate::coach::notebook::calendar::CreateTrainingTasksInput {
+                        games: None,
                         date: day.into(),
                         title: format!("Task {i} {} </calendar>", "k".repeat(180)),
                         minutes: Some(30),
@@ -14707,6 +14710,7 @@ pub(crate) mod tests {
 
         fn task(date: &str, title: &str) -> CreateTrainingTasksInput {
             CreateTrainingTasksInput {
+                games: None,
                 date: date.into(),
                 title: title.into(),
                 minutes: Some(30),
@@ -14939,7 +14943,9 @@ pub(crate) mod tests {
                         PROPOSE_TASKS,
                         json!({ "reason": "r", "tasks": [
                             { "date": "2026-12-07", "title": "Tactics", "minutes": 20,
-                              "activity": "chessriddle" }
+                              "activity": "chessriddle" },
+                            { "date": "2026-12-08", "title": "Play", "activity": "online_games",
+                              "games": 2 }
                         ] }),
                     ),
                     &mut |_| {},
@@ -14950,9 +14956,13 @@ pub(crate) mod tests {
             let proposal = tools.into_proposals().1.unwrap();
             let task = &proposal.tasks[0];
             assert_eq!(task.activity, Some(TrainingActivity::Chessriddle));
-            let added = store
-                .add_proposed_tasks(vec![
-                    crate::coach::notebook::calendar::AddProposedTaskInput {
+            assert_eq!((task.games, proposal.tasks[1].games), (None, Some(2)));
+            let inputs = proposal
+                .tasks
+                .iter()
+                .map(
+                    |task| crate::coach::notebook::calendar::AddProposedTaskInput {
+                        games: task.games,
                         date: task.date.clone(),
                         title: task.title.clone(),
                         minutes: task.minutes,
@@ -14960,10 +14970,27 @@ pub(crate) mod tests {
                         material_id: None,
                         activity: task.activity,
                     },
-                ])
+                )
+                .collect();
+            let added = store.add_proposed_tasks(inputs).await.unwrap();
+            assert_eq!(added[0].activity, task.activity);
+            assert_eq!((added[0].games, added[1].games), (None, Some(2)));
+
+            let mut tools = tools_for(&store, today);
+            let out = tools
+                .execute(
+                    &call(
+                        PROPOSE_TASKS,
+                        json!({ "reason": "r", "tasks": [
+                            { "date": "2026-12-07", "title": "x", "activity": "chessriddle",
+                              "games": 1 }
+                        ] }),
+                    ),
+                    &mut |_| {},
+                )
                 .await
                 .unwrap();
-            assert_eq!(added[0].activity, task.activity);
+            assert!(out.contains("Invalid task games"), "{out}");
 
             let mut tools = tools_for(&store, today);
             let out = tools
@@ -15148,6 +15175,7 @@ pub(crate) mod tests {
             let areas = plan_with(&store, &["Tactics", "Endgames"]).await;
             let add =
                 |date: &str, area: Option<&str>, material: Option<&str>| AddProposedTaskInput {
+                    games: None,
                     date: date.into(),
                     title: "Task".into(),
                     minutes: Some(20),

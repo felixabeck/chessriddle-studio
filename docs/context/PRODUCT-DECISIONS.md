@@ -2558,3 +2558,11 @@ finding ids and date.
 - **In the recommendation Felix answered:** the clock of a training session goes on while the player waits, unless they pause. Studio does not go on by itself after a removed puzzle, so that there is time to read the message; the website does.
 - **Ruled out:** A Retry button alone: while the server analyses the player would have to press it again and again, and for a removed puzzle it does nothing.
 - **Date:** 2026-12-31.
+
+## 2027-01-02 — A task to play games is done after that many games
+
+- **Question:** Studio ticks a task once the logged minutes reach the planned ones. A 15+10 game that ended after four minutes left "Play one rapid game" open, although it was played. What completes such a task, and what completes a review of a game?
+- **Choice (Felix, 2027-01-02, accepting the recommendation):** A task for online games can name a number of games; that many logged games tick it, however short, and the log still shows the real minutes. Without a number, and for every other activity, the minutes decide, also for a review, because Studio cannot tell when one is finished. The Coach plans fewer minutes for the review of a short game.
+- **Felix's words (verbatim, 2027-01-02):** "Do everything as you recommend."
+- **In the recommendation Felix answered:** a game logged several times because the player commented on it becomes one entry again.
+- **Date:** 2027-01-02.

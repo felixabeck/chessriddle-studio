@@ -2,7 +2,7 @@
 id: coach-training
 title: 教練：你的訓練
 summary: 在 Studio 中依自己的規則管理訓練計畫、學習教材、以分鐘記錄的訓練筆記以及每週或每月回顧。
-source: a1665f42531f1691
+source: 3b334529d3ca2b68
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-training]] ({{label:Coach.Section.Training}})，即可在同一個地方管理你的訓練計畫、教材、訓練筆記與回顧。這裡的所有功能都無需 AI 連線，也沒有任何強制項目。只要不使用 AI 連線，你的訓練內容就留在這台電腦上：使用時，每次向個人 Coach 提問，其中一部分會傳送給你的 AI 供應商。主題「Coach 與 AI 連線」列出了傳送的內容。
@@ -25,7 +25,7 @@ source: a1665f42531f1691
 
 行程旁的「{{label:Coach.Training.Event.AddToGoogle}}」會開啟已填好該行程的 Google 頁面，由你在那裡儲存。對於重複行程，Google 會收到所有週次，包括你略過的那些。在「{{label:Coach.Training.Period.Month}}」檢視中，「{{label:Coach.Training.Month.Export}}」會把你的行程（不含任務）儲存為檔案，供其他日曆應用程式使用。之後在 Studio 中的變更不會同步到那些日曆。
 
-開啟「{{label:Coach.Training.AutoLog.Label}}」後，Studio 會自動記錄並勾選它能看到的內容：各訓練器、已連結帳號的快棋和慢棋對局、你研究自己已結束對局的時間，以及在連結 ChessRiddle 帳號後你在網站或應用程式中解答的謎題。「{{label:Coach.Training.AutoLog.FastGames}}」會加入超快棋和子彈棋對局。不足兩分鐘的訓練按天和活動合併計算。影片、書籍和俱樂部對局由你自己記錄。
+開啟「{{label:Coach.Training.AutoLog.Label}}」後，Studio 會自動記錄並勾選它能看到的內容：各訓練器、已連結帳號的快棋和慢棋對局、你研究自己已結束對局的時間，以及在連結 ChessRiddle 帳號後你在網站或應用程式中解答的謎題。「{{label:Coach.Training.AutoLog.FastGames}}」會加入超快棋和子彈棋對局。不足兩分鐘的訓練按天和活動合併計算。影片、書籍和俱樂部對局由你自己記錄。已記錄的分鐘數達到任務的分鐘數時，任務會被勾選。對於線上對局，你也可以改填「{{label:Coach.Training.Task.GamesLabel}}」：達到該數量後任務即被勾選，即使對局很短。
 
 每份資料可以附加一個檔案。存在 AI 連線時，可在新增資料時用「{{label:Coach.Training.MaterialDialog.FileChoose}}」選擇，或之後在資料上用「{{label:Coach.Training.Materials.File.Attach}}」選擇：Word 文件（.docx）、文字或 Markdown 檔案（.txt、.md）、PDF 或 PGN 檔案。Studio 只讀取一次檔案，並把其中的文字分成若干部分保存在這台電腦上；檔案本身留在原處，Studio 只保存檔名，從不保存它的位置。PDF 需要包含真正的文字：掃描頁面和圖片無法讀取，棋圖會被略過。附加檔案時不會傳送任何內容。當某個問題需要時，個人 Coach 會查看檔案的各部分、在其中搜尋並讀取所需部分；只有這些部分會連同檔名一起傳送給你的 AI 供應商。{{label:Coach.Training.Materials.File.Replace}} 會讀取另一個檔案來取代它，{{label:Coach.Training.Materials.File.Remove}} 會刪除保存的文字。保存的文字不包含在匯出和筆記本備份中；匯出中會寫明檔名。
 

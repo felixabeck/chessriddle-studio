@@ -280,6 +280,7 @@ async fn a_deleted_material_keeps_its_file_for_the_undo_and_gets_its_links_back(
     for title in ["Linked", "Moved on"] {
         store
             .create_tasks(CreateTrainingTasksInput {
+                games: None,
                 date: "2026-12-21".into(),
                 title: title.into(),
                 minutes: None,

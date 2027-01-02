@@ -2359,6 +2359,8 @@ describe("TrainingSection", () => {
       comment: "",
       seriesId: null,
       activity: "endgames",
+      games: null,
+      loggedGames: 0,
       loggedMinutes: null,
       doneMinutes: null,
       createdAt: 0,

@@ -51,6 +51,8 @@ pub(crate) const MAX_TASK_REPEAT_SPAN_DAYS: i64 = MAX_TASKS_PER_CREATE as i64 - 
 pub(crate) const MAX_TASK_TITLE_CHARS: usize = 200;
 /// Most minutes of one task.
 pub(crate) const MAX_TASK_MINUTES: u32 = 1_440;
+/// Most online games one task asks for.
+pub(crate) const MAX_TASK_GAMES: u32 = 20;
 /// Most bytes of a task's comment.
 pub(crate) const MAX_TASK_COMMENT_BYTES: usize = 2 * 1024;
 
@@ -129,6 +131,11 @@ pub(super) const V23_ADDITIONS_SQL: &str = "\
 
 const SKIPPED_DAYS_SEPARATOR: &str = " ";
 
+/// Schema 27: how many online games complete a task; without a number its minutes do.
+pub(super) const V27_ADDITIONS_SQL: &str = "\
+    ALTER TABLE TrainingTasks ADD COLUMN Games INTEGER \
+        CHECK (Games IS NULL OR (Games >= 1 AND Games <= 20));";
+
 const DAYS_PER_WEEK: u8 = 7;
 
 // ---------------------------------------------------------------------------
@@ -151,6 +158,10 @@ pub(crate) struct TrainingTask {
     pub(crate) comment: String,
     /// The trainer whose sessions count toward this task (#21).
     pub(crate) activity: Option<TrainingActivity>,
+    /// How many online games complete the task, however long they take; `None` goes by `minutes`.
+    pub(crate) games: Option<u32>,
+    /// The online games Studio logged toward this task.
+    pub(crate) logged_games: u32,
     /// The minutes of the log entries attached to this task; `None` without one.
     pub(crate) logged_minutes: Option<u32>,
     /// The minutes the player says the ticked task took; `None` counts its planned ones.
@@ -184,6 +195,10 @@ pub(crate) struct CreateTrainingTasksInput {
     #[serde(default)]
     #[specta(optional)]
     pub(crate) activity: Option<TrainingActivity>,
+    /// How many online games complete the task; only with the activity `OnlineGames`.
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) games: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -198,6 +213,9 @@ pub(crate) struct UpdateTrainingTaskInput {
     /// The trainer whose sessions count toward the task (#21). Required: an edit sends
     /// the trainer it keeps, so an omitted field never clears it.
     pub(crate) activity: Option<TrainingActivity>,
+    /// How many online games complete the task; only with the activity `OnlineGames`. Required, as
+    /// the activity is.
+    pub(crate) games: Option<u32>,
 }
 
 /// One task the player kept from a Coach proposal (step 20, D).
@@ -213,6 +231,10 @@ pub(crate) struct AddProposedTaskInput {
     #[serde(default)]
     #[specta(optional)]
     pub(crate) activity: Option<TrainingActivity>,
+    /// How many online games complete the task; only with the activity `OnlineGames`.
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) games: Option<u32>,
 }
 
 /// Which tasks a delete removes.
@@ -407,6 +429,22 @@ fn validate_task_minutes(minutes: Option<u32>) -> Result<Option<u32>, NotebookEr
     }
 }
 
+/// A number of games needs the activity whose games Studio logs.
+pub(crate) fn validate_task_games(
+    games: Option<u32>,
+    activity: Option<TrainingActivity>,
+) -> Result<Option<u32>, NotebookError> {
+    match games {
+        Some(games)
+            if !(1..=MAX_TASK_GAMES).contains(&games)
+                || activity != Some(TrainingActivity::OnlineGames) =>
+        {
+            Err(NotebookError::InvalidInput)
+        }
+        other => Ok(other),
+    }
+}
+
 pub(super) struct ValidatedTaskFields {
     pub(super) date: NaiveDate,
     pub(super) title: String,
@@ -414,6 +452,7 @@ pub(super) struct ValidatedTaskFields {
     pub(super) area_id: Option<String>,
     pub(super) material_id: Option<String>,
     pub(super) activity: Option<TrainingActivity>,
+    pub(super) games: Option<u32>,
 }
 
 pub(super) fn validate_task_fields(
@@ -423,6 +462,7 @@ pub(super) fn validate_task_fields(
     area_id: &Option<String>,
     material_id: &Option<String>,
     activity: Option<TrainingActivity>,
+    games: Option<u32>,
 ) -> Result<ValidatedTaskFields, NotebookError> {
     Ok(ValidatedTaskFields {
         date: parse_date(date)?,
@@ -431,6 +471,7 @@ pub(super) fn validate_task_fields(
         area_id: validate_optional_id(area_id)?,
         material_id: validate_optional_id(material_id)?,
         activity,
+        games: validate_task_games(games, activity)?,
     })
 }
 
@@ -729,7 +770,9 @@ const TASK_SELECT: &str = "SELECT t.Id, t.Date, t.Title, t.Minutes, t.AreaId, a.
             t.MaterialId, m.Title, t.Done, t.Comment, t.SeriesId, t.CreatedAt, t.UpdatedAt, \
             t.Writer, t.Activity, \
             (SELECT SUM(n.Minutes) FROM TrainingSessionNotes n WHERE n.TaskId = t.Id), \
-            t.DoneMinutes \
+            t.DoneMinutes, t.Games, \
+            (SELECT COUNT(*) FROM TrainingSessionNotes n \
+                WHERE n.TaskId = t.Id AND n.Source = 'online_games') \
      FROM TrainingTasks t \
      LEFT JOIN TrainingAreas a ON a.Id = t.AreaId \
      LEFT JOIN TrainingMaterials m ON m.Id = t.MaterialId";
@@ -743,8 +786,12 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingTask> {
     let id: String = row.get(0)?;
     let logged: Option<i64> = row.get(15)?;
     let done_minutes: Option<i64> = row.get(16)?;
+    let games: Option<i64> = row.get(17)?;
+    let logged_games: i64 = row.get(18)?;
     Ok(TrainingTask {
         activity: activity_column(row.get(14)?, "task", &id),
+        games: games.and_then(|games| u32::try_from(games).ok()),
+        logged_games: u32::try_from(logged_games).unwrap_or(u32::MAX),
         logged_minutes: logged.and_then(|minutes| u32::try_from(minutes).ok()),
         done_minutes: done_minutes.and_then(|minutes| u32::try_from(minutes).ok()),
         id,
@@ -952,6 +999,7 @@ pub(super) struct NewTask<'a> {
     pub(super) material_id: Option<&'a str>,
     pub(super) series_id: Option<&'a str>,
     pub(super) activity: Option<TrainingActivity>,
+    pub(super) games: Option<u32>,
 }
 
 /// Adds a task after the others of its day; sessions of its trainer already logged that day count
@@ -966,8 +1014,8 @@ pub(super) fn insert_task(
     conn.execute(
         "INSERT INTO TrainingTasks ( \
             Id, Date, Title, Minutes, AreaId, MaterialId, Done, Comment, SeriesId, SortOrder, \
-            CreatedAt, UpdatedAt, Activity \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, '', ?7, ?8, ?9, ?9, ?10)",
+            CreatedAt, UpdatedAt, Activity, Games \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, '', ?7, ?8, ?9, ?9, ?10, ?11)",
         params![
             &id,
             &task.date,
@@ -979,6 +1027,7 @@ pub(super) fn insert_task(
             sort_order,
             now,
             task.activity.map(TrainingActivity::key),
+            task.games,
         ],
     )?;
     if let Some(activity) = task.activity {
@@ -1001,7 +1050,7 @@ pub(super) fn ensure_task_refs(
     Ok(())
 }
 
-/// Changes a task's day, title, minutes, area and material inside the caller's transaction (the
+/// Changes a task's day, title, minutes, area, material, activity and games inside the caller's transaction (the
 /// player's edit and the Coach's share it); its tick and comment stay.
 pub(super) fn update_task_tx(
     conn: &Connection,
@@ -1027,7 +1076,7 @@ pub(super) fn update_task_tx(
     };
     conn.execute(
         "UPDATE TrainingTasks SET Date = ?2, Title = ?3, Minutes = ?4, AreaId = ?5, \
-            MaterialId = ?6, SortOrder = ?7, UpdatedAt = ?8, Activity = ?9 \
+            MaterialId = ?6, SortOrder = ?7, UpdatedAt = ?8, Activity = ?9, Games = ?10 \
          WHERE Id = ?1",
         params![
             id,
@@ -1039,6 +1088,7 @@ pub(super) fn update_task_tx(
             sort_order,
             now,
             fields.activity.map(TrainingActivity::key),
+            fields.games,
         ],
     )?;
     // Before the day: what a wrong trainer attached goes without the task's area and material.
@@ -1218,6 +1268,7 @@ impl NotebookStore {
             &input.area_id,
             &input.material_id,
             input.activity,
+            input.games,
         )?;
         let dates = task_dates(fields.date, input.repeat.as_ref())?;
         let series_id = input.repeat.is_some().then(|| Uuid::new_v4().to_string());
@@ -1256,6 +1307,7 @@ impl NotebookStore {
                         material_id: fields.material_id.as_deref(),
                         series_id: series_id.as_deref(),
                         activity: fields.activity,
+                        games: fields.games,
                     },
                     now,
                 )?);
@@ -1285,6 +1337,7 @@ impl NotebookStore {
             &input.area_id,
             &input.material_id,
             input.activity,
+            input.games,
         )?;
         let now = self.now_ms();
         let today = self.local_now().date();
@@ -1401,6 +1454,7 @@ impl NotebookStore {
                 &task.area_id,
                 &task.material_id,
                 task.activity,
+                task.games,
             )?);
         }
         let now = self.now_ms();
@@ -1432,6 +1486,7 @@ impl NotebookStore {
                     area_id,
                     material_id,
                     task.activity,
+                    task.games,
                 ));
             }
 
@@ -1439,7 +1494,7 @@ impl NotebookStore {
 
             let tx = open.connection.unchecked_transaction()?;
             let mut ids = Vec::with_capacity(kept.len());
-            for (date, title, minutes, area_id, material_id, activity) in &kept {
+            for (date, title, minutes, area_id, material_id, activity, games) in &kept {
                 ids.push(insert_task(
                     &tx,
                     &NewTask {
@@ -1450,6 +1505,7 @@ impl NotebookStore {
                         material_id: material_id.as_deref(),
                         series_id: None,
                         activity: *activity,
+                        games: *games,
                     },
                     now,
                 )?);
@@ -1788,8 +1844,8 @@ pub(crate) fn format_event_line(event: &CalendarEvent, day: Option<&str>) -> Str
     line
 }
 
-/// One task as a line: tick, day, title, minutes, area, material, trainer and the minutes logged
-/// toward it (#21), comment cut to `comment_chars`.
+/// One task as a line: tick, day, title, minutes, area, material, trainer, the games it asks for and
+/// the minutes logged toward it (#21), comment cut to `comment_chars`.
 pub(crate) fn format_task_line(task: &TrainingTask, comment_chars: usize) -> String {
     let mut line = format!(
         "[{}] {} {}",
@@ -1809,10 +1865,18 @@ pub(crate) fn format_task_line(task: &TrainingTask, comment_chars: usize) -> Str
     if let Some(activity) = task.activity {
         line.push_str(&format!(" · activity: {}", activity.label()));
     }
+    if let Some(games) = task.games {
+        line.push_str(&format!(
+            " · games: {} of {games} played",
+            task.logged_games
+        ));
+    }
     if let Some(logged) = task.logged_minutes {
         match task.minutes {
-            Some(planned) => line.push_str(&format!(" · {logged} of {planned} min logged")),
-            None => line.push_str(&format!(" · {logged} min logged")),
+            Some(planned) if task.games.is_none() => {
+                line.push_str(&format!(" · {logged} of {planned} min logged"));
+            }
+            _ => line.push_str(&format!(" · {logged} min logged")),
         }
     }
     if let Some(minutes) = task.done_minutes.filter(|_| task.logged_minutes.is_none()) {
@@ -2013,6 +2077,7 @@ mod tests {
 
     fn task(date: &str, title: &str, minutes: Option<u32>) -> CreateTrainingTasksInput {
         CreateTrainingTasksInput {
+            games: None,
             date: date.into(),
             title: title.into(),
             minutes,
@@ -2392,6 +2457,7 @@ mod tests {
             store
                 .update_task(
                     UpdateTrainingTaskInput {
+                        games: None,
                         id: other.id.clone(),
                         date: "2026-12-07".into(),
                         title: "move me".into(),
@@ -2462,6 +2528,7 @@ mod tests {
         let moved = store
             .update_task(
                 UpdateTrainingTaskInput {
+                    games: None,
                     id: t.id.clone(),
                     date: "2026-12-09".into(),
                     title: "Tactics (set B)".into(),
@@ -2496,6 +2563,7 @@ mod tests {
             .unwrap()
             .remove(0);
         let task_input = |title: &str| UpdateTrainingTaskInput {
+            games: None,
             id: t.id.clone(),
             date: "2026-12-07".into(),
             title: title.into(),
@@ -3117,6 +3185,8 @@ mod tests {
             ]
         );
         let t = TrainingTask {
+            games: None,
+            logged_games: 0,
             id: "t".into(),
             date: "2026-12-05".into(),
             title: "Tactics".into(),
@@ -3138,6 +3208,20 @@ mod tests {
         assert_eq!(
             format_task_line(&t, 4),
             "[ ] 2026-12-05 Tactics · 30 min · Tactics area: abcd…"
+        );
+        // A number of games decides, so the minutes are not shown as a share of the plan.
+        let played = TrainingTask {
+            activity: Some(TrainingActivity::OnlineGames),
+            games: Some(2),
+            logged_games: 1,
+            logged_minutes: Some(4),
+            comment: String::new(),
+            ..t
+        };
+        assert_eq!(
+            format_task_line(&played, 4),
+            "[ ] 2026-12-05 Tactics · 30 min · Tactics area · activity: online game · \
+             games: 1 of 2 played · 4 min logged"
         );
     }
 
@@ -3248,6 +3332,7 @@ mod tests {
                 store
                     .update_task(
                         UpdateTrainingTaskInput {
+                            games: None,
                             id: created.id.clone(),
                             date: "2026-12-07".into(),
                             title: "x".into(),
@@ -3281,6 +3366,7 @@ mod tests {
         let edited = store
             .update_task(
                 UpdateTrainingTaskInput {
+                    games: None,
                     id: ids[3].clone(),
                     date: "2026-12-07".into(),
                     title: "renamed".into(),

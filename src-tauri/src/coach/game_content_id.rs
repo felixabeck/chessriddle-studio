@@ -114,7 +114,7 @@ fn append_json_string(out: &mut String, value: &str) {
     out.push('"');
 }
 
-fn hex_sha256(bytes: &[u8]) -> String {
+pub(crate) fn hex_sha256(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut hex = String::with_capacity(64);
     for byte in digest {

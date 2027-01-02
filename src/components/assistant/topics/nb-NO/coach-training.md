@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: treningen din
 summary: Hold din egen treningsplan, læremidler, øktnotater i minutter og ukentlige eller månedlige gjennomganger i Studio, på dine egne premisser.
-source: a1665f42531f1691
+source: 3b334529d3ca2b68
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-training]] ({{label:Coach.Section.Training}}) for å samle treningsplan, læremidler, øktnotater og gjennomganger på ett sted. Alt her fungerer uten KI-tilkobling, og ingenting er påkrevd. Treningen din blir på denne datamaskinen så lenge du ikke bruker en KI-tilkobling. Bruker du en, går deler av den til KI-leverandøren din med hvert spørsmål til din personlige Coach. Emnet «Coach og KI-tilkoblinger» viser hva som sendes.
@@ -25,7 +25,7 @@ For å legge til en oppgave skriver du den i «{{label:Coach.Training.Day.AddPla
 
 {{label:Coach.Training.Event.AddToGoogle}} ved siden av en avtale åpner Googles side med avtalen fylt ut, og du lagrer den der. Av en avtale som gjentas, får Google alle ukene, også dem du har utelatt. Under {{label:Coach.Training.Period.Month}} lagrer {{label:Coach.Training.Month.Export}} avtalene dine, uten oppgavene, som en fil for andre kalenderapper. Senere endringer i Studio når ikke disse kalenderne.
 
-Med {{label:Coach.Training.AutoLog.Label}} på loggfører og krysser Studio selv av det det kan se: trenerne, hurtig- og langsjakkpartiene fra de tilkoblede kontoene dine, tiden du arbeider med dine egne ferdigspilte partier og, når ChessRiddle-kontoen din er koblet til, oppgavene du løser på nettstedet eller i appen. {{label:Coach.Training.AutoLog.FastGames}} tar med lyn- og bulletpartier. Økter under to minutter teller sammen per dag og aktivitet. Videoer, bøker og klubbpartier fører du selv.
+Med {{label:Coach.Training.AutoLog.Label}} på loggfører og krysser Studio selv av det det kan se: trenerne, hurtig- og langsjakkpartiene fra de tilkoblede kontoene dine, tiden du arbeider med dine egne ferdigspilte partier og, når ChessRiddle-kontoen din er koblet til, oppgavene du løser på nettstedet eller i appen. {{label:Coach.Training.AutoLog.FastGames}} tar med lyn- og bulletpartier. Økter under to minutter teller sammen per dag og aktivitet. Videoer, bøker og klubbpartier fører du selv. En oppgave krysses av når de loggførte minuttene når oppgavens minutter. For nettpartier kan du fylle ut {{label:Coach.Training.Task.GamesLabel}} i stedet: Da krysses den av etter så mange partier, også korte.
 
 Et materiell kan ha én fil. Så lenge det finnes en KI-tilkobling, velger du den med {{label:Coach.Training.MaterialDialog.FileChoose}} mens du legger til materiellet, eller senere med {{label:Coach.Training.Materials.File.Attach}} på materiellet: et Word-dokument (.docx), en tekst- eller Markdown-fil (.txt, .md), en PDF eller en PGN-fil. Studio leser filen én gang og beholder teksten i deler på denne datamaskinen; selve filen blir der den er, og Studio beholder bare navnet, aldri plasseringen. En PDF må ha ekte tekst: skannede sider og bilder kan ikke leses, og diagrammer utelates. Ingenting sendes når du legger ved en fil. Når et spørsmål trenger den, ser den personlige Coachen på delene av filen, søker i dem og leser dem den trenger; bare de delene går til KI-leverandøren din, med filnavnet. {{label:Coach.Training.Materials.File.Replace}} leser en annen fil i stedet, og {{label:Coach.Training.Materials.File.Remove}} sletter den beholdte teksten. Den beholdte teksten er ikke med i eksporten eller i notatbokens sikkerhetskopier; eksporten nevner filen.
 

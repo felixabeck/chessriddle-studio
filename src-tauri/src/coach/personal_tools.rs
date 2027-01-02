@@ -29,8 +29,8 @@ use super::{
     notebook::{
         all_materials_with_files,
         calendar::{
-            format_occurrence_lines, format_task_line, CalendarRangeQuery, MAX_PROPOSED_TASKS,
-            MAX_TASK_TITLE_CHARS,
+            format_occurrence_lines, format_task_line, validate_task_games, CalendarRangeQuery,
+            MAX_PROPOSED_TASKS, MAX_TASK_GAMES, MAX_TASK_TITLE_CHARS,
         },
         names_an_activity_twice, parse_calendar_date,
         profile::{
@@ -182,6 +182,12 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                                     "type": "string",
                                     "enum": ACTIVITY_KEYS,
                                     "description": "What Studio logs by itself and counts toward the task: a trainer, online_games (a game on a connected account) or game_analysis (work on an own finished game in Studio); leave out for other training."
+                                },
+                                "games": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": MAX_TASK_GAMES,
+                                    "description": "How many online games complete the task, however short they are; only with activity online_games. Leave out when the minutes decide."
                                 }
                             },
                             "required": ["date", "title"],
@@ -575,6 +581,8 @@ struct ProposeTaskArgs {
     material_id: Option<String>,
     #[serde(default)]
     activity: Option<String>,
+    #[serde(default)]
+    games: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -1911,7 +1919,7 @@ impl PersonalTools {
         let args: ProposeTasksArgs = match tool_arguments(
             arguments,
             "expected { reason, tasks: [{ date: 'YYYY-MM-DD', title, minutes?, area?, \
-             material_id?, activity? }] }.",
+             material_id?, activity?, games? }] }.",
         ) {
             Ok(args) => args,
             Err(refusal) => return Ok(refusal),
@@ -2036,8 +2044,14 @@ impl PersonalTools {
                     }
                 },
             };
+            if validate_task_games(task.games, activity).is_err() {
+                return Ok(error_result(&format!(
+                    "Invalid task games: 1 to {MAX_TASK_GAMES}, only with activity online_games."
+                )));
+            }
             tasks.push(ProposedTask {
                 activity,
+                games: task.games,
                 date: task.date,
                 title: task.title.trim().to_owned(),
                 minutes: task.minutes,
@@ -2126,6 +2140,8 @@ pub(super) mod tests {
             CalendarEvent, CalendarEventKind, CalendarOccurrence, CalendarRange, TrainingTask,
         };
         let task = TrainingTask {
+            games: None,
+            logged_games: 0,
             id: "task-1".into(),
             date: "2026-12-17".into(),
             title: "Calculation".into(),
@@ -2233,6 +2249,7 @@ pub(super) mod tests {
             for title in ["Tactics", "Endgames"] {
                 store
                     .create_tasks(CreateTrainingTasksInput {
+                        games: None,
                         date: day(offset),
                         title: title.into(),
                         minutes: Some(30),
@@ -2378,6 +2395,7 @@ pub(super) mod tests {
                 .unwrap();
             let task = store
                 .create_tasks(CreateTrainingTasksInput {
+                    games: None,
                     date: day(index),
                     title: "Tactics".into(),
                     minutes: None,

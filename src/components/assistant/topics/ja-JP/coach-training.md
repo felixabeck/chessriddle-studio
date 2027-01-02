@@ -2,7 +2,7 @@
 id: coach-training
 title: コーチ: 自分のトレーニング
 summary: 自分のトレーニング計画、教材、分単位のセッション記録、週間・月間の振り返りを Studio に保存し、自分のルールで使えます。
-source: a1665f42531f1691
+source: 3b334529d3ca2b68
 ---
 
 [[page:coach]]（{{label:SideBar.Coach}}）を開いて [[page:coach-training]]（{{label:Coach.Section.Training}}）に切り替えると、トレーニング計画、教材、セッションの記録、振り返りを 1 か所にまとめられます。すべて AI 接続なしで使え、必須の項目はありません。AI 接続を使わない限り、トレーニングの内容はこのコンピューターに残ります。使う場合は、パーソナルコーチに質問するたびに、その一部が AI の提供元に送られます。送られる内容は、トピック「コーチと AI 接続」に一覧があります。
@@ -25,7 +25,7 @@ AI 接続がないときは、選択肢の下の行から「{{label:Coach.Traini
 
 予定の横の「{{label:Coach.Training.Event.AddToGoogle}}」は、予定が入力された Google のページを開きます。保存はそこで行います。繰り返しの予定は、外した週も含めてすべての週が Google に渡されます。「{{label:Coach.Training.Period.Month}}」の表示では、「{{label:Coach.Training.Month.Export}}」で予定を（課題は除いて）他のカレンダーアプリ用のファイルに保存できます。その後の Studio での変更は、それらのカレンダーには反映されません。
 
-「{{label:Coach.Training.AutoLog.Label}}」がオンなら、Studio は把握できるものを自動で記録し、課題に印を付けます。対象は、各トレーナー、接続したアカウントのラピッドとクラシカルの対局、終わった自分の対局に取り組んだ時間、そして ChessRiddle アカウントを接続している場合はウェブサイトやアプリで解いたパズルです。「{{label:Coach.Training.AutoLog.FastGames}}」をオンにすると、ブリッツとバレットの対局も加わります。2 分未満のものは 1 日分を種類ごとにまとめて数えます。動画、本、クラブでの対局はご自身で記録してください。
+「{{label:Coach.Training.AutoLog.Label}}」がオンなら、Studio は把握できるものを自動で記録し、課題に印を付けます。対象は、各トレーナー、接続したアカウントのラピッドとクラシカルの対局、終わった自分の対局に取り組んだ時間、そして ChessRiddle アカウントを接続している場合はウェブサイトやアプリで解いたパズルです。「{{label:Coach.Training.AutoLog.FastGames}}」をオンにすると、ブリッツとバレットの対局も加わります。2 分未満のものは 1 日分を種類ごとにまとめて数えます。動画、本、クラブでの対局はご自身で記録してください。課題には、記録された時間（分）が課題の時間に達すると印が付きます。オンライン対局では代わりに「{{label:Coach.Training.Task.GamesLabel}}」を入力できます。その場合は、短い対局でもその数に達すると印が付きます。
 
 1 つの教材には、ファイルを 1 つ付けられます。AI 接続があるときに、教材を追加しながら「{{label:Coach.Training.MaterialDialog.FileChoose}}」で選ぶか、後から教材の「{{label:Coach.Training.Materials.File.Attach}}」で選びます。選べるのは、Word 文書（.docx）、テキストまたは Markdown ファイル（.txt、.md）、PDF、PGN ファイルです。Studio はファイルを一度だけ読み、その文章を部分に分けてこのコンピューターに保存します。ファイル自体は元の場所に残り、Studio が保存するのは名前だけで、場所は保存しません。PDF には本物の文字が必要です。スキャンしたページや画像は読めず、ダイアグラムは含まれません。ファイルを添付しても何も送信されません。質問に必要なときは、パーソナルコーチがファイルの部分を見て検索し、必要な部分を読みます。AI の提供元に送られるのは、ファイル名とその部分だけです。「{{label:Coach.Training.Materials.File.Replace}}」は代わりに別のファイルを読み込み、「{{label:Coach.Training.Materials.File.Remove}}」は保存した文章を削除します。保存した文章は、エクスポートやノートのバックアップには含まれません。エクスポートにはファイル名が載ります。
 

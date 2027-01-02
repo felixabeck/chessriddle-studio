@@ -27,6 +27,8 @@ import {
 export const CALENDAR_MAX_TITLE_CHARS = 200;
 /** Most minutes of one task. */
 export const CALENDAR_MAX_TASK_MINUTES = 1_440;
+/** Most online games one task asks for. */
+export const CALENDAR_MAX_TASK_GAMES = 20;
 /** Most bytes of a task's comment. */
 export const CALENDAR_MAX_COMMENT_BYTES = 2 * 1024;
 /** Most tasks on one day. */
@@ -111,6 +113,7 @@ export type TaskDraftErrors = {
     title?: "required" | "tooLong";
     date?: "invalid";
     minutes?: "invalid" | "outOfRange";
+    games?: "invalid" | "outOfRange";
     repeat?: "noWeekday" | "untilInvalid" | "tooLong" | "noDayInRange";
 };
 
@@ -118,13 +121,28 @@ export type TaskDraft = {
     title: string;
     date: string;
     minutesText: string;
+    /** Empty for a task that does not go by a number of games. */
+    gamesText: string;
     repeat: { weekdays: number[]; until: string } | null;
 };
 
-/** Checks a task draft; `minutes` is `null` when the field is empty. */
+/** An optional whole number from 1 to `max`; `null` when the field is empty. */
+function parseOptionalCount(
+    raw: string,
+    max: number,
+): { value: number | null; error?: "invalid" | "outOfRange" } {
+    const text = raw.trim();
+    if (text.length === 0) return { value: null };
+    if (!/^\d+$/.test(text)) return { value: null, error: "invalid" };
+    const value = Number(text);
+    return value < 1 || value > max ? { value, error: "outOfRange" } : { value };
+}
+
+/** Checks a task draft; `minutes` and `games` are `null` when their field is empty. */
 export function validateTaskDraft(draft: TaskDraft): {
     errors: TaskDraftErrors;
     minutes: number | null;
+    games: number | null;
     hasErrors: boolean;
 } {
     const errors: TaskDraftErrors = {};
@@ -137,18 +155,10 @@ export function validateTaskDraft(draft: TaskDraft): {
     if (!isValidCalendarDate(draft.date.trim())) {
         errors.date = "invalid";
     }
-    let minutes: number | null = null;
-    const minutesText = draft.minutesText.trim();
-    if (minutesText.length > 0) {
-        if (!/^\d+$/.test(minutesText)) {
-            errors.minutes = "invalid";
-        } else {
-            minutes = Number(minutesText);
-            if (minutes < 1 || minutes > CALENDAR_MAX_TASK_MINUTES) {
-                errors.minutes = "outOfRange";
-            }
-        }
-    }
+    const minutes = parseOptionalCount(draft.minutesText, CALENDAR_MAX_TASK_MINUTES);
+    if (minutes.error) errors.minutes = minutes.error;
+    const games = parseOptionalCount(draft.gamesText, CALENDAR_MAX_TASK_GAMES);
+    if (games.error) errors.games = games.error;
     if (draft.repeat) {
         if (draft.repeat.weekdays.length === 0) {
             errors.repeat = "noWeekday";
@@ -167,7 +177,12 @@ export function validateTaskDraft(draft: TaskDraft): {
             }
         }
     }
-    return { errors, minutes, hasErrors: Object.keys(errors).length > 0 };
+    return {
+        errors,
+        minutes: minutes.value,
+        games: games.value,
+        hasErrors: Object.keys(errors).length > 0,
+    };
 }
 
 export function isCommentTooLong(comment: string): boolean {

@@ -2881,6 +2881,8 @@ const calendarSunday: CalendarRange = {
             comment: "Checked the Najdorf line, all fine.",
             seriesId: null,
             activity: null,
+            games: null,
+            loggedGames: 0,
             loggedMinutes: null,
             doneMinutes: null,
             coachWritten: false,
@@ -2901,6 +2903,8 @@ const calendarSunday: CalendarRange = {
             seriesId: null,
             // #21: a task naming its trainer, with 6 of its 15 minutes logged by Studio.
             activity: "chessriddle",
+            games: null,
+            loggedGames: 0,
             loggedMinutes: 6,
             doneMinutes: null,
             coachWritten: false,
@@ -2921,6 +2925,8 @@ const calendarSunday: CalendarRange = {
             comment: "",
             seriesId: null,
             activity: null,
+            games: null,
+            loggedGames: 0,
             loggedMinutes: null,
             doneMinutes: null,
             coachWritten: false,
@@ -2940,6 +2946,8 @@ const calendarSunday: CalendarRange = {
             comment: "",
             seriesId: null,
             activity: null,
+            games: null,
+            loggedGames: 0,
             loggedMinutes: 30,
             doneMinutes: null,
             coachWritten: false,
@@ -2959,6 +2967,8 @@ const calendarSunday: CalendarRange = {
             comment: "",
             seriesId: null,
             activity: null,
+            games: null,
+            loggedGames: 0,
             loggedMinutes: null,
             doneMinutes: null,
             coachWritten: false,
@@ -8207,6 +8217,69 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     await assertAccessible();
     await comment.press("Escape");
     await expect(comment).toBeHidden();
+});
+
+test("Coach Training Calendar: a task for a number of games shows the games played and is edited", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        !["coach-page", "coach-page-320"].includes(testInfo.project.name),
+        "The games of a task are pinned in the wide and the narrow light project",
+    );
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    const [played, open] = calendarSunday.tasks;
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_calendar: {
+                calendar: {
+                    ...calendarSunday,
+                    tasks: [
+                        {
+                            ...played,
+                            title: "Play one rapid game",
+                            minutes: 45,
+                            activity: "onlineGames",
+                            games: 1,
+                            loggedGames: 1,
+                            loggedMinutes: 4,
+                        },
+                        {
+                            ...open,
+                            title: "Play two rapid games",
+                            minutes: 90,
+                            activity: "onlineGames",
+                            games: 2,
+                            loggedMinutes: null,
+                        },
+                    ],
+                },
+            },
+        },
+    });
+    await page.goto("/coach?section=training");
+    const progress = page.getByTestId("training-task-progress");
+    await expect(progress).toHaveText(["Games: 1 of 1 · 4 min logged", "Games: 0 of 2"]);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await expect(page.getByTestId("training-day-card")).toHaveScreenshot(
+        "coach-training-task-games-row.png",
+        { stylePath: scrollbarFreeScreenshot },
+    );
+
+    await page.getByTestId("training-task-row").nth(1).getByTestId("training-task-edit").click();
+    await expect(page.getByTestId("training-task-title-input")).toBeFocused();
+    await expect(page.getByTestId("training-task-games-input")).toHaveValue("2");
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page.getByTestId("training-task-dialog")).toHaveScreenshot(
+        "coach-training-task-games-dialog.png",
+        { stylePath: scrollbarFreeScreenshot },
+    );
 });
 
 test("Coach Training Calendar: stepping through the days and months never blanks the card or moves what is below", async ({

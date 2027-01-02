@@ -38,6 +38,7 @@ const PROPOSAL: PersonalTasksProposal = {
       materialId: null,
       materialTitle: null,
       activity: null,
+      games: null,
     },
     {
       date: "2026-12-10",
@@ -48,6 +49,7 @@ const PROPOSAL: PersonalTasksProposal = {
       materialId: "m1",
       materialTitle: "Woodpecker",
       activity: "chessriddle",
+      games: null,
     },
     {
       date: "2026-12-10",
@@ -57,7 +59,8 @@ const PROPOSAL: PersonalTasksProposal = {
       areaName: null,
       materialId: null,
       materialTitle: null,
-      activity: null,
+      activity: "onlineGames",
+      games: 2,
     },
   ],
 };
@@ -103,6 +106,8 @@ function stored(date: string): TrainingTask {
     comment: "",
     seriesId: null,
     activity: null,
+    games: null,
+    loggedGames: 0,
     loggedMinutes: null,
     doneMinutes: null,
     createdAt: 0,
@@ -211,6 +216,8 @@ describe("PersonalTasksProposalCard", () => {
     expect(days[0].textContent).toContain("Tactics set");
     expect(days[0].textContent).toContain("Woodpecker");
     expect(days[0].textContent).toContain("Endgame drill");
+    expect(days[0].textContent).toContain("Coach.Training.Task.GamesPlanned");
+    expect(days[1].textContent).not.toContain("Coach.Training.Task.GamesPlanned");
     expect(days[0].querySelector('[data-testid="personal-coach-tasks-proposal-event"]')).toBeNull();
     expect(
       days[1].querySelector('[data-testid="personal-coach-tasks-proposal-event"]')?.textContent,
@@ -239,6 +246,7 @@ describe("PersonalTasksProposalCard", () => {
         areaId: "a1",
         materialId: "m1",
         activity: "chessriddle",
+        games: null,
       },
       {
         date: "2026-12-10",
@@ -246,7 +254,8 @@ describe("PersonalTasksProposalCard", () => {
         minutes: null,
         areaId: null,
         materialId: null,
-        activity: null,
+        activity: "onlineGames",
+        games: 2,
       },
     ]);
 

@@ -51,6 +51,8 @@ function task(fields: Partial<TrainingTask>): TrainingTask {
         comment: "",
         seriesId: null,
         activity: null,
+        games: null,
+        loggedGames: 0,
         loggedMinutes: null,
         doneMinutes: null,
         createdAt: 0,
@@ -159,10 +161,21 @@ describe("isCommentTooLong", () => {
 });
 
 describe("validateTaskDraft", () => {
-    const base = { title: "Tactics", date: "2026-12-07", minutesText: "", repeat: null };
+    const base = {
+        title: "Tactics",
+        date: "2026-12-07",
+        minutesText: "",
+        gamesText: "",
+        repeat: null,
+    };
 
     test("title, date and minutes", () => {
-        expect(validateTaskDraft(base)).toEqual({ errors: {}, minutes: null, hasErrors: false });
+        expect(validateTaskDraft(base)).toEqual({
+            errors: {},
+            minutes: null,
+            games: null,
+            hasErrors: false,
+        });
         expect(validateTaskDraft({ ...base, minutesText: " 45 " }).minutes).toBe(45);
         expect(validateTaskDraft({ ...base, title: "   " }).errors.title).toBe("required");
         expect(validateTaskDraft({ ...base, title: "x".repeat(201) }).errors.title).toBe("tooLong");
@@ -172,6 +185,13 @@ describe("validateTaskDraft", () => {
         expect(validateTaskDraft({ ...base, minutesText: "1441" }).errors.minutes).toBe(
             "outOfRange",
         );
+    });
+
+    test("a number of games from 1 to 20", () => {
+        expect(validateTaskDraft({ ...base, gamesText: " 2 " }).games).toBe(2);
+        expect(validateTaskDraft({ ...base, gamesText: "two" }).errors.games).toBe("invalid");
+        expect(validateTaskDraft({ ...base, gamesText: "0" }).errors.games).toBe("outOfRange");
+        expect(validateTaskDraft({ ...base, gamesText: "21" }).errors.games).toBe("outOfRange");
     });
 
     test("a repeat needs a weekday and a last day within twelve weeks", () => {

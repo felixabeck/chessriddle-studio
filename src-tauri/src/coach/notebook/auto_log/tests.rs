@@ -102,6 +102,7 @@ pub(super) async fn task(
 ) -> TrainingTask {
     store
         .create_tasks(CreateTrainingTasksInput {
+            games: None,
             date: DAY.into(),
             title: title.into(),
             minutes,
@@ -459,6 +460,7 @@ async fn an_entry_counts_toward_a_task_of_its_own_day_only() {
     store
         .update_task(
             UpdateTrainingTaskInput {
+                games: None,
                 id: tactics.id.clone(),
                 date: "2023-11-16".into(),
                 title: "Tactics".into(),
@@ -908,6 +910,7 @@ async fn a_task_the_player_unticked_is_not_ticked_again_by_itself() {
     store
         .update_task(
             UpdateTrainingTaskInput {
+                games: None,
                 id: tactics.id.clone(),
                 date: DAY.into(),
                 title: "Tactics, renamed".into(),
@@ -1202,6 +1205,7 @@ async fn set_trainer(
     store
         .update_task(
             UpdateTrainingTaskInput {
+                games: None,
                 id: planned.id.clone(),
                 date: planned.date.clone(),
                 title: planned.title.clone(),
@@ -1315,6 +1319,7 @@ async fn a_task_that_comes_after_the_entry_takes_it_and_the_training_counts_once
 
     let created = store
         .create_tasks(CreateTrainingTasksInput {
+            games: None,
             date: DAY.into(),
             title: "Tactics".into(),
             minutes: Some(30),
@@ -1358,6 +1363,7 @@ async fn a_task_given_a_trainer_or_moved_to_the_day_takes_the_entry() {
         };
         let planned = store
             .create_tasks(CreateTrainingTasksInput {
+                games: None,
                 date: day.into(),
                 title: "Tactics".into(),
                 minutes: Some(5),
@@ -1373,6 +1379,7 @@ async fn a_task_given_a_trainer_or_moved_to_the_day_takes_the_entry() {
         let changed = store
             .update_task(
                 UpdateTrainingTaskInput {
+                    games: None,
                     id: planned.id.clone(),
                     date: DAY.into(),
                     title: "Tactics".into(),
@@ -1426,6 +1433,7 @@ async fn linking_an_entry_gives_it_the_tasks_area_and_the_sum_is_the_sessions() 
     // Planned without a trainer, ticked by hand: Studio cannot tell, so both count.
     let planned = store
         .create_tasks(CreateTrainingTasksInput {
+            games: None,
             date: DAY.into(),
             title: "Tactics".into(),
             minutes: Some(25),
@@ -1769,6 +1777,7 @@ async fn a_wrong_tasks_area_and_material_never_outlive_the_correction() {
             Some(wrong_area.clone()),
             Some(wrong_material.clone()),
             tactics,
+            None,
         )
         .await
         .unwrap()

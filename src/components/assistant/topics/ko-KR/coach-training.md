@@ -2,7 +2,7 @@
 id: coach-training
 title: 코치: 나만의 훈련
 summary: Studio 안에서 나만의 훈련 계획, 학습 자료, 분 단위 세션 기록, 주간·월간 회고를 내 규칙대로 관리하세요.
-source: a1665f42531f1691
+source: 3b334529d3ca2b68
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-training]] ({{label:Coach.Section.Training}})으로 전환하면 훈련 계획, 학습 자료, 세션 기록, 회고를 한곳에서 관리할 수 있습니다. 여기의 모든 기능은 AI 연결 없이 작동하며 강제되는 항목이 없습니다. AI 연결을 사용하지 않는 한 훈련 내용은 이 컴퓨터에 남습니다. 사용하면 개인 Coach에게 질문할 때마다 그 일부가 AI 제공업체로 전송됩니다. 전송되는 내용은 “Coach 및 AI 연결” 주제에 정리되어 있습니다.
@@ -25,7 +25,7 @@ AI 연결이 없으면 선택지 아래의 한 줄이 {{label:Coach.Training.Set
 
 일정 옆의 “{{label:Coach.Training.Event.AddToGoogle}}”는 일정이 채워진 Google 페이지를 열며, 저장은 그곳에서 합니다. 반복 일정은 빼 둔 주를 포함해 모든 주가 Google로 전달됩니다. “{{label:Coach.Training.Period.Month}}” 보기에서 “{{label:Coach.Training.Month.Export}}”는 할 일을 제외한 일정을 다른 캘린더 앱에서 쓸 파일로 저장합니다. 이후 Studio에서 바꾼 내용은 그 캘린더에 반영되지 않습니다.
 
-“{{label:Coach.Training.AutoLog.Label}}”이 켜져 있으면 Studio가 볼 수 있는 것을 스스로 기록하고 체크합니다. 각 트레이너, 연결된 계정의 래피드와 클래식 대국, 끝난 내 대국을 연구한 시간, 그리고 ChessRiddle 계정이 연결되어 있으면 웹사이트나 앱에서 푼 퍼즐이 여기에 해당합니다. “{{label:Coach.Training.AutoLog.FastGames}}”을 켜면 블리츠와 불릿 대국도 더해집니다. 2분 미만의 훈련은 하루와 활동 단위로 합쳐서 셉니다. 동영상, 책, 클럽 대국은 직접 기록하세요.
+“{{label:Coach.Training.AutoLog.Label}}”이 켜져 있으면 Studio가 볼 수 있는 것을 스스로 기록하고 체크합니다. 각 트레이너, 연결된 계정의 래피드와 클래식 대국, 끝난 내 대국을 연구한 시간, 그리고 ChessRiddle 계정이 연결되어 있으면 웹사이트나 앱에서 푼 퍼즐이 여기에 해당합니다. “{{label:Coach.Training.AutoLog.FastGames}}”을 켜면 블리츠와 불릿 대국도 더해집니다. 2분 미만의 훈련은 하루와 활동 단위로 합쳐서 셉니다. 동영상, 책, 클럽 대국은 직접 기록하세요. 기록된 시간(분)이 과제의 시간에 이르면 과제가 체크됩니다. 온라인 대국에는 대신 “{{label:Coach.Training.Task.GamesLabel}}”를 입력할 수 있습니다. 그러면 짧은 대국이라도 그 수를 채우면 체크됩니다.
 
 자료에는 파일을 하나 첨부할 수 있습니다. AI 연결이 있으면 자료를 추가하면서 “{{label:Coach.Training.MaterialDialog.FileChoose}}” 버튼으로 고르거나 나중에 자료의 “{{label:Coach.Training.Materials.File.Attach}}” 버튼으로 고르세요. Word 문서(.docx), 텍스트 또는 Markdown 파일(.txt, .md), PDF 또는 PGN 파일을 선택할 수 있습니다. Studio는 파일을 한 번 읽고 그 텍스트를 부분으로 나누어 이 컴퓨터에 보관합니다. 파일 자체는 원래 위치에 그대로 있으며, Studio는 파일 이름만 보관하고 위치는 보관하지 않습니다. PDF에는 실제 텍스트가 있어야 합니다. 스캔한 페이지와 그림은 읽을 수 없고 다이어그램은 제외됩니다. 파일을 첨부할 때는 아무것도 전송되지 않습니다. 질문에 필요하면 개인 Coach가 파일의 부분을 살펴보고 검색하여 필요한 부분을 읽으며, 그 부분만 파일 이름과 함께 AI 제공업체로 전송됩니다. {{label:Coach.Training.Materials.File.Replace}}은 다른 파일을 대신 읽고, {{label:Coach.Training.Materials.File.Remove}}은 보관된 텍스트를 삭제합니다. 보관된 텍스트는 내보내기와 노트북 백업에 포함되지 않으며, 내보내기에는 파일 이름이 표시됩니다.
 

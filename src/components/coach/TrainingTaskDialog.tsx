@@ -23,6 +23,7 @@ import { tauri } from "@/platform/tauri";
 import {
   CALENDAR_DEFAULT_REPEAT_WEEKS,
   CALENDAR_MAX_REPEAT_SPAN_DAYS,
+  CALENDAR_MAX_TASK_GAMES,
   CALENDAR_MAX_TASK_MINUTES,
   CALENDAR_MAX_TITLE_CHARS,
   formatWeekdayShort,
@@ -44,6 +45,9 @@ export type TaskDialogTarget =
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 
+const gamesRangeError = (t: TFunction) =>
+  t("Coach.Training.Task.Validation.GamesOutOfRange", { min: 1, max: CALENDAR_MAX_TASK_GAMES });
+
 /** A task field's check result as text, like the other Training dialogs' field formatters. */
 function formatTaskFieldError(
   t: TFunction,
@@ -62,14 +66,17 @@ function formatTaskFieldError(
             weeks: Math.floor((CALENDAR_MAX_REPEAT_SPAN_DAYS + 1) / 7),
           });
     case "invalid":
+      if (field === "games") return gamesRangeError(t);
       return field === "minutes"
         ? t("Coach.Training.Validation.WholeNumber")
         : t("Coach.Training.Validation.DateInvalid");
     case "outOfRange":
-      return t("Coach.Training.Validation.MinutesOutOfRange", {
-        min: 1,
-        max: CALENDAR_MAX_TASK_MINUTES,
-      });
+      return field === "games"
+        ? gamesRangeError(t)
+        : t("Coach.Training.Validation.MinutesOutOfRange", {
+            min: 1,
+            max: CALENDAR_MAX_TASK_MINUTES,
+          });
     case "noWeekday":
       return t("Coach.Training.Task.Validation.NoWeekday");
     case "untilInvalid":
@@ -101,6 +108,7 @@ export function TrainingTaskDialog({
   const [areaId, setAreaId] = useState<string | null>(null);
   const [materialId, setMaterialId] = useState<string | null>(null);
   const [activity, setActivity] = useState<TrainingActivity | null>(null);
+  const [gamesText, setGamesText] = useState("");
   const [repeat, setRepeat] = useState(false);
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [until, setUntil] = useState("");
@@ -118,6 +126,7 @@ export function TrainingTaskDialog({
       areaId,
       materialId,
       activity,
+      gamesText,
       repeat,
       weekdays,
       until,
@@ -153,6 +162,7 @@ export function TrainingTaskDialog({
       setAreaId(target.task.areaId ?? null);
       setMaterialId(target.task.materialId ?? null);
       setActivity(target.task.activity ?? null);
+      setGamesText(target.task.games === null ? "" : String(target.task.games));
     } else {
       setTitle(target.title);
       setDate(target.day);
@@ -160,6 +170,7 @@ export function TrainingTaskDialog({
       setAreaId(null);
       setMaterialId(null);
       setActivity(null);
+      setGamesText("");
       setWeekdays([weekdayOfCalendarDate(target.day)]);
       setUntil(addCalendarDays(target.day, CALENDAR_DEFAULT_REPEAT_WEEKS * 7 - 1));
     }
@@ -177,6 +188,7 @@ export function TrainingTaskDialog({
       title,
       date,
       minutesText,
+      gamesText: activity === "onlineGames" ? gamesText : "",
       repeat: target.mode === "create" && repeat ? { weekdays, until } : null,
     });
     setErrors(checked.errors);
@@ -192,6 +204,7 @@ export function TrainingTaskDialog({
         areaId: areaId || null,
         materialId: materialId || null,
         activity,
+        games: checked.games,
       };
       const saved =
         target.mode === "edit"
@@ -338,6 +351,22 @@ export function TrainingTaskDialog({
                 disabled={submitting}
                 data-testid="training-task-activity-select"
               />
+              {activity === "onlineGames" && (
+                <TextInput
+                  label={t("Coach.Training.Task.GamesLabel")}
+                  placeholder={t("Coach.Training.Optional")}
+                  description={t("Coach.Training.Task.GamesHint")}
+                  inputMode="numeric"
+                  value={gamesText}
+                  onChange={(event) => {
+                    setGamesText(event.currentTarget.value);
+                    clear("games");
+                  }}
+                  error={fieldError(errors, "games")}
+                  disabled={submitting}
+                  data-testid="training-task-games-input"
+                />
+              )}
               {!editTask && (
                 <Stack gap="xs">
                   <Switch

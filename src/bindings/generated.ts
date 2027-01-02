@@ -3537,7 +3537,8 @@ async notebookGetAutoLog() : Promise<Result<AutoLogSettings, NotebookError>> {
 }
 },
 /**
- * Logs the online games not logged yet, and answers how many entries were written. Games that do
+ * Logs the online games not logged yet, and answers how many entries were written, or removed
+ * as repeats of one game. Games that do
  * not count are left out.
  */
 async notebookLogPlayedGames(games: PlayedGameInput[]) : Promise<Result<number, NotebookError>> {
@@ -3953,7 +3954,11 @@ export type AddProposedTaskInput = { date: string; title: string; minutes: numbe
 /**
  * The trainer whose sessions count toward the task (#21).
  */
-activity?: TrainingActivity | null }
+activity?: TrainingActivity | null; 
+/**
+ * How many online games complete the task; only with the activity `OnlineGames`.
+ */
+games?: number | null }
 export type AdjacentDirection = "next" | "previous"
 export type AdjacentGame = { game: NormalizedGame; 
 /**
@@ -4804,7 +4809,11 @@ export type CreateTrainingTasksInput = { date: string; title: string; minutes: n
 /**
  * The trainer whose sessions count toward the task (#21).
  */
-activity?: TrainingActivity | null }
+activity?: TrainingActivity | null; 
+/**
+ * How many online games complete the task; only with the activity `OnlineGames`.
+ */
+games?: number | null }
 export type CrossTableGame = { id: number; white_id: number; white: string; white_elo: number | null; black_id: number; black: string; black_elo: number | null; date: string | null; round: string | null; result: Outcome }
 export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
 /**
@@ -6995,7 +7004,8 @@ export type PlaybackEndReason = "finished" | "stopped" | "replaced" | "failed"
  */
 export type PlayedGameInput = { 
 /**
- * The game's content id, a SHA-256 in hexadecimal.
+ * The game's content id, a SHA-256 in hexadecimal: changes with every comment, so it only finds
+ * the entry an earlier version wrote.
  */
 contentId: string; startedAt: number; 
 /**
@@ -7509,7 +7519,11 @@ export type ProposedTask = { date: string; title: string; minutes: number | null
 /**
  * The activity whose sessions count toward the task (#21).
  */
-activity: TrainingActivity | null }
+activity: TrainingActivity | null; 
+/**
+ * How many online games complete the task.
+ */
+games: number | null }
 /**
  * One area of a training plan proposed by the personal Coach (C4).
  */
@@ -8681,6 +8695,14 @@ export type TrainingTask = { id: string; date: string; title: string; minutes: n
  */
 activity: TrainingActivity | null; 
 /**
+ * How many online games complete the task, however long they take; `None` goes by `minutes`.
+ */
+games: number | null; 
+/**
+ * The online games Studio logged toward this task.
+ */
+loggedGames: number; 
+/**
  * The minutes of the log entries attached to this task; `None` without one.
  */
 loggedMinutes: number | null; 
@@ -8809,7 +8831,12 @@ export type UpdateTrainingTaskInput = { id: string; date: string; title: string;
  * The trainer whose sessions count toward the task (#21). Required: an edit sends
  * the trainer it keeps, so an omitted field never clears it.
  */
-activity: TrainingActivity | null }
+activity: TrainingActivity | null; 
+/**
+ * How many online games complete the task; only with the activity `OnlineGames`. Required, as
+ * the activity is.
+ */
+games: number | null }
 export type VersionHistoryOverview = { pgnBytes: number; databaseBytes: number; removed: RemovedFileVersions[] }
 export type VersionKind = "pgn" | "database"
 export type VersionList = { 
