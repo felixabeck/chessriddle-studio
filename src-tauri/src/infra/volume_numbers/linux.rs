@@ -1,4 +1,7 @@
-use crate::error::Error;
+use crate::{
+    error::Error,
+    infra::system_start::{boot_id, BOOT_ID},
+};
 use rustix::fs::{self as rfs, Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -33,7 +36,6 @@ const STAND_IN_MARK: u64 = 1 << 62;
 const STAND_IN_MASK: u64 = 3 << 62;
 /// The root folder of FAT and exFAT, the only one with a lasting inode.
 const FAT_ROOT_INODE: u64 = 1;
-const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 
 static STATE: Mutex<Option<VolumeNumbers>> = Mutex::new(None);
 
@@ -88,9 +90,11 @@ fn with_numbers<T>(read: impl Fn(&mut VolumeNumbers) -> T) -> Option<T> {
     lock().as_mut().map(read)
 }
 
-/// Names this start of the system. Linux counts made-up inodes from there.
+/// Names this start of the system. Linux counts made-up inodes from there. An invented name is safe
+/// here, because it only gives files new numbers. `SystemStart` must not use it: there it would
+/// prove a restart that never happened.
 fn system_start() -> String {
-    fs::read_to_string(BOOT_ID).unwrap_or_else(|error| {
+    boot_id().unwrap_or_else(|error| {
         log::warn!("{BOOT_ID} cannot be read, files on FAT drives get new numbers at every start of Studio: {error}");
         uuid::Uuid::new_v4().to_string()
     })

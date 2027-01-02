@@ -15,8 +15,6 @@ import {
 } from "../expandedDirectories";
 import { documentPreferences } from "./rendererState";
 
-// Legacy builds stored a renderer-visible document directory. It is deliberately
-// scrubbed instead of migrated: only the native-issued opaque workspace survives.
 // A native-issued, DownloadFile-only path capability.  Unlike the legacy directory settings it
 // is opaque and never serializes a physical filesystem location into renderer storage.
 export const downloadDestinationAtom = documentPreferences.atomWithStorage<PathRef | null>(

@@ -9,6 +9,22 @@ const MAX_INVENTORY_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 pub(super) type CatalogUses = BTreeMap<(PathBuf, u64, u64), BTreeMap<String, bool>>;
 
+/// Sessions with durable uses, each with the last system start it was seen in.
+pub(super) type SessionSystemStarts = BTreeMap<String, SystemStart>;
+
+pub(super) fn readable_session_system_starts<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<SessionSystemStarts, D::Error> {
+    let stored = serde_json::Value::deserialize(deserializer)?;
+    let serde_json::Value::Object(stored) = stored else {
+        return Ok(SessionSystemStarts::new());
+    };
+    Ok(stored
+        .into_iter()
+        .filter_map(|(session, start)| Some((session, serde_json::from_value(start).ok()?)))
+        .collect())
+}
+
 /// Durable evidence of child use, independent of archive ownership or resource authority.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct CatalogUse {
@@ -1225,6 +1241,9 @@ impl PathAuthority {
         )?;
         validate_records(&records)?;
         validate_uses(&uses)?;
+        let starts =
+            self.session_system_starts(&records, &uses, (self.read_system_start)().as_ref());
+        let previous_starts = std::mem::replace(&mut self.catalog_session_system_starts, starts);
         let previous = std::mem::replace(&mut self.catalog_installs, records);
         let previous_uses = std::mem::replace(&mut self.catalog_uses, uses);
         let result = self.commit_candidate_with_pending_baseline(
@@ -1239,6 +1258,7 @@ impl PathAuthority {
                     // Unconfirmed clear is never positive in-memory evidence of child exit.
                     self.catalog_installs = previous;
                     self.catalog_uses = previous_uses;
+                    self.catalog_session_system_starts = previous_starts;
                 }
                 self.catalog_protected
                     .retain(|id| self.catalog_installs.contains_key(id));
@@ -1247,6 +1267,7 @@ impl PathAuthority {
             Err(error) => {
                 self.catalog_installs = previous;
                 self.catalog_uses = previous_uses;
+                self.catalog_session_system_starts = previous_starts;
                 Err(error)
             }
         }
@@ -1425,15 +1446,74 @@ impl PathAuthority {
 
     /// The caller must first prove sealed admission, drained operations and successful reaping.
     pub(crate) fn clear_catalog_session_use(&mut self) -> Result<(), Error> {
+        let (records, uses) =
+            self.catalog_state_without(|session| *session == self.catalog_session);
+        self.commit_catalog_state(records, uses, true)
+    }
+
+    fn catalog_state_without(
+        &self,
+        ended: impl Fn(&String) -> bool,
+    ) -> (BTreeMap<String, CatalogInstall>, CatalogUses) {
         let mut records = self.catalog_installs.clone();
         for record in records.values_mut() {
-            record.users.remove(&self.catalog_session);
+            record.users.retain(|session| !ended(session));
         }
         let mut uses = self.catalog_uses.clone();
         for sessions in uses.values_mut() {
-            sessions.remove(&self.catalog_session);
+            sessions.retain(|session, _| !ended(session));
         }
         uses.retain(|_, sessions| !sessions.is_empty());
+        (records, uses)
+    }
+
+    /// The last system start each session with a use was seen in. A session not proven to be over
+    /// was still unresolved at `now`, so `now` replaces its older evidence. That also covers a
+    /// session an older version stored without any, and lets a later, smaller uptime prove the
+    /// restart. A session without evidence gets no entry while the system does not tell its start.
+    fn session_system_starts(
+        &self,
+        records: &BTreeMap<String, CatalogInstall>,
+        uses: &CatalogUses,
+        now: Option<&SystemStart>,
+    ) -> SessionSystemStarts {
+        records
+            .values()
+            .flat_map(|record| &record.users)
+            .chain(uses.values().flat_map(BTreeMap::keys))
+            .filter_map(|session| {
+                let known = self.catalog_session_system_starts.get(session);
+                let start = match (known, now) {
+                    (Some(known), Some(now)) if known.ended_before(now) => known,
+                    (known, now) => now.or(known)?,
+                };
+                Some((session.clone(), start.clone()))
+            })
+            .collect()
+    }
+
+    /// Ends the uses of sessions from before the last restart of the computer, which no child
+    /// survives. After any other unclean end a child may still run, so those uses stay, and their
+    /// evidence is renewed. It commits when either changed something; an uptime always does.
+    fn release_or_renew_sessions(&mut self) -> Result<(), Error> {
+        let Some(now) = (self.read_system_start)() else {
+            return Ok(());
+        };
+        let ended: BTreeSet<&String> = self
+            .catalog_session_system_starts
+            .iter()
+            .filter(|(_, start)| start.ended_before(&now))
+            .map(|(session, _)| session)
+            .collect();
+        if !ended.is_empty() {
+            log::info!("the computer has restarted since catalog sessions {ended:?}");
+        }
+        let (records, uses) = self.catalog_state_without(|session| ended.contains(session));
+        if self.session_system_starts(&records, &uses, Some(&now))
+            == self.catalog_session_system_starts
+        {
+            return Ok(());
+        }
         self.commit_catalog_state(records, uses, true)
     }
 
@@ -1451,6 +1531,7 @@ impl PathAuthority {
         if self.registry_durability_pending {
             self.retry_registry_durability()?;
         }
+        self.release_or_renew_sessions()?;
         let mut failures = Vec::new();
         for id in self.catalog_installs.keys().cloned().collect::<Vec<_>>() {
             let record = self.catalog_installs[&id].clone();
@@ -1746,6 +1827,20 @@ mod tests {
         fn reopen(&mut self) {
             self.authority =
                 PathAuthority::open(self.temp.path().join("registry.json"), vec![]).unwrap();
+        }
+
+        fn reopen_in(&mut self, system_start: fn() -> Option<SystemStart>) {
+            self.reopen();
+            self.authority.read_system_start = system_start;
+        }
+
+        fn use_engine(&mut self, name: &str) {
+            let engine = self.engine(name);
+            drop(
+                self.authority
+                    .engine_executable(&engine, PathOperation::EngineExecute)
+                    .unwrap(),
+            );
         }
 
         fn stage(&self) -> StageFixture {
@@ -5803,6 +5898,239 @@ mod tests {
         );
         assert!(f.root.join("old/engine").exists());
         drop(executable);
+    }
+
+    fn first_boot() -> Option<SystemStart> {
+        Some(SystemStart::BootId("first".into()))
+    }
+
+    fn second_boot() -> Option<SystemStart> {
+        Some(SystemStart::BootId("second".into()))
+    }
+
+    fn assert_marked(f: &Fixture, name: &str) {
+        assert!(f.root.join(name).join("data/network").exists());
+        assert!(!f.authority.catalog_uses.is_empty());
+        assert!(f
+            .authority
+            .catalog_installs
+            .values()
+            .any(|record| !record.users.is_empty()));
+    }
+
+    fn assert_collected(f: &Fixture, name: &str) {
+        assert!(!f.root.join(name).exists());
+        assert!(f.authority.catalog_uses.is_empty());
+        assert!(f.authority.catalog_session_system_starts.is_empty());
+        assert!(f
+            .authority
+            .catalog_installs
+            .values()
+            .all(|record| record.users.is_empty()));
+        let stored: serde_json::Value =
+            serde_json::from_slice(&fs::read(f.temp.path().join("registry.json")).unwrap())
+                .unwrap();
+        assert_eq!(stored["catalog_uses"], serde_json::json!([]));
+        assert!(stored.get("catalog_session_system_starts").is_none());
+    }
+
+    #[test]
+    fn catalog_install_restart_of_the_computer_ends_the_use_of_an_unclean_session() {
+        let mut f = Fixture::new();
+        f.authority.read_system_start = first_boot;
+        f.install("old");
+        f.use_engine("old");
+        f.install("new");
+
+        f.reopen_in(first_boot);
+        f.reconcile(vec![], true).unwrap();
+        assert_marked(&f, "old");
+
+        f.reopen_in(|| None);
+        f.reconcile(vec![], true).unwrap();
+        assert_marked(&f, "old");
+
+        f.reopen_in(second_boot);
+        f.reconcile(vec![], false).unwrap();
+        assert_marked(&f, "old");
+        f.authority
+            .unread
+            .catalog_uses
+            .push(serde_json::json!({ "future": "use" }));
+        f.reconcile(vec![], true).unwrap();
+        assert_marked(&f, "old");
+        f.authority.unread = Default::default();
+        f.authority.collect_catalog_installs().unwrap();
+        assert_collected(&f, "old");
+    }
+
+    #[test]
+    fn catalog_install_use_records_the_real_system_start() {
+        let mut f = Fixture::new();
+        f.install("old");
+        f.use_engine("old");
+        let session = f.authority.catalog_session.clone();
+        let seen = f.authority.catalog_session_system_starts.clone();
+        assert!(seen.keys().eq([&session]));
+        assert!(!seen[&session].ended_before(&SystemStart::now().unwrap()));
+        f.reopen();
+        assert_eq!(f.authority.catalog_session_system_starts, seen);
+    }
+
+    #[test]
+    fn catalog_install_commit_without_a_known_start_keeps_older_evidence() {
+        let mut f = Fixture::new();
+        f.authority.read_system_start = first_boot;
+        f.install("old");
+        f.use_engine("old");
+        let seen = f.authority.catalog_session_system_starts.clone();
+
+        f.reopen_in(|| None);
+        f.use_engine("old");
+        assert_eq!(f.authority.catalog_session_system_starts, seen);
+        f.authority.clear_catalog_session_use().unwrap();
+        f.reopen_in(second_boot);
+        f.reconcile(vec![], true).unwrap();
+        assert_collected(&f, "old");
+    }
+
+    #[test]
+    fn catalog_install_unreadable_start_leaves_the_others_usable() {
+        let mut f = Fixture::new();
+        f.authority.read_system_start = first_boot;
+        f.install("old");
+        f.use_engine("old");
+        let registry_path = f.temp.path().join("registry.json");
+        let mut registry: serde_json::Value =
+            serde_json::from_slice(&fs::read(&registry_path).unwrap()).unwrap();
+        registry["catalog_session_system_starts"]["another"] =
+            serde_json::json!({ "laterKind": 1 });
+        fs::write(&registry_path, serde_json::to_vec(&registry).unwrap()).unwrap();
+        f.reopen_in(second_boot);
+        f.reconcile(vec![], true).unwrap();
+        assert_collected(&f, "old");
+    }
+
+    #[test]
+    fn catalog_install_restart_leaves_the_use_of_the_running_session() {
+        let mut f = Fixture::new();
+        f.authority.read_system_start = first_boot;
+        f.install("old");
+        f.use_engine("old");
+        let ended = f.authority.catalog_session.clone();
+
+        f.reopen_in(second_boot);
+        // A commit before the collection must not renew the evidence of the ended session.
+        f.use_engine("old");
+        assert_eq!(
+            f.authority
+                .catalog_session_system_starts
+                .get(&ended)
+                .cloned(),
+            first_boot()
+        );
+        f.reconcile(vec![], true).unwrap();
+        assert!(f.root.join("old/engine").exists());
+        let running = f.authority.catalog_session.clone();
+        assert!(f
+            .authority
+            .catalog_uses
+            .values()
+            .all(|sessions| sessions.keys().eq([&running])));
+        assert!(f
+            .authority
+            .catalog_installs
+            .values()
+            .all(|record| record.users == BTreeSet::from([running.clone()])));
+    }
+
+    #[test]
+    fn catalog_install_session_without_a_usable_start_goes_after_the_next_restart() {
+        for stored_starts in [
+            None,
+            Some(serde_json::json!("damaged")),
+            Some(serde_json::json!({ "session": { "laterKind": 1 } })),
+        ] {
+            let mut f = Fixture::new();
+            f.authority.read_system_start = first_boot;
+            f.install("old");
+            f.use_engine("old");
+            let registry_path = f.temp.path().join("registry.json");
+            let mut registry: serde_json::Value =
+                serde_json::from_slice(&fs::read(&registry_path).unwrap()).unwrap();
+            let registry_fields = registry.as_object_mut().unwrap();
+            assert!(registry_fields
+                .remove("catalog_session_system_starts")
+                .is_some());
+            if let Some(starts) = stored_starts {
+                registry_fields.insert("catalog_session_system_starts".into(), starts);
+            }
+            fs::write(&registry_path, serde_json::to_vec(&registry).unwrap()).unwrap();
+
+            f.reopen_in(second_boot);
+            f.reconcile(vec![], true).unwrap();
+            assert_marked(&f, "old");
+            f.reopen_in(second_boot);
+            f.reconcile(vec![], true).unwrap();
+            assert_marked(&f, "old");
+            f.reopen_in(first_boot);
+            f.reconcile(vec![], true).unwrap();
+            assert_collected(&f, "old");
+        }
+    }
+
+    #[test]
+    fn catalog_install_smaller_uptime_than_last_seen_ends_the_session() {
+        let mut f = Fixture::new();
+        f.authority.read_system_start = || Some(SystemStart::Uptime(10));
+        f.install("old");
+        f.use_engine("old");
+
+        f.reopen_in(|| Some(SystemStart::Uptime(500)));
+        f.reconcile(vec![], true).unwrap();
+        assert_marked(&f, "old");
+        // More than at the use, less than at the last look.
+        f.reopen_in(|| Some(SystemStart::Uptime(20)));
+        f.reconcile(vec![], true).unwrap();
+        assert_collected(&f, "old");
+    }
+
+    #[test]
+    fn catalog_install_unconfirmed_release_after_a_restart_keeps_every_mark() {
+        for uncertain in [false, true] {
+            let mut f = Fixture::new();
+            f.authority.read_system_start = first_boot;
+            f.install("old");
+            f.use_engine("old");
+            f.reopen_in(second_boot);
+            let before = (
+                f.authority.catalog_uses.clone(),
+                f.authority.catalog_installs.clone(),
+                f.authority.catalog_session_system_starts.clone(),
+            );
+            let fault: Arc<dyn AtomicWriterInjector + Send + Sync> = if uncertain {
+                Arc::new(ParentSyncFault("restart release sync"))
+            } else {
+                Arc::new(FileFault(AtomicFileFaultPoint::Write))
+            };
+            f.authority
+                .completed_owner_families
+                .insert(PathOwnerFamily::Engines);
+            let guard = install_test_atomic_file_injector(fault);
+            assert!(f.authority.collect_catalog_installs().is_err());
+            drop(guard);
+            assert_eq!(
+                before,
+                (
+                    f.authority.catalog_uses.clone(),
+                    f.authority.catalog_installs.clone(),
+                    f.authority.catalog_session_system_starts.clone(),
+                )
+            );
+            assert!(f.root.join("old/engine").exists());
+            f.reconcile(vec![], true).unwrap();
+            assert_collected(&f, "old");
+        }
     }
 
     #[test]

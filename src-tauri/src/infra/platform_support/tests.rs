@@ -2324,13 +2324,12 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
             acquire.contains("letparent_access=shape.parent_access(target_is_dir);"),
             "acquire access extraction",
         ),
-        (acquire.contains("#[cfg(windows)]"), "Windows acquire branch"),
-        (acquire.contains("letcanonical=canonical_binding(path)?"), "Windows canonical binding"),
+        (acquire.contains("letcanonical=canonical_binding(path)?"), "acquire canonical binding"),
         (
             acquire.contains(
                 "open_verified_parent(&canonical,(identity.a,identity.b),target_is_dir,parent_access",
             ),
-            "Windows acquire parent access",
+            "acquire parent access",
         ),
         (shape.contains("Dialog{parent_access:ParentAccess}"), "dialog shape"),
         (shape.contains("File{parent_access:ParentAccess}"), "file shape"),

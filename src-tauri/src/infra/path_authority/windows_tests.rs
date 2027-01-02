@@ -479,6 +479,7 @@ fn windows_reparse_ancestor_stable_entry_rebinds_and_changed_entry_quarantines()
         image_cleanup: vec![],
         catalog_installs: BTreeMap::new(),
         catalog_uses: Vec::new(),
+        catalog_session_system_starts: BTreeMap::new(),
     };
     fs::write(&registry, serde_json::to_vec(&registry_value).unwrap()).unwrap();
     let capture = crate::error::LogCaptureScope::start();

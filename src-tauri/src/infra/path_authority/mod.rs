@@ -3,9 +3,11 @@
 //! No physical path crosses the renderer boundary: every path is a [`PathRef`], an opaque
 //! capability identifier, and every operation is checked at resolution time. Persistent entries retain
 //! filesystem identity; replacement or disappearance makes them unavailable instead of granting
-//! authority to the object that happened to appear at the old location. The exception is an
+//! authority to the object that happened to appear at the old location. There are two exceptions. An
 //! app-owned default root (`db` / `engines` / `puzzles`) recovered with a matching live
-//! `VerifiedIdentity`: that path re-registers the new inode rather than staying wedged.
+//! `VerifiedIdentity` re-registers the new inode rather than staying wedged. An entry on FAT or
+//! exFAT takes over the new number its unchanged file gets at a mount (`creation`). The device half
+//! of an identity stands for the volume where the system tells (`infra::volume_numbers`).
 //! Visible defaults live under the OS home (`ChessRiddle Studio` / `ChessRiddle Studio Dev`);
 //! the app-data leaves remain the legacy fallback when home cannot be used.
 
@@ -16,6 +18,7 @@ use crate::infra::fs::{
 #[cfg(test)]
 use crate::infra::fs::{atomic_replace, AtomicFileOutcome};
 use crate::infra::inode_ownership::{FileMetadata, OwnedFile};
+use crate::infra::system_start::SystemStart;
 use crate::{
     error::{Error, ErrorCategory, PATH_IS_SYMLINK, PATH_NOT_REGULAR_FILE, PATH_OBJECT_CHANGED},
     infra::fs::{DirectoryEntry, DirectoryEntryKind, VerifiedDir},
@@ -3123,57 +3126,31 @@ fn acquire_target(path: &Path, shape: AcquireShape) -> Result<AcquiredTarget, Er
         });
     };
 
-    #[cfg(unix)]
-    {
-        let canonical = canonical_binding(path)?;
-        #[cfg(test)]
-        ACQUIRE_TARGET_BEFORE_PROOF_HOOK.with(|slot| {
-            if let Some(hook) = slot.borrow_mut().take() {
-                hook();
-            }
-        });
-        let parent_and_leaf = crate::infra::fs::open_verified_parent(
-            &canonical,
-            (identity.a, identity.b),
-            target_is_dir,
-            parent_access,
-        )?;
-        let parent_identity = if target_is_dir {
-            None
-        } else {
-            Some(identity_from_open_file(&parent_and_leaf.0)?)
-        };
-        Ok(AcquiredTarget {
-            path: canonical,
-            identity,
-            parent_identity,
-            target_is_dir,
-            parent_and_leaf: Some(parent_and_leaf),
-        })
-    }
-
-    #[cfg(windows)]
-    {
-        let canonical = canonical_binding(path)?;
-        let parent_and_leaf = crate::infra::fs::open_verified_parent(
-            &canonical,
-            (identity.a, identity.b),
-            target_is_dir,
-            parent_access,
-        )?;
-        let parent_identity = if target_is_dir {
-            None
-        } else {
-            Some(identity_from_open_file(&parent_and_leaf.0)?)
-        };
-        Ok(AcquiredTarget {
-            path: canonical,
-            identity,
-            parent_identity,
-            target_is_dir,
-            parent_and_leaf: Some(parent_and_leaf),
-        })
-    }
+    let canonical = canonical_binding(path)?;
+    #[cfg(all(test, unix))]
+    ACQUIRE_TARGET_BEFORE_PROOF_HOOK.with(|slot| {
+        if let Some(hook) = slot.borrow_mut().take() {
+            hook();
+        }
+    });
+    let parent_and_leaf = crate::infra::fs::open_verified_parent(
+        &canonical,
+        (identity.a, identity.b),
+        target_is_dir,
+        parent_access,
+    )?;
+    let parent_identity = if target_is_dir {
+        None
+    } else {
+        Some(identity_from_open_file(&parent_and_leaf.0)?)
+    };
+    Ok(AcquiredTarget {
+        path: canonical,
+        identity,
+        parent_identity,
+        target_is_dir,
+        parent_and_leaf: Some(parent_and_leaf),
+    })
 }
 
 /// Re-proves the stored object under its canonical spelling. Identity alone permits an
@@ -3434,6 +3411,13 @@ struct RegistryFile<Stored, Pending, Install, Use> {
     catalog_installs: BTreeMap<String, Install>,
     #[serde(default = "Vec::new")]
     catalog_uses: Vec<Use>,
+    /// Unreadable evidence is dropped: a session without any is kept and gets new one.
+    #[serde(
+        default,
+        deserialize_with = "catalog_install::readable_session_system_starts",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    catalog_session_system_starts: catalog_install::SessionSystemStarts,
 }
 /// A registry whose every record this version understands.
 #[cfg(test)]
@@ -3597,8 +3581,13 @@ pub struct PathAuthority {
     catalog_protected: BTreeSet<String>,
     /// Durable unresolved child uses, independent of authority or install existence. Keys retain
     /// each terminal binding. Each originating session owns its boolean, where true also reaches
-    /// recursive contents. Uses survive reopen until that session's proven shutdown clears them.
+    /// recursive contents. Uses survive reopen until that session's proven shutdown clears them, or
+    /// until `catalog_session_system_starts` proves that the computer has restarted since.
     catalog_uses: catalog_install::CatalogUses,
+    /// For each session with a use, the last system start it was seen in.
+    catalog_session_system_starts: catalog_install::SessionSystemStarts,
+    /// Tests replace it to restart the computer.
+    read_system_start: fn() -> Option<SystemStart>,
     unread: registry_load::UnreadRecords,
     registry_set_aside: bool,
     startup_checks: Option<startup_checks::StartupChecks>,
@@ -4011,8 +4000,8 @@ impl PathAuthority {
     }
     /// Registers a persistent file without a verified identity. Fixtures only: production code
     /// goes through `get_or_create_persistent_file_verified`. The call acquires through
-    /// `acquire_target`; Unix paths with normal leaves are canonicalised, while leafless paths and
-    /// non-Unix paths retain their input spelling.
+    /// `acquire_target`, which canonicalises a path with a normal leaf. A leafless path keeps its
+    /// input spelling.
     /// Existing persistent entries retain their opaque ID across restarts; a replaced object is
     /// rejected rather than silently reusing the old capability.
     #[cfg(any(test, feature = "test-support"))]

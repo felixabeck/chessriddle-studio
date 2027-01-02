@@ -225,7 +225,8 @@ export const setExplorerFiltersAtom = atom(
 
 /**
  * The Games tab's sort per database, as the user last set it, keyed by the opaque database id.
- * It owns no path: a database whose id is gone simply opens in file order.
+ * Each key is reported at start as an owner of its database (`src/state/pathOwners.ts`), which keeps
+ * the database's id and so the sort. A database whose id is gone opens in file order.
  */
 export const gameListSortsAtom = documentPreferences.atomWithStorage<GameListSortEntry[]>(
     "database-game-sort",

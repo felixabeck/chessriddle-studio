@@ -6323,6 +6323,7 @@ fn malformed_persistent_path_and_pending_root_do_not_abort_startup() {
             image_cleanup: vec![],
             catalog_installs: BTreeMap::new(),
             catalog_uses: Vec::new(),
+            catalog_session_system_starts: BTreeMap::new(),
         },
     );
     let capture = crate::error::LogCaptureScope::start();
@@ -6404,6 +6405,7 @@ pub(super) fn registry_with_recoverable_artifact(
             image_cleanup: vec![],
             catalog_installs: BTreeMap::new(),
             catalog_uses: Vec::new(),
+            catalog_session_system_starts: BTreeMap::new(),
         },
     );
     (registry, downloads)
@@ -10199,6 +10201,7 @@ fn write_registry_with_entries(path: &Path, entries: Vec<StoredEntry>) {
             image_cleanup: vec![],
             catalog_installs: BTreeMap::new(),
             catalog_uses: Vec::new(),
+            catalog_session_system_starts: BTreeMap::new(),
         },
     );
 }
@@ -10863,6 +10866,7 @@ fn schema_one_backfills_every_exact_legacy_purpose_and_preserves_unknown_records
         image_cleanup: vec![],
         catalog_installs: BTreeMap::new(),
         catalog_uses: Vec::new(),
+        catalog_session_system_starts: BTreeMap::new(),
     })
     .unwrap();
     for entry in json["entries"].as_array_mut().unwrap() {
@@ -10928,6 +10932,7 @@ fn tagged_historical_operation_subsets_upgrade_under_same_root_and_file_ids() {
         image_cleanup: vec![],
         catalog_installs: BTreeMap::new(),
         catalog_uses: Vec::new(),
+        catalog_session_system_starts: BTreeMap::new(),
     };
     fs::write(&registry_path, serde_json::to_vec(&registry).unwrap()).unwrap();
     let mut authority = PathAuthority::open(registry_path.clone(), vec![]).unwrap();
@@ -11345,6 +11350,7 @@ async fn startup_keeps_what_native_records_name_and_everything_when_they_are_unr
             image_cleanup: vec![],
             catalog_installs: BTreeMap::new(),
             catalog_uses: Vec::new(),
+            catalog_session_system_starts: BTreeMap::new(),
         };
         fs::write(&registry, serde_json::to_vec(&stored).unwrap()).unwrap();
         let state = crate::AppState::default();
@@ -11491,6 +11497,7 @@ fn startup_sweep_reclaims_each_non_attachment_purpose_but_preserves_native_owner
             image_cleanup: vec![],
             catalog_installs: BTreeMap::new(),
             catalog_uses: Vec::new(),
+            catalog_session_system_starts: BTreeMap::new(),
         })
         .unwrap(),
     )
@@ -12285,6 +12292,7 @@ fn loaded_attachment_metadata_ignores_invalid_shapes_and_overlaps() {
         image_cleanup: vec![],
         catalog_installs: BTreeMap::new(),
         catalog_uses: Vec::new(),
+        catalog_session_system_starts: BTreeMap::new(),
     })
     .unwrap();
     fs::write(&registry, serde_json::to_vec(&invalid_provisional).unwrap()).unwrap();

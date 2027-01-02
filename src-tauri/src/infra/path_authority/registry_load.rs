@@ -59,6 +59,7 @@ pub(super) struct LoadedRegistry {
     pub(super) image_cleanup: BTreeMap<String, StoredEntry>,
     pub(super) catalog_installs: BTreeMap<String, catalog_install::CatalogInstall>,
     pub(super) catalog_uses: catalog_install::CatalogUses,
+    pub(super) catalog_session_system_starts: catalog_install::SessionSystemStarts,
     pub(super) unread: UnreadRecords,
     /// A registry was set aside, by this start or an earlier one, and still lies beside this one.
     pub(super) set_aside: bool,
@@ -277,6 +278,7 @@ pub(super) fn decode_registry(bytes: &[u8]) -> Result<LoadedRegistry, Error> {
         }
     }
     loaded.catalog_uses = uses.into_uses();
+    loaded.catalog_session_system_starts = stored.catalog_session_system_starts;
     Ok(loaded)
 }
 

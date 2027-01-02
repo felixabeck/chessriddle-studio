@@ -138,6 +138,7 @@ impl PathAuthority {
             image_cleanup,
             catalog_installs,
             catalog_uses,
+            catalog_session_system_starts,
             unread,
             set_aside,
         } = registry_load::load_registry(&registry_path)?;
@@ -191,6 +192,8 @@ impl PathAuthority {
             catalog_session: Uuid::new_v4().to_string(),
             catalog_protected: BTreeSet::new(),
             catalog_uses,
+            catalog_session_system_starts,
+            read_system_start: SystemStart::now,
             unread,
             registry_set_aside: set_aside,
             startup_checks: None,
@@ -316,6 +319,7 @@ impl PathAuthority {
                 &catalog_install::encode_uses(&self.catalog_uses),
                 &unread.catalog_uses,
             ),
+            catalog_session_system_starts: self.catalog_session_system_starts.clone(),
         })
         .map_err(|error| Error::InvalidInput(error.to_string()))?;
         Ok(RegistryAdmissionSnapshot {

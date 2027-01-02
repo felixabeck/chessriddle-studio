@@ -24,6 +24,7 @@ pub mod sign_in_attempts;
 pub mod sign_in_link;
 pub mod staging_folders;
 pub mod system_open;
+pub(crate) mod system_start;
 #[cfg(all(any(test, feature = "test-support"), unix))]
 // The application's tests use only part of it.
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]
