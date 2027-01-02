@@ -46550,7 +46550,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### The first look at the engine settings stops the window for about 0.1 s only to learn the memory size
 
-* **ID:** f-20270102-14 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270102-14 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/main.rs:1889` (memory_size), `src/components/panels/analysis/HashSlider.tsx:27` (HashSlider)
@@ -46559,6 +46559,9 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Evidence:** Probe with the locked sysinfo 0.29.11 and about 860 processes on a fast machine: `new_all` took 215, 107 and 69 ms; `System::new()` with `refresh_memory()` took 0.10 to 0.15 ms and gave the same total.
 * **Fix direction:** In `memory_size` use `let mut system = sysinfo::System::new(); system.refresh_memory();` and read `total_memory()` from it. The command can stay synchronous, and its entry "pure OS RAM size query in memory" in the scan list of `src-tauri/src/main.rs:5783` then becomes true. No binding changes.
 * **Proof:** Rust: a source scan in the existing scan module that `memory_size` does not contain `new_all`, red today; and a test that the returned size is above 0.
+* **Done:** f0760607e. `memory_size` reads only the memory (`System::new` and `refresh_memory`).
+* **Proof:** `memory_size_reads_the_memory_alone` in `src-tauri/src/main.rs`.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"7b0f42507c2bc828bbcad354eddcff69d650f9a69cf5aec63422662a1f1a6aeb","header_sha256":"a3a89f76278fcf1f28e08ae3026d1b01e55e7303f4814bbcfbb4747c0cc92caa","header_status":"handled","input_sha256":"ca9d96acb1ff95fdf52c69418c71a6c5f230fc126bf658a327389b48d2693ac7","kind":"mutation-receipt","operation":"6a877a6dc170eabc3a3c8681923deb6ddad144786a12a5598dcf81312531fafe","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-14"],"target":"f-20270102-14","v":1} -->
 
 ### After one unclean end of Studio, replaced versions of the engines used then stay on disk for good
 
