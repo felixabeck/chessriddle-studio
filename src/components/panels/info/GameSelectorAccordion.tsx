@@ -66,11 +66,9 @@ export default function GameSelectorAccordion({
   const { t, i18n } = useTranslation();
 
   const countRefreshAbortRef = useRef<AbortController | null>(null);
-  const countRefreshGenerationRef = useRef(0);
 
   useEffect(() => {
     return () => {
-      countRefreshGenerationRef.current += 1;
       countRefreshAbortRef.current?.abort();
       countRefreshAbortRef.current = null;
     };
@@ -83,19 +81,10 @@ export default function GameSelectorAccordion({
   function updateFileTabs(
     ownerFileKey: string,
     updateTab: (tab: FileBackedTab) => Tab | null,
-    ownerCountPrecondition?: { id: string; count: number },
   ): FileTabUpdateResult {
     let matched = false;
-    const saved = setTabs((tabs) => {
-      if (ownerCountPrecondition) {
-        const owner = tabs.find((tab) => tab.value === ownerCountPrecondition.id);
-        const ownerMatched =
-          belongsToFile(owner, ownerFileKey) &&
-          owner.gameOrigin.file.numGames === ownerCountPrecondition.count;
-        if (!ownerMatched) return tabs;
-      }
-
-      return tabs.map((tab) => {
+    const saved = setTabs((tabs) =>
+      tabs.map((tab) => {
         if (!belongsToFile(tab, ownerFileKey)) {
           return tab;
         }
@@ -103,8 +92,8 @@ export default function GameSelectorAccordion({
         if (updated === null) return tab;
         matched = true;
         return updated;
-      });
-    });
+      }),
+    );
     return { saved, matched };
   }
 
@@ -114,15 +103,10 @@ export default function GameSelectorAccordion({
     ownerCountPrecondition: number,
     numGames: number,
   ) {
-    return updateFileTabs(
-      ownerFileKey,
-      (tab) => {
-        if (tab.value !== ownerId || tab.gameOrigin.file.numGames !== ownerCountPrecondition) {
-          return null;
-        }
-        return withFileGameCount(tab, ownerFileKey, numGames);
-      },
-      { id: ownerId, count: ownerCountPrecondition },
+    return updateFileTabs(ownerFileKey, (tab) =>
+      tab.value === ownerId && tab.gameOrigin.file.numGames === ownerCountPrecondition
+        ? withFileGameCount(tab, ownerFileKey, numGames)
+        : null,
     );
   }
 
@@ -135,28 +119,15 @@ export default function GameSelectorAccordion({
     handle: FileWorkspaceHandle,
     ownerFileKey: string,
     ownerStore: typeof store,
-    ownerCountPrecondition: number,
   ): Promise<"updated" | "superseded" | "refused" | "failed"> {
     countRefreshAbortRef.current?.abort();
     const controller = new AbortController();
     countRefreshAbortRef.current = controller;
-    const generation = ++countRefreshGenerationRef.current;
     const isObsolete = () =>
-      controller.signal.aborted ||
-      generation !== countRefreshGenerationRef.current ||
-      !isCurrentOwner(ownerId, ownerFileKey, ownerStore);
-    const initialTabs = jotaiStore.get(tabsAtom);
-    const owner = initialTabs.find((tab) => tab.value === ownerId);
-    if (
-      !belongsToFile(owner, ownerFileKey) ||
-      owner.gameOrigin.file.numGames !== ownerCountPrecondition ||
-      !isCurrentOwner(ownerId, ownerFileKey, ownerStore)
-    ) {
-      if (countRefreshAbortRef.current === controller) countRefreshAbortRef.current = null;
-      return "superseded";
-    }
+      controller.signal.aborted || !isCurrentOwner(ownerId, ownerFileKey, ownerStore);
     const countPreconditions = new Map(
-      initialTabs
+      jotaiStore
+        .get(tabsAtom)
         .filter((tab): tab is FileBackedTab => belongsToFile(tab, ownerFileKey))
         .map((tab) => [tab.value, tab.gameOrigin.file.numGames]),
     );
@@ -167,19 +138,10 @@ export default function GameSelectorAccordion({
         return "superseded";
       }
 
-      const update = updateFileTabs(
-        ownerFileKey,
-        (tab) => {
-          const countPrecondition = countPreconditions.get(tab.value);
-          if (
-            !countPreconditions.has(tab.value) ||
-            tab.gameOrigin.file.numGames !== countPrecondition
-          ) {
-            return null;
-          }
-          return withFileGameCount(tab, ownerFileKey, numGames);
-        },
-        { id: ownerId, count: ownerCountPrecondition },
+      const update = updateFileTabs(ownerFileKey, (tab) =>
+        tab.gameOrigin.file.numGames === countPreconditions.get(tab.value)
+          ? withFileGameCount(tab, ownerFileKey, numGames)
+          : null,
       );
       if (!update.matched) return "superseded";
       return update.saved ? "updated" : "refused";
@@ -201,7 +163,6 @@ export default function GameSelectorAccordion({
     const filePath = tabFile.handle;
     const fileKey = fileWorkspaceKey(filePath);
     const ownerStore = store;
-    countRefreshGenerationRef.current += 1;
     countRefreshAbortRef.current?.abort();
     countRefreshAbortRef.current = null;
     const originalCount = tabFile.numGames;
@@ -210,20 +171,10 @@ export default function GameSelectorAccordion({
     const owner = workspaceTabs.find((tab) => tab.value === ownerId);
     if (!isCurrentOwner(ownerId, fileKey, ownerStore) || !isFileBackedTab(owner)) return;
 
-    const refreshCount = async (
-      currentOwner = jotaiStore.get(tabsAtom).find((tab) => tab.value === ownerId),
-    ) => {
-      if (!isCurrentOwner(ownerId, fileKey, ownerStore) || !isFileBackedTab(currentOwner)) {
-        return "superseded";
-      }
-      return refreshOwnerCount(
-        ownerId,
-        filePath,
-        fileKey,
-        ownerStore,
-        currentOwner.gameOrigin.file.numGames,
-      );
-    };
+    const refreshCount = async () =>
+      isCurrentOwner(ownerId, fileKey, ownerStore)
+        ? refreshOwnerCount(ownerId, filePath, fileKey, ownerStore)
+        : "superseded";
 
     const showStaleRefusal = () => {
       if (!isCurrentOwner(ownerId, fileKey, ownerStore)) return;
@@ -247,7 +198,7 @@ export default function GameSelectorAccordion({
       index >= owner.gameOrigin.file.numGames
     ) {
       showStaleRefusal();
-      const refresh = await refreshCount(owner);
+      const refresh = await refreshCount();
       if (refresh === "refused") throw workspaceWriteRefusedError();
       return;
     }
