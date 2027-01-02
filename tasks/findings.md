@@ -47422,7 +47422,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### A Windows test of the engine archive staging fails when renaming the folder is answered with "Access is denied"
 
-* **ID:** f-20270102-77 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270102-77 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 51f16ca9-171a-4dd2-8ba1-cdb8bc6c7a6a
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, drain session 51f16ca9-171a-4dd2-8ba1-cdb8bc6c7a6a, remote CI check at the push of f-20270102-18.
@@ -47438,6 +47438,9 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Second red:** the next `Test` run fails in the same test with the same error, so this is not a single flake.
 * **Repair owner:** session "Game overview list filters" (worktree library-newest-first) on tuxedo-atlas, 2027-01-02T16:49:37Z
 <!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"d71a6106caf439a898d1deada2f32be996a117e1aea96e79c9015b4d5d8f7807","input_sha256":"0c0107eab740e1d52ffa39ddd8567b315a2fd7eb76895a00db41ee008d1fdf89","kind":"mutation-receipt","operation":"82b63ee614e45e3974aceb0d0216c7b206d03cfe4299c368930f31365e2ef22f","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-77"],"target":"f-20270102-77","v":1} -->
+
+* **Handled (2027-01-02, Claude Code (Opus 5.6), interactive session 0f96dcee-c295-4f00-9592-17caa030323d, with the push of d-20270102-16):** commit ae2de2e53. The test was right: since ff3ec194c `adopt_catalog_archive_with_probe` replaced the resolver's handle on the engine root, opened without `FILE_SHARE_DELETE`, by one from `engine_install_directory`, opened with it. Only open files below the root still refused a rename, which Windows answers with "Access is denied" instead of a sharing violation. The resolver's handle now stays where there is one. Proof here: `a_fresh_install_keeps_the_root_handle_of_its_resolution` and the 492 tests of `fs::tests` and `catalog_install`, plus `pnpm rust:windows:check`. The Windows test itself runs only in CI: `rust-windows-test` of this push confirms it.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0534bc2af3eba0f639bb775eff17c5dd2eb70bfdc4f928a48b8c8f6bff6e6910","header_sha256":"a1b69623184f2642ee0b097c660e0518d52fd1c09c0be5115e0928ac75145664","header_status":"handled","input_sha256":"fea59babf5200c2707a3a9a0f7d1b7564e28974f43509348696924cbc68a02da","kind":"mutation-receipt","operation":"889250493143938c082aae82f7ed7efa41ade2eda8e85592a88008ff06ff9159","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-77"],"target":"f-20270102-77","v":1} -->
 
 ---
 
