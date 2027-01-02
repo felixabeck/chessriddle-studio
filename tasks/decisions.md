@@ -24640,3 +24640,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A leftover file costs space, a deleted one is lost. Extends d-20261130-89 and d-20261222-22. Reversal path: `remove_entry_at` for each journal item in `cleanup_after_commit`.
 * **Decided by:** Claude Code (Opus 5.6), drain session for f-20270102-56, full auto · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9ba232694bfcfe9f47bb1a48f818f375b0b5f7b52577347f1c51d4d91cc321a9","input_sha256":"d13b5481e3b6ef59feb663a41bda2020d7d000b06ab40df15093d419950f1650","kind":"mutation-receipt","operation":"2f3f05c9448486eee211d4698e56bba622ebd0f8bd3617ec82eb9afd4167666c","options":{"section":null},"request_id_sha256":null,"results":["d-20270102-03"],"target":"decisions-ledger","v":1} -->
+
+### d-20270102-04 — Does an interrupted folder move on a folder that hangs still delay the start?
+
+* **Question:** f-20270102-58: d-20261222-18 accepted that an interrupted move whose folders hang delays the start, because it must be settled before any folder is served. Does that still hold?
+* **Governs:** f-20270102-58, src-tauri/src/infra/path_authority/folder_switch.rs, src-tauri/src/infra/path_authority/answering.rs
+* **Chosen:** No. Recovery first asks all folders of all journals at once, with the question and the 10-second limit of d-20261223-08. A folder that does not answer counts as one that cannot be opened: a copy or a committed move drops its journal and the active folder is served, an uncommitted rename stays blocked until the next start. This supersedes only the accepted remainder of d-20261222-18.
+* **Rejected:** The one second of the startup checks (a disk that spins up would leave gigabytes of copies). Recovery after the window opens (every command would have to wait for it).
+* **Reason:** New evidence since then: d-20261222-22 serves the active folder after an uncommitted copy that cannot be settled, so waiting protects nothing. Accepted remainder: a mount that dies after its answer. Reversal path: pass an empty set as `silent` to `settle_journal`.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20270102-58, full auto · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"ed37e5ce237666837c94f02b99b95767d09d74362ad313a431a3d3654e4bb306","input_sha256":"e44a54298157aca7b303ac3d1664c6fc8757479292b92ad55eee9ad33d2aad91","kind":"mutation-receipt","operation":"afe704618b2bf07e9f94af6565b139e4ac97fe400c91761b6f971d2560d70ad1","options":{"section":null},"request_id_sha256":null,"results":["d-20270102-04"],"target":"decisions-ledger","v":1} -->
