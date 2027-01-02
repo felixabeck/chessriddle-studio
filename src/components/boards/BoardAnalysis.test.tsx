@@ -3585,7 +3585,6 @@ describe("BoardAnalysis", () => {
     "composed Add Game settles admitted successor after actual %s subscriber failure and completed reconciliation",
     async (subscriber) => {
       const old = await queuedCleanSave();
-      mocks.countPgnGames.mockResolvedValueOnce(99);
       const write = held<Written>();
       mocks.writeGame.mockReturnValueOnce(write.promise);
       await activate();

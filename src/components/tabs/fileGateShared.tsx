@@ -19,6 +19,7 @@ import {
   sameTabOwner,
   serializeStoreTree,
   useTabActions,
+  withFileGameCount,
   type Tab,
 } from "@/utils/tabs";
 import type { GameHeaders } from "@/utils/treeReducer";
@@ -63,6 +64,23 @@ export function useInstallTree(
     [store, tabId, onReload, onInstalled, sameDocument],
   );
 }
+
+/**
+ * Writes the file's game count to a tab of it. Only a changed count is written: a workspace write
+ * gives the tab a new identity, which restarts the check that read the count.
+ */
+export function useSyncGameCount(tabId: string, fileKey: string) {
+  const { getTab, updateTab } = useTabActions();
+  return useCallback(
+    (numGames: number) => {
+      const current = getTab(tabId);
+      if (!current || withFileGameCount(current, fileKey, numGames) === current) return;
+      updateTab(tabId, (previous) => withFileGameCount(previous, fileKey, numGames));
+    },
+    [getTab, updateTab, tabId, fileKey],
+  );
+}
+
 export function isUnavailableFileError(error: ReturnType<typeof normalizeError>) {
   return (
     error.backendCategory === "invalid-input" ||

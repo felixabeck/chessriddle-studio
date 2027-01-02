@@ -98,4 +98,11 @@ test("the save reads and updates the live workspace", async () => {
         "Saved game",
     );
     expect(getTab(draft.value)?.name).toBe("Saved game");
+    // A save into a file also tells the file's other tabs (f-20270102-19).
+    const rename = (name: string) => (tab: Tab) => ({ ...tab, name });
+    expect(updateTab(draft.value, rename("Written"), undefined, rename("Told"))).toBe(true);
+    expect(jotaiStore.get(tabsAtom).map((tab) => tab.name)).toEqual(["Written", "Told"]);
+    // A tab closed meanwhile changes nothing, the other tabs included.
+    expect(updateTab(retargetedKey, rename("Gone"), undefined, rename("Lost"))).toBe(false);
+    expect(jotaiStore.get(tabsAtom).map((tab) => tab.name)).toEqual(["Written", "Told"]);
 });

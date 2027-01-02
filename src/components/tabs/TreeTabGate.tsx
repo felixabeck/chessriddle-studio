@@ -35,6 +35,7 @@ import {
   useGateAction,
   useInstallTree,
   useSaveAsNewGame,
+  useSyncGameCount,
 } from "./fileGateShared";
 
 type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;
@@ -69,7 +70,7 @@ export default function TreeTabGate({
   const handle = file.handle;
   const fileKey = fileWorkspaceKey(handle);
   const store = useContext(TreeStateContext)!;
-  const { getTab, updateTab } = useTabActions();
+  const { getTab } = useTabActions();
   const freshness = useFileFreshness(tabId);
   const sourceStamp = useStore(store, (state) => state.sourceStamp);
   const appendAttempted = useStore(store, (state) => state.appendAttempted);
@@ -106,21 +107,7 @@ export default function TreeTabGate({
   );
 
   /** The tab's game count follows the file's, whatever the document says next. */
-  const syncGameCount = useCallback(
-    (document: ReadyDocument) =>
-      updateTab(tabId, (current) =>
-        isTreeTab(current) && current.gameOrigin.file.numGames !== document.gameCount
-          ? {
-              ...current,
-              gameOrigin: {
-                ...current.gameOrigin,
-                file: { ...current.gameOrigin.file, numGames: document.gameCount },
-              },
-            }
-          : current,
-      ),
-    [updateTab, tabId],
-  );
+  const syncGameCount = useSyncGameCount(tabId, fileKey);
 
   /**
    * Installs the tree of `document`, keeping the cursor on the same moves where they remain; a
@@ -185,7 +172,7 @@ export default function TreeTabGate({
         }
         const stamp = await documentStamp(document);
         if (isObsolete()) return;
-        syncGameCount(document);
+        syncGameCount(document.gameCount);
         const latest = store.getState();
         if (latest.appendAttempted) {
           // "Save as new game" may have written the tree elsewhere: the player decides.
@@ -244,7 +231,7 @@ export default function TreeTabGate({
             setPanelError(failureSentence(document.error, t) ?? null);
             return false;
           }
-          syncGameCount(document);
+          syncGameCount(document.gameCount);
           return await install(document, signal);
         } catch (error) {
           if (actionIsCurrent(signal)) setPanelError(failureSentence(error, t) ?? null);

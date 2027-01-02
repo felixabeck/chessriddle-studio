@@ -15,11 +15,11 @@ import {
     isCurrentOriginDestination,
     isRepertoireTab,
     patchFileTabsSidecar,
-    rebindFileTabsAfterStructureChange,
     sameOrigin,
     saveToFile,
     type Tab,
 } from "@/utils/tabs";
+import { rebindFileTabsAfterStructureChange } from "@/state/fileStructureEffects";
 
 function fileOf(id: string, numGames = 3): FileMetadata {
     return {
@@ -91,7 +91,7 @@ describe("a tree tab among the origin readers (f-20261212-08)", () => {
                 setTabs,
                 fileKey: "a",
                 captured: new Map(),
-                count: { kind: "changed", originalCount: 3, numGames: 4 },
+                numGames: 4,
                 ordinals: new Map(),
             }),
         ).toEqual({ matched: true, saved: true });

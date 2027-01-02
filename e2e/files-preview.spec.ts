@@ -1170,6 +1170,11 @@ test("files-preview: Export to PGN saves the file under its name where the user 
     await page.getByRole("button", { name: /choose folder/i }).click();
     await selectFilesTreeRow(page, repertoire.name);
     const menu = await openLibraryDetailMenu(page);
+    // Until the repertoire is read the menu offers both; its chapter is not paused.
+    await expect(menu.getByRole("menuitem", { name: "Pause training", exact: true })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Resume training", exact: true })).toHaveCount(
+        0,
+    );
     await waitForFontsSettled(page);
     await expect(menu).toHaveScreenshot("files-detail-menu.png");
     await menu.getByRole("menuitem", { name: "Export to PGN", exact: true }).click();

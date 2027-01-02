@@ -71,7 +71,14 @@ vi.mock("@/utils/files", async (original) => ({
 }));
 vi.mock("@/platform/tauri", async (original) => {
   const actual = await original<typeof import("@/platform/tauri")>();
-  return { ...actual, tauri: { ...actual.tauri, collectionForDatabase: vi.fn(async () => null) } };
+  return {
+    ...actual,
+    tauri: {
+      ...actual.tauri,
+      collectionForDatabase: vi.fn(async () => null),
+      countPgnGames: vi.fn(async () => 1),
+    },
+  };
 });
 vi.mock("@/utils/chess", async (original) => {
   const actual = await original<typeof import("@/utils/chess")>();

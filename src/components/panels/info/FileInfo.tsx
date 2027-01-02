@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import { formatNumber } from "@/utils/format";
+import { withFileGameCount } from "@/utils/tabFiles";
 import { getTabStoredFile } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { tauri } from "@/platform/tauri";
@@ -58,16 +59,7 @@ function FileInfo({
         }
         if (fileWorkspaceKey(prev.gameOrigin.file.handle) !== activeFileKey) return prev;
         matched = true;
-        return {
-          ...prev,
-          gameOrigin: {
-            ...prev.gameOrigin,
-            file: {
-              ...prev.gameOrigin.file,
-              numGames,
-            },
-          },
-        };
+        return withFileGameCount(prev, activeFileKey, numGames);
       });
       if (saved && matched) setGames(new Map());
     } catch (cause) {

@@ -4,17 +4,16 @@ import { tauri } from "@/platform/tauri";
 import { normalizeError } from "@/platform/errors";
 import { tabsAtom } from "@/state/atoms";
 import { beginFileStructureChange, hasFileOpenInFlight } from "@/state/fileStructureChange";
-import { invalidateFileStructureCaches, markFileTabsFreshness } from "@/state/fileStructureEffects";
+import {
+    invalidateFileStructureCaches,
+    markFileTabsFreshness,
+    rebindFileTabsAfterStructureChange,
+} from "@/state/fileStructureEffects";
 import { ensurePracticeFileReorderReady } from "@/state/practiceStorage";
 import { firstBlockingTabOfFileGames } from "@/utils/fileGameWrite";
 import { withFileWrite } from "@/utils/files";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import {
-    isFileBackedTab,
-    rebindFileTabsAfterStructureChange,
-    type SetTabs,
-    type Tab,
-} from "@/utils/tabs";
+import { isFileBackedTab, type SetTabs, type Tab } from "@/utils/tabs";
 import type { FileMetadata } from "./file";
 import type { GameSelectorRow } from "../panels/info/GameSelector";
 
@@ -93,13 +92,7 @@ export async function reorderFileLines({
                 }),
             );
         const captured = new Map(
-            fileTabs.filter(isFileBackedTab).map((tab) => [
-                tab.value,
-                {
-                    numGames: tab.gameOrigin.file.numGames,
-                    gameNumber: tab.gameOrigin.gameNumber,
-                },
-            ]),
+            fileTabs.filter(isFileBackedTab).map((tab) => [tab.value, tab.gameOrigin.gameNumber]),
         );
         if (hasFileOpenInFlight(key)) throw new Error(i18n.t("Files.LineSection.Stale"));
         release = beginFileStructureChange(key);
@@ -113,7 +106,6 @@ export async function reorderFileLines({
             setTabs,
             fileKey: key,
             captured,
-            count: { kind: "unchanged" },
             ordinals,
         });
         if (rebound.matched && !rebound.saved) {

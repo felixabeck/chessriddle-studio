@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     scanBlockingTabs: vi.fn(),
     applyFileBatch: vi.fn(),
     deleteGame: vi.fn(),
+    countPgnGames: vi.fn(),
     setGamesOrientation: vi.fn(),
     withFileWrite: vi.fn(),
     document: null as unknown,
@@ -38,6 +39,7 @@ vi.mock("@/platform/tauri", async (original) => {
         tauri: {
             ...actual.tauri,
             deleteGame: mocks.deleteGame,
+            countPgnGames: mocks.countPgnGames,
             setGamesOrientation: mocks.setGamesOrientation,
         },
     };
@@ -169,7 +171,6 @@ describe("runFileStructureWrite", () => {
             handle,
             setTabs,
             getTabs,
-            originalCount: 3,
             numGames: 2,
             deleted: [1],
             write,
@@ -192,7 +193,6 @@ describe("runFileStructureWrite", () => {
             handle,
             setTabs,
             getTabs,
-            originalCount: 3,
             numGames: 3,
             deleted: [],
             write: async () => undefined,
@@ -211,7 +211,6 @@ describe("runFileStructureWrite", () => {
                 handle,
                 setTabs,
                 getTabs,
-                originalCount: 3,
                 numGames: 2,
                 deleted: [1],
                 write: async () => {
@@ -241,7 +240,6 @@ describe("runFileStructureWrite", () => {
                 handle,
                 setTabs,
                 getTabs,
-                originalCount: 3,
                 numGames: 2,
                 deleted: [1],
                 write: async () => {
@@ -258,14 +256,14 @@ describe("runFileStructureWrite", () => {
 });
 
 describe("deleteFileGames (f-20261212-07)", () => {
-    function harness(dirty: readonly string[]) {
-        let tabs: Tab[] = [0, 1, 2].map(
-            (gameNumber) =>
+    function harness(dirty: readonly string[], counts: readonly number[] = [3, 3, 3]) {
+        let tabs: Tab[] = counts.map(
+            (numGames, gameNumber) =>
                 ({
                     value: `g${gameNumber}`,
                     name: `Game ${gameNumber + 1}`,
                     type: "analysis",
-                    gameOrigin: { kind: "file", file: { handle, numGames: 3 }, gameNumber },
+                    gameOrigin: { kind: "file", file: { handle, numGames }, gameNumber },
                 }) as unknown as Tab,
         );
         mocks.scanBlockingTabs.mockImplementation((candidates: Tab[]) =>
@@ -286,14 +284,15 @@ describe("deleteFileGames (f-20261212-07)", () => {
         deleteFileGames({
             handle,
             snapshots,
-            originalCount: 3,
             unavailableMessage: "gone",
             ...context,
         });
 
     afterEach(() => {
-        for (const id of ["g0", "g1", "g2"]) removeFileFreshness(id);
+        for (const id of ["g0", "g1", "g2", "g3"]) removeFileFreshness(id);
         mocks.applyFileBatch.mockReset();
+        mocks.deleteGame.mockReset();
+        mocks.countPgnGames.mockReset();
     });
 
     test("a dirty tab of a chosen game refuses, naming it, without a write", async () => {
@@ -307,6 +306,7 @@ describe("deleteFileGames (f-20261212-07)", () => {
 
     test("a dirty tab of a game not chosen does not hold the delete back", async () => {
         mocks.applyFileBatch.mockResolvedValue({ revision: "r2", stamps: ["s1"] });
+        mocks.countPgnGames.mockResolvedValue(1);
         const context = harness(["g1"]);
         const outcome = await run(context, [
             { index: 0, stamp: "s0", revision: "r" },
@@ -325,6 +325,58 @@ describe("deleteFileGames (f-20261212-07)", () => {
             gameNumber: 0,
             file: { numGames: 1 },
         });
+    });
+
+    // A game added in one tab leaves the others with the old count (f-20270102-19).
+    test("tabs move with their games and get the real count, whatever count each of them held", async () => {
+        mocks.deleteGame.mockResolvedValue(null);
+        // Neither count held by a tab, less one: another program added games meanwhile.
+        mocks.countPgnGames.mockResolvedValue(5);
+        const context = harness([], [4, 4, 3, 4]);
+        expect(await run(context, [{ index: 0, stamp: "s0", revision: "r" }])).toEqual({
+            status: "deleted",
+        });
+        expect(mocks.countPgnGames).toHaveBeenCalledExactlyOnceWith(handle);
+        const origins = context.getTabs().map((tab) => tab.gameOrigin);
+        expect(origins[2]).toMatchObject({ gameNumber: 1, file: { numGames: 5 } });
+        expect(origins[3]).toMatchObject({ gameNumber: 2, file: { numGames: 5 } });
+        expect(getFileFreshness("g2").state).toBe("unverified");
+        // The deleted game's tab is withheld; another game holds its number now.
+        expect(origins[0]).toMatchObject({ gameNumber: 0, file: { numGames: 5 } });
+        expect(getFileFreshness("g0")).toMatchObject({ state: "unavailable", gameReplaced: true });
+    });
+
+    test("tabs are moved and the deleted game's tab is withheld before the file is counted", async () => {
+        mocks.deleteGame.mockResolvedValue(null);
+        const context = harness([]);
+        mocks.countPgnGames.mockImplementation(async () => {
+            expect(context.getTabs()[2].gameOrigin).toMatchObject({ gameNumber: 1 });
+            expect(getFileFreshness("g1").state).toBe("unavailable");
+            // The player acts on the withheld tab meanwhile: its newer state stays.
+            setFileFreshness("g1", "verified");
+            return 2;
+        });
+        await run(context, [{ index: 1, stamp: "s1", revision: "r" }]);
+        expect(mocks.countPgnGames).toHaveBeenCalledOnce();
+        expect(getFileFreshness("g1").state).toBe("verified");
+    });
+
+    test("a delete whose file cannot be counted afterwards still succeeds and moves the tabs", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        mocks.deleteGame.mockResolvedValue(null);
+        mocks.countPgnGames.mockRejectedValue(new Error("unreadable"));
+        const context = harness([]);
+        expect(await run(context, [{ index: 0, stamp: "s0", revision: "r" }])).toEqual({
+            status: "deleted",
+        });
+        expect(context.getTabs()[2].gameOrigin).toMatchObject({
+            gameNumber: 1,
+            file: { numGames: 3 },
+        });
+        expect(getFileFreshness("g2").state).toBe("unverified");
+        expect(getFileFreshness("g0")).toMatchObject({ state: "unavailable", gameReplaced: false });
+        expect(logged).toHaveBeenCalledOnce();
+        logged.mockRestore();
     });
 
     test("games read at two revisions are stale without a write", async () => {
@@ -361,6 +413,7 @@ describe("deleteFileGames (f-20261212-07)", () => {
 
     test("one game goes through the single-game delete, pinned to its revision", async () => {
         mocks.deleteGame.mockResolvedValueOnce(null);
+        mocks.countPgnGames.mockResolvedValue(2);
         const context = harness([]);
         expect(await run(context, [{ index: 1, stamp: "s1", revision: "r" }])).toEqual({
             status: "deleted",

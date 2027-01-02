@@ -29,6 +29,7 @@ import {
   type FileConflictSaveResult,
 } from "@/state/fileFreshness";
 import { defaultTree, type TreeState } from "@/utils/treeReducer";
+import { deleteFileGames } from "@/utils/fileGameWrite";
 import { getTabTreeKey, saveToFile, serializeStoreTree } from "@/utils/tabs";
 import * as tabs from "@/utils/tabs";
 import type { Tab } from "@/utils/tabs";
@@ -43,6 +44,8 @@ const mocks = vi.hoisted(() => ({
   parsePGN: vi.fn(),
   pickPgnFile: vi.fn(),
   readFileGame: vi.fn(),
+  countPgnGames: vi.fn(),
+  deleteGame: vi.fn(),
   reportPersistError: vi.fn(),
   writeGame: vi.fn(),
   getDbGame: vi.fn(),
@@ -84,6 +87,8 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
     tauri: {
       ...actual.tauri,
       writeGame: mocks.writeGame,
+      countPgnGames: mocks.countPgnGames,
+      deleteGame: mocks.deleteGame,
       getDbGame: mocks.getDbGame,
       inferGameOrientation: mocks.inferGameOrientation,
       lexPgn: mocks.lexPgn,
@@ -331,6 +336,11 @@ async function setup({
 
 beforeEach(() => {
   mocks.lexPgn.mockResolvedValue([]);
+  // The file holds the games its tab knows, unless a test says otherwise.
+  mocks.countPgnGames.mockImplementation(async () => {
+    const origin = jotaiStore.get(tabsAtom)[0]?.gameOrigin;
+    return origin?.kind === "file" ? origin.file.numGames : file.numGames;
+  });
   mocks.inferGameOrientation.mockResolvedValue(null);
   mocks.collections = [];
   sessionStorage.clear();
@@ -2617,4 +2627,143 @@ test("an edit made while the changed game is parsed is a conflict, not installed
 
   expect(getFileFreshness(tabId).state).toBe("conflict");
   expect(treeStore.getState()).toMatchObject({ dirty: true, sourceStamp: originalStamp });
+});
+
+test("a check takes the file's game count along", async () => {
+  await setup({ freshness: "verified" });
+  mocks.countPgnGames.mockResolvedValue(3);
+  await act(async () => setFileFreshness(tabId, "unverified"));
+
+  expect(getFileFreshness(tabId).state).toBe("verified");
+  expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({
+    gameNumber: 0,
+    file: { numGames: 3 },
+  });
+});
+
+test("a check that installs a changed game also takes a new game count along", async () => {
+  await setup({ freshness: "verified" });
+  mocks.countPgnGames.mockResolvedValue(3);
+  mocks.readFileGame.mockResolvedValue(stampedGame(changedStamp, '[Event "Game"]\n\n1. d4 *'));
+  await act(async () => setFileFreshness(tabId, "unverified"));
+  await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("verified"));
+
+  expect(treeStore.getState().sourceStamp).toBe(changedStamp);
+  expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 3 } });
+});
+
+// f-20270102-19: unnamed chapters cannot be told apart, so a tab left on its old number would
+// take the next chapter without a word.
+test("a tab with an old game count keeps its own chapter when an earlier one is deleted", async () => {
+  const stamps = ["1", "2", "3", "4"].map((digit) => digit.repeat(64));
+  const games = stamps.map((stamp) => stampedGame(stamp, "1. e4 *"));
+  const own = stamps[2];
+  await setup({
+    treeStamp: own,
+    freshness: "verified",
+    tab: {
+      ...fileTab,
+      gameOrigin: { kind: "file", file: { ...file, numGames: 3 }, gameNumber: 2 },
+    },
+  });
+  mocks.readFileGame.mockImplementation(async (_handle, game: number) => games[game]);
+  mocks.countPgnGames.mockImplementation(async () => games.length);
+  mocks.deleteGame.mockImplementation(async (_handle, game: number) => {
+    games.splice(game, 1);
+    return null;
+  });
+
+  await act(async () => {
+    const outcome = await deleteFileGames({
+      handle: file.handle,
+      snapshots: [{ index: 0, stamp: stamps[0], revision: "device:inode:revision" }],
+      setTabs: (update, active, onSaved) => jotaiStore.set(tabsAtom, update, active, onSaved),
+      getTabs: () => jotaiStore.get(tabsAtom),
+      unavailableMessage: "gone",
+    });
+    expect(outcome).toEqual({ status: "deleted" });
+  });
+  await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("verified"));
+
+  expect(treeStore.getState().sourceStamp).toBe(own);
+  expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({
+    gameNumber: 1,
+    file: { numGames: 3 },
+  });
+});
+
+test("Reload from disk takes the file's game count along", async () => {
+  await setup({ freshness: "conflict" });
+  mocks.countPgnGames.mockResolvedValue(5);
+  await act(async () => button("FileFreshness.ReloadFromDisk").click());
+
+  expect(getFileFreshness(tabId).state).toBe("verified");
+  expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 5 } });
+});
+
+test("a missing game does not take a smaller count, so Reload still says it is gone", async () => {
+  mocks.countPgnGames.mockResolvedValue(0);
+  await setup({
+    treeStamp: null,
+    dirty: true,
+    readResult: () => stampedGame(emptyStamp, "", false),
+  });
+  expect(getFileFreshness(tabId).state).toBe("conflict");
+  expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 2 } });
+  mocks.loadFileGame.mockResolvedValueOnce({
+    ...stampedGame(emptyStamp, "", false),
+    tree: defaultTree(),
+  });
+  await act(async () => button("FileFreshness.ReloadFromDisk").click());
+
+  expect(getFileFreshness(tabId).state).toBe("unavailable");
+  expect(host.textContent).toContain("FileFreshness.GameNoLongerInFile");
+});
+
+test("a count that fails after the game was read is not reported as a missing game", async () => {
+  await setup({ freshness: "verified" });
+  mocks.countPgnGames.mockRejectedValue({
+    tag: "backend-error",
+    category: "invalid-input",
+    message: "no access",
+  });
+  await act(async () => setFileFreshness(tabId, "unverified"));
+
+  expect(getFileFreshness(tabId).state).toBe("unavailable");
+  expect(host.textContent).not.toContain("FileFreshness.GameNoLongerInFile");
+  expect(host.textContent).toContain("no access");
+});
+
+test("a Reload whose count fails keeps the tree and says why", async () => {
+  await setup({ dirty: true, freshness: "conflict" });
+  mocks.countPgnGames.mockRejectedValueOnce(new Error("disk busy"));
+  await act(async () => button("FileFreshness.ReloadFromDisk").click());
+
+  expect(getFileFreshness(tabId).state).toBe("conflict");
+  expect(treeStore.getState()).toMatchObject({ dirty: true, sourceStamp: originalStamp });
+  expect(host.textContent).toContain("disk busy");
+});
+
+test("a Reload superseded while the games are counted installs nothing", async () => {
+  await setup({ dirty: true, freshness: "conflict" });
+  const count = deferred<number>();
+  mocks.countPgnGames.mockReturnValueOnce(count.promise);
+  await act(async () => button("FileFreshness.ReloadFromDisk").click());
+  await act(async () => root.render(null));
+  await act(async () => count.resolve(9));
+
+  expect(treeStore.getState()).toMatchObject({ dirty: true, sourceStamp: originalStamp });
+  expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 2 } });
+});
+
+test("a count that arrives after the check was superseded changes nothing", async () => {
+  await setup({ freshness: "verified" });
+  const count = deferred<number>();
+  mocks.countPgnGames.mockReturnValueOnce(count.promise);
+  await act(async () => setFileFreshness(tabId, "unverified"));
+  await act(async () => setFileFreshness(tabId, "conflict"));
+  await act(async () => count.resolve(9));
+
+  expect(getFileFreshness(tabId).state).toBe("conflict");
+  expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 2 } });
 });

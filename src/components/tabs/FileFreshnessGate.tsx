@@ -57,6 +57,7 @@ import {
   useGateAction,
   useInstallTree,
   useSaveAsNewGame,
+  useSyncGameCount,
 } from "./fileGateShared";
 
 // A repertoire's tree tab loads its gate with the repertoire document, outside the entry bundle.
@@ -356,6 +357,7 @@ function FileBackedGate({
     [updateTab, tabId, origin],
   );
   const installDiskTree = useInstallTree(store, tabId, onReload, followTitle);
+  const syncGameCount = useSyncGameCount(tabId, fileKey);
 
   const actionIsCurrent = useCallback(
     (signal: AbortSignal) => {
@@ -381,10 +383,19 @@ function FileBackedGate({
     return requestFileReconcile(tabId, async (signal) => {
       const isObsolete = () =>
         !actionIsCurrent(signal) || getFileFreshness(tabId).epoch !== capturedEpoch;
+      let gameRead = false;
       try {
         const current = await readFileGame(handle, gameNumber, signal);
+        gameRead = true;
         const linkedSource = current.linked ?? null;
         if (isObsolete()) return;
+        // Games may have been added or removed elsewhere (another tab, the Coach, a program). A
+        // tab whose game is gone keeps its count: Reload tells by it that the game was there.
+        if (current.present) {
+          const numGames = await tauri.countPgnGames(handle, { signal });
+          if (isObsolete()) return;
+          syncGameCount(numGames);
+        }
         const latestTree = store.getState();
         if (
           linkedSource &&
@@ -447,7 +458,9 @@ function FileBackedGate({
         const normalized = normalizeError(error);
         if (isUnavailableFileError(normalized)) {
           setFileFreshness(tabId, "unavailable");
-          if (normalized.backendCategory === "invalid-input") {
+          // Only the game's own read can say that its number is gone.
+          if (gameRead) setPanelError(failureSentence(normalized, t) ?? null);
+          else if (normalized.backendCategory === "invalid-input") {
             setPanelError(
               t("FileFreshness.GameNoLongerInFile", {
                 context: repertoire ? "chapter" : undefined,
@@ -471,6 +484,7 @@ function FileBackedGate({
     sourceStamp,
     actionIsCurrent,
     installDiskTree,
+    syncGameCount,
     setPanelError,
     repertoire,
     t,
@@ -509,6 +523,11 @@ function FileBackedGate({
           );
           return false;
         }
+        if (loaded.present) {
+          const numGames = await tauri.countPgnGames(handle, { signal });
+          if (!actionIsCurrent(signal)) return false;
+          syncGameCount(numGames);
+        }
         installDiskTree(loaded.tree, loaded.revision);
         setPanelError(null);
         return true;
@@ -531,6 +550,7 @@ function FileBackedGate({
     origin.file.numGames,
     tabId,
     installDiskTree,
+    syncGameCount,
     setPanelError,
     repertoire,
     t,

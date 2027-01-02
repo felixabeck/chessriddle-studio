@@ -245,11 +245,39 @@ test("a successful background save forwards the receipt to the captured pending 
     backgroundTab.value,
     expect.any(Function),
     expect.any(Function),
+    expect.any(Function),
   );
   expect(
     jotaiStore.get(tabsAtom).find((tab) => tab.value === backgroundTab.value)?.gameOrigin.kind,
   ).toBe("file");
   expect(onSaved).toHaveBeenCalledOnce();
+});
+
+test("a save into a file from the dialog gives the file's other tab the new count", async () => {
+  const saved = { id: { id: "saved" }, kind: "fileWorkspace" } as const;
+  const sibling = fileBackedTab("44444444-4444-4444-8444-444444444444");
+  if (sibling.gameOrigin.kind !== "file") throw new Error("Test tab must be file-backed");
+  sibling.gameOrigin.file = { ...sibling.gameOrigin.file, handle: saved, numGames: 1 };
+  jotaiStore.set(tabsAtom, (tabs) => [...tabs, sibling]);
+  await act(async () =>
+    root.render(
+      <Owner>
+        <ConfirmChangesModal
+          pendingClose={{ tabId: backgroundTab.value, store: treeStore, intent: "close" }}
+          tab={backgroundTab}
+          onCancel={vi.fn()}
+          onDiscard={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </Owner>,
+    ),
+  );
+
+  await saveAndClose();
+
+  expect(
+    jotaiStore.get(tabsAtom).find((tab) => tab.value === sibling.value)?.gameOrigin,
+  ).toMatchObject({ file: { handle: saved, numGames: 2 } });
 });
 
 test("the dialog shows a close button and its title, and closing it cancels the close", async () => {

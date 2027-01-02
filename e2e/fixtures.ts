@@ -2650,6 +2650,24 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         stops: [] as MockEngineSearchState["stops"],
     };
 
+    // The games of each listed file: what `count_pgn_games` answers unless the scenario scripts it.
+    // A later scenario without a listing leaves the files as they were listed.
+    const listedGameCounts = new Map<string, number>();
+    type ListedFile = { handle?: unknown; gameCount?: number | null; children?: ListedFile[] };
+    const rememberListedGames = (listing: unknown) => {
+        const listed = (listing as { entries?: ListedFile[] } | null | undefined)?.entries;
+        if (!listed) return;
+        listedGameCounts.clear();
+        const remember = (files: ListedFile[]) => {
+            for (const file of files) {
+                if (typeof file.gameCount === "number")
+                    listedGameCounts.set(JSON.stringify(file.handle), file.gameCount);
+                remember(file.children ?? []);
+            }
+        };
+        remember(listed);
+    };
+
     // The window asks for the engines' results (`src/platform/bestMoves.ts`); a test sends one as
     // it sends an event. The newest request is the page's, and results wait for it.
     const engineResults: unknown[] = [];
@@ -2761,6 +2779,11 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             });
         }
 
+        if (command === "count_pgn_games" && !state.commands[command]) {
+            const count = listedGameCounts.get(JSON.stringify(args.file));
+            if (count !== undefined) return count;
+        }
+
         const response = state.commands[command] ?? defaultCommands[command];
         if (!response) {
             throw new Error(`Unexpected Tauri IPC command: ${command}`);
@@ -2803,7 +2826,10 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             if (typeof failure.error === "string") throw new Error(failure.error);
             throw failure.error;
         }
-        if (outcome && !("error" in outcome)) return outcome.result;
+        if (outcome && !("error" in outcome)) {
+            if (command === "list_file_workspace") rememberListedGames(outcome.result);
+            return outcome.result;
+        }
         if (response.gameList && (command === "get_games" || command === "get_game_position")) {
             const options =
                 (
@@ -3011,6 +3037,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 : response.results?.length
                   ? response.results.shift()
                   : response.result;
+        if (command === "list_file_workspace") rememberListedGames(result);
         if (command === "cancel_download" && result === true) {
             pendingInstalls.get(String(args.id))?.();
         }
@@ -3102,6 +3129,9 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         __E2E_TAURI__: {
             configure(scenario: MockScenario) {
                 state.commands = scenario.commands ?? {};
+                const listing = state.commands.list_file_workspace;
+                const first = listing?.outcomes?.[0] ?? { result: listing?.results?.[0] };
+                rememberListedGames(("result" in first && first.result) || listing?.result);
             },
             /** Releases the held call `index` of `command` (by default the oldest). */
             release(command: string, index = 0) {

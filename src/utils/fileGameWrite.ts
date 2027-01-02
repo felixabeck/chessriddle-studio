@@ -15,16 +15,19 @@ import {
     type RepertoireDocument,
 } from "@/state/repertoireDocument";
 import { beginFileStructureChange, hasFileOpenInFlight } from "@/state/fileStructureChange";
-import { invalidateFileStructureCaches, markFileTabsFreshness } from "@/state/fileStructureEffects";
-import { setFileFreshness } from "@/state/fileFreshness";
+import {
+    invalidateFileStructureCaches,
+    markFileTabsFreshness,
+    rebindFileTabsAfterStructureChange,
+} from "@/state/fileStructureEffects";
+import { getFileFreshness, setFileFreshness, type FileFreshnessEntry } from "@/state/fileFreshness";
 import { applyFileBatch, withFileWrite } from "@/utils/files";
 import {
     getTabDestinationFile,
     isFileBackedTab,
     isTreeTab,
-    rebindFileTabsAfterStructureChange,
     serializeTree,
-    type FileTabPrecondition,
+    withFileGameCount,
     type SetTabs,
     type Tab,
 } from "@/utils/tabs";
@@ -116,7 +119,10 @@ export class FileStructureWriteUncertain extends Error {
  * (f-20261212-08, C4.6): refused while a file open is in flight, held as one structure change,
  * open game tabs are moved to their new numbers (a deleted game's tab becomes unavailable), every
  * tab of the file gets the new count and is checked again, and the file's structure caches are
- * dropped once the file may have changed. When the outcome is unknown every tab of the file is
+ * dropped once the file may have changed. The moves do not depend on any tab's own count, which
+ * can be old. A caller that read the whole file at the revision it writes passes `numGames`;
+ * without it the written file is counted, and a count that cannot be read is left to each tab's
+ * check. When the outcome is unknown every tab of the file is
  * put into conflict and `FileStructureWriteUncertain` is thrown; any other failure is rethrown
  * before anything was replaced.
  */
@@ -124,10 +130,8 @@ export async function runFileStructureWrite({
     handle,
     setTabs,
     getTabs,
-    originalCount,
     numGames,
     deleted,
-    optimisticOwner,
     prepare,
     write,
     onFailure,
@@ -137,12 +141,10 @@ export async function runFileStructureWrite({
     handle: FileWorkspaceHandle;
     setTabs: SetTabs;
     getTabs: () => readonly Tab[];
-    originalCount: number;
-    numGames: number;
+    /** The file's count after the write, when the caller knows it for certain. */
+    numGames?: number;
     /** The original indices of the deleted games. */
     deleted: readonly number[];
-    /** A tab whose count the caller already set to `numGames` (see `prepare`). */
-    optimisticOwner?: string;
     /** Runs inside the structure change before the write; `false` abandons the write. */
     prepare?: () => boolean;
     write: () => Promise<void>;
@@ -164,20 +166,11 @@ export async function runFileStructureWrite({
 }): Promise<"written" | "busy" | "abandoned"> {
     const fileKey = fileWorkspaceKey(handle);
     if (hasFileOpenInFlight(fileKey)) return "busy";
-    const captured = new Map<string, FileTabPrecondition>(
+    const captured = new Map<string, number>(
         getTabs()
-            .filter(
-                (tab) =>
-                    isFileBackedTab(tab) &&
-                    fileWorkspaceKey(tab.gameOrigin.file.handle) === fileKey,
-            )
-            .map((tab) => {
-                const origin = tab.gameOrigin as Extract<Tab["gameOrigin"], { kind: "file" }>;
-                return [
-                    tab.value,
-                    { numGames: origin.file.numGames, gameNumber: origin.gameNumber },
-                ];
-            }),
+            .filter(isFileBackedTab)
+            .filter((tab) => fileWorkspaceKey(tab.gameOrigin.file.handle) === fileKey)
+            .map((tab) => [tab.value, tab.gameOrigin.gameNumber]),
     );
     const removed = new Set(deleted);
     const endStructureChange = beginFileStructureChange(fileKey);
@@ -197,7 +190,7 @@ export async function runFileStructureWrite({
                 }
             });
             const ordinals = new Map<number, number>();
-            for (const { gameNumber } of captured.values()) {
+            for (const gameNumber of captured.values()) {
                 if (removed.has(gameNumber)) continue;
                 let shift = 0;
                 for (const index of removed) if (index < gameNumber) shift += 1;
@@ -207,7 +200,7 @@ export async function runFileStructureWrite({
                 setTabs,
                 fileKey,
                 captured,
-                count: { kind: "changed", originalCount, numGames, optimisticOwner },
+                numGames,
                 ordinals,
             });
             if (!update.saved && update.matched) {
@@ -216,19 +209,41 @@ export async function runFileStructureWrite({
             markFileTabsFreshness(getTabs(), fileKey, "unverified", writer);
             // A tab that had a deleted game open keeps its number, which now names another game
             // (or none). Withhold it rather than let its reconcile adopt that game.
+            const withheld: { tabId: string; gameNumber: number; entry: FileFreshnessEntry }[] = [];
             for (const tab of getTabs()) {
                 if (
                     !isFileBackedTab(tab) ||
                     fileWorkspaceKey(tab.gameOrigin.file.handle) !== fileKey
                 )
                     continue;
-                const before = captured.get(tab.value)?.gameNumber;
+                const before = captured.get(tab.value);
                 if (before === undefined || !removed.has(before)) continue;
                 if (tab.gameOrigin.gameNumber !== before) continue;
-                setFileFreshness(tab.value, "unavailable", {
-                    gameReplaced: before < numGames,
-                    errorMessage: unavailableMessage,
+                withheld.push({
+                    tabId: tab.value,
+                    gameNumber: before,
+                    entry: setFileFreshness(tab.value, "unavailable", {
+                        gameReplaced: numGames !== undefined && before < numGames,
+                        errorMessage: unavailableMessage,
+                    }),
                 });
+            }
+            if (numGames === undefined) {
+                // Only after the tabs are moved and withheld: they must not stay on their old
+                // numbers, or unguarded, while the file is counted.
+                const counted = await countAfterWrite(handle);
+                if (counted !== null) {
+                    // A refused workspace write is reported at its boundary; the games' numbers
+                    // are already stored, and each tab's check brings the count again.
+                    setTabs((tabs) => tabs.map((tab) => withFileGameCount(tab, fileKey, counted)));
+                    for (const { tabId, gameNumber, entry } of withheld) {
+                        if (gameNumber < counted && getFileFreshness(tabId) === entry)
+                            setFileFreshness(tabId, "unavailable", {
+                                gameReplaced: true,
+                                errorMessage: unavailableMessage,
+                            });
+                    }
+                }
             }
             return "written";
         } catch (error) {
@@ -245,6 +260,22 @@ export async function runFileStructureWrite({
         }
     } finally {
         endStructureChange();
+    }
+}
+
+/**
+ * The games of a file that was just written, or `null` when they cannot be counted. The write
+ * itself landed, so this failure is not the write's and is only logged: the check of every tab
+ * that still has its game reads the count again and shows a file that cannot be read. The tab of
+ * a deleted game is not checked; it stays withheld, without the offer to open the game that may
+ * hold its number now.
+ */
+async function countAfterWrite(handle: FileWorkspaceHandle): Promise<number | null> {
+    try {
+        return await tauri.countPgnGames(handle);
+    } catch (error) {
+        console.error("Counting the games after a file write failed", normalizeError(error));
+        return null;
     }
 }
 
@@ -276,27 +307,23 @@ export type DeleteFileGamesOutcome =
  * One game goes through the single-game delete, which rewrites only its range; several go through
  * the batch.
  * Refused, writing nothing, while a tab of a chosen game or the file's tree tab holds unsaved work.
- * `prepare`, `optimisticOwner` and `onFailure` are passed to `runFileStructureWrite`. A failure
+ * `prepare` and `onFailure` are passed to `runFileStructureWrite`. A failure
  * other than those named in `DeleteFileGamesOutcome` is thrown before anything was replaced.
  */
 export async function deleteFileGames({
     handle,
     snapshots,
-    originalCount,
     setTabs,
     getTabs,
     unavailableMessage,
-    optimisticOwner,
     prepare,
     onFailure,
 }: {
     handle: FileWorkspaceHandle;
     snapshots: readonly FileGameSnapshot[];
-    originalCount: number;
     setTabs: SetTabs;
     getTabs: () => readonly Tab[];
     unavailableMessage: string;
-    optimisticOwner?: string;
     prepare?: () => boolean;
     onFailure?: Parameters<typeof runFileStructureWrite>[0]["onFailure"];
 }): Promise<DeleteFileGamesOutcome> {
@@ -312,10 +339,7 @@ export async function deleteFileGames({
             handle,
             setTabs,
             getTabs,
-            originalCount,
-            numGames: originalCount - snapshots.length,
             deleted: [...indices],
-            optimisticOwner,
             prepare,
             write: () =>
                 snapshots.length === 1
@@ -482,7 +506,6 @@ export async function appendFileGames({
             handle,
             setTabs,
             getTabs,
-            originalCount: first,
             numGames: first + texts.length,
             deleted: [],
             write: () =>

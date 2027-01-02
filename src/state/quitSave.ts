@@ -24,13 +24,8 @@ export function createQuitTabSaver(
             store: getOrCreateTreeStore(tab.value, undefined, getTabTreeKey(tab)),
             getTab: (tabId) =>
                 jotaiStore.get(tabsAtom).find((candidate) => candidate.value === tabId),
-            updateTab: (tabId, update, onAdmitted) =>
-                updateTabById(
-                    (...args) => jotaiStore.set(tabsAtom, ...args),
-                    tabId,
-                    update,
-                    onAdmitted,
-                ),
+            updateTab: (...update) =>
+                updateTabById((...args) => jotaiStore.set(tabsAtom, ...args), ...update),
             isUserSave: true,
         });
     };

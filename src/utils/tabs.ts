@@ -77,6 +77,7 @@ import {
     isFileBackedTab,
     isRepertoireTab,
     isTreeTab,
+    withFileGameCount,
     type FileBackedTab,
     type TreeTab,
 } from "./tabFiles";
@@ -88,6 +89,7 @@ export {
     isFileBackedTab,
     isRepertoireTab,
     isTreeTab,
+    withFileGameCount,
     type FileBackedTab,
     type TreeTab,
 };
@@ -160,78 +162,6 @@ export type SetTabs = (
     onSaved?: (saved: Workspace) => void,
 ) => boolean;
 
-export type FileTabPrecondition = {
-    numGames: number;
-    gameNumber: number;
-};
-
-export function rebindFileTabsAfterStructureChange({
-    setTabs,
-    fileKey,
-    captured,
-    count,
-    ordinals,
-}: {
-    setTabs: SetTabs;
-    fileKey: string;
-    captured: ReadonlyMap<string, FileTabPrecondition>;
-    count:
-        | { kind: "unchanged" }
-        | { kind: "changed"; originalCount: number; numGames: number; optimisticOwner?: string };
-    ordinals: ReadonlyMap<number, number>;
-}): { matched: boolean; saved: boolean } {
-    let matched = false;
-    const saved = setTabs((tabs) =>
-        tabs.map((tab) => {
-            // A tree tab holds no game number; it follows the file's new count.
-            if (isTreeTab(tab)) {
-                if (
-                    count.kind === "unchanged" ||
-                    fileWorkspaceKey(tab.gameOrigin.file.handle) !== fileKey ||
-                    tab.gameOrigin.file.numGames === count.numGames
-                )
-                    return tab;
-                matched = true;
-                return {
-                    ...tab,
-                    gameOrigin: {
-                        ...tab.gameOrigin,
-                        file: { ...tab.gameOrigin.file, numGames: count.numGames },
-                    },
-                };
-            }
-            if (!isFileBackedTab(tab) || fileWorkspaceKey(tab.gameOrigin.file.handle) !== fileKey)
-                return tab;
-            const before = captured.get(tab.value);
-            const current = tab.gameOrigin;
-            if (
-                !before ||
-                current.gameNumber !== before.gameNumber ||
-                (count.kind === "changed" &&
-                    (before.numGames !== count.originalCount ||
-                        current.file.numGames !==
-                            (tab.value === count.optimisticOwner
-                                ? count.numGames
-                                : before.numGames)))
-            )
-                return tab;
-            matched = true;
-            const gameNumber = ordinals.get(current.gameNumber) ?? current.gameNumber;
-            const numGames = count.kind === "unchanged" ? current.file.numGames : count.numGames;
-            if (current.file.numGames === numGames && current.gameNumber === gameNumber) return tab;
-            return {
-                ...tab,
-                gameOrigin: {
-                    ...current,
-                    gameNumber,
-                    file: count.kind === "unchanged" ? current.file : { ...current.file, numGames },
-                },
-            };
-        }),
-    );
-    return { matched, saved };
-}
-
 /** After a Library sidecar type or name write, keep open tabs on the same handle in sync. */
 export function patchFileTabsSidecar({
     setTabs,
@@ -278,6 +208,8 @@ export type UpdateTab = (
     tabId: string,
     update: React.SetStateAction<Tab>,
     onAdmitted?: (successor: Tab) => void,
+    /** Applied to every other tab in the same workspace update; not when `tabId` is gone. */
+    updateOthers?: (tab: Tab) => Tab,
 ) => boolean;
 
 /** Live access stays inside the caller's workspace provider, including durable refusal. */
@@ -288,9 +220,8 @@ export function useTabActions() {
         (id: string) => workspace.get(tabsAtom).find((tab) => tab.value === id),
         [workspace],
     );
-    const updateTab = useCallback(
-        (id: string, update: React.SetStateAction<Tab>, onAdmitted?: (successor: Tab) => void) =>
-            updateTabById(setTabs, id, update, onAdmitted),
+    const updateTab = useCallback<UpdateTab>(
+        (...update) => updateTabById(setTabs, ...update),
         [setTabs],
     );
     return { workspace, getTab, updateTab };
@@ -398,15 +329,9 @@ export async function appendBlankGame({
         try {
             const count = await tauri.countPgnGames(captured.gameOrigin.file.handle);
             if (!owns()) return { ok: true as const };
-            const committed = updateTab(ownerId, (previous) => {
-                return {
-                    ...previous,
-                    gameOrigin: {
-                        ...(previous as FileBackedTab).gameOrigin,
-                        file: { ...(previous as FileBackedTab).gameOrigin.file, numGames: count },
-                    },
-                };
-            });
+            const key = fileWorkspaceKey(captured.gameOrigin.file.handle);
+            const withCount = (tab: Tab) => withFileGameCount(tab, key, count);
+            const committed = updateTab(ownerId, withCount, undefined, withCount);
             // Refusal carries no error because the workspace boundary reports the storage diagnostic.
             return { ok: committed };
         } catch (error) {
@@ -697,6 +622,7 @@ export function replaceTabGame<T extends Tab>({
     snapshot,
     tree,
     successor,
+    updateOthers,
     isCurrent,
     onAdmitted,
 }: {
@@ -706,6 +632,8 @@ export function replaceTabGame<T extends Tab>({
     snapshot: Pick<TreeState, "root" | "headers">;
     tree: TreeState;
     successor: (current: T) => Pick<Tab, "name" | "gameOrigin">;
+    /** Applied to every other tab in the same workspace update. */
+    updateOthers?: (tab: Tab) => Tab;
     isCurrent: () => boolean;
     onAdmitted?: (successor: T) => void;
 }): ReplaceTabGameResult {
@@ -744,7 +672,9 @@ export function replaceTabGame<T extends Tab>({
                     tabs.map((tab) =>
                         tab.value === owner.value
                             ? { ...tab, ...successor(tab as T), treeKey: id }
-                            : tab,
+                            : updateOthers
+                              ? updateOthers(tab)
+                              : tab,
                     ),
                 undefined,
                 (saved) => {
@@ -782,9 +712,15 @@ export function replaceFileGame({
     isCurrent: () => boolean;
     onAdmitted?: (successor: FileBackedTab) => void;
 }): ReplaceFileGameResult {
+    const fileKey = fileWorkspaceKey(rest.owner.gameOrigin.file.handle);
     return replaceTabGame({
         ...rest,
         tree,
+        // The file's other tabs learn of the appended game with the tab that added it.
+        updateOthers:
+            appendCount === undefined
+                ? undefined
+                : (tab) => withFileGameCount(tab, fileKey, appendCount),
         successor: (tab) => ({
             name: getFileGameName(tree.headers, tab.gameOrigin.file),
             gameOrigin:
@@ -1561,6 +1497,7 @@ function admitStoredGame({
     tab,
     getTab,
     updateTab,
+    updateOthers,
     origin,
     onAdmitted,
     finish,
@@ -1568,6 +1505,7 @@ function admitStoredGame({
     tab: Tab;
     getTab: (id: string) => Tab | undefined;
     updateTab: UpdateTab;
+    updateOthers?: (tab: Tab) => Tab;
     origin: GameOrigin;
     onAdmitted?: (successor: Tab) => void;
     finish: (ownsSuccessor: () => boolean) => void;
@@ -1590,6 +1528,7 @@ function admitStoredGame({
                 onAdmitted?.(saved);
                 if (ownsSuccessor()) finish(ownsSuccessor);
             },
+            updateOthers,
         );
         if (!admitted) return "refused";
     } catch (error) {
@@ -1667,15 +1606,18 @@ export async function appendStoreGame({
     if (!isCurrent()) return "superseded";
     if (written.stamp === null || written.revision === null) return "uncertain";
     const { stamp, revision } = written;
+    const numGames = selected.numGames + 1;
+    const fileKey = fileWorkspaceKey(selected.handle);
     const successorOrigin: GameOrigin = {
         kind: "file",
         gameNumber: selected.numGames,
-        file: { ...selected, numGames: selected.numGames + 1 },
+        file: { ...selected, numGames },
     };
     const admitted = admitStoredGame({
         tab,
         getTab,
         updateTab,
+        updateOthers: (other) => withFileGameCount(other, fileKey, numGames),
         origin: successorOrigin,
         onAdmitted,
         finish: (ownsSuccessor) => {

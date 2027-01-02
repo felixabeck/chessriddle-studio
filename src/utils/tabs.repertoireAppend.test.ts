@@ -8,11 +8,12 @@ import { tabStorage } from "@/state/store/tabStorage";
 import { fileWriteRevision } from "@/platform/fileWrites";
 import { removeFileFreshness } from "@/state/fileFreshness";
 import { defaultTree } from "./treeReducer";
-import { saveToFile, saveToLibraryFile, type GameOrigin, type Tab } from "./tabs";
+import { appendBlankGame, saveToFile, saveToLibraryFile, type GameOrigin, type Tab } from "./tabs";
 
 const native = vi.hoisted(() => ({
     writeGame: vi.fn(),
     countPgnGames: vi.fn(),
+    lexPgn: vi.fn(async () => []),
     collectionForDatabase: vi.fn(),
 }));
 vi.mock("@/platform/tauri", () => ({ tauri: native }));
@@ -38,8 +39,8 @@ function fixture(origin: GameOrigin) {
     const store = createTreeStore(id, { ...defaultTree(), sourceStamp: null });
     store.getState().makeMove({ payload: "e4" });
     const getTab = (key: string) => workspace.get(tabsAtom).find((item) => item.value === key);
-    const updateTab: Parameters<typeof saveToFile>[0]["updateTab"] = (key, update, acknowledge) =>
-        updateTabById((...args) => workspace.set(tabsAtom, ...args), key, update, acknowledge);
+    const updateTab: Parameters<typeof saveToFile>[0]["updateTab"] = (key, update, ...rest) =>
+        updateTabById((...args) => workspace.set(tabsAtom, ...args), key, update, ...rest);
     return {
         id,
         workspace,
@@ -132,4 +133,100 @@ test("a saved game has the file's open views read it again; a refused save does 
     });
     await save();
     expect(revision()).toBe(before);
+});
+
+// Every tab of a file keeps its own copy of the game count (f-20270102-19).
+test.each(["save", "add game"] as const)(
+    "%s gives the file's other tabs the new count with the tab that wrote",
+    async (route) => {
+        const f = fixture(
+            route === "save"
+                ? { kind: "none" }
+                : {
+                      kind: "file",
+                      file: { ...treeFile, metadata: { type: "game", tags: [] } },
+                      gameNumber: 0,
+                  },
+        );
+        const sibling: Tab = {
+            value: crypto.randomUUID(),
+            type: "analysis",
+            name: "Chapter",
+            gameOrigin: { kind: "file", file: treeFile, gameNumber: 0 },
+        };
+        const tree: Tab = {
+            value: crypto.randomUUID(),
+            type: "analysis",
+            name: "Tree",
+            gameOrigin: { kind: "repertoireTree", file: treeFile },
+        };
+        const elsewhere: Tab = {
+            value: crypto.randomUUID(),
+            type: "analysis",
+            name: "Other file",
+            gameOrigin: {
+                kind: "file",
+                file: { ...treeFile, handle: { id: { id: "other" }, kind: "fileWorkspace" } },
+                gameNumber: 0,
+            },
+        };
+        f.workspace.set(tabsAtom, (tabs) => [...tabs, sibling, tree, elsewhere]);
+        const seen: unknown[] = [];
+        f.workspace.sub(tabsAtom, () =>
+            seen.push(
+                f.workspace
+                    .get(tabsAtom)
+                    .map(({ gameOrigin }) => "file" in gameOrigin && gameOrigin.file.numGames),
+            ),
+        );
+        const onError = vi.fn();
+        const write = {
+            save: () => saveToLibraryFile({ ...f.args(), file: treeFile }),
+            "add game": () =>
+                appendBlankGame({
+                    captured: f.getTab(f.id),
+                    store: f.store,
+                    workspace: f.workspace,
+                    getTab: f.getTab,
+                    updateTab: f.args().updateTab,
+                    onError,
+                    uncertainMessage: "uncertain",
+                    changedMessage: "changed",
+                }),
+        };
+        await write[route]();
+        expect(onError).not.toHaveBeenCalled();
+        expect(f.getTab(f.id)?.gameOrigin).toMatchObject({ gameNumber: 1, file: { numGames: 2 } });
+        expect(f.getTab(sibling.value)?.gameOrigin).toMatchObject({ gameNumber: 0 });
+        // One workspace update: no view ever sees two counts of one file.
+        expect(seen).toEqual([[2, 2, 2, 1]]);
+    },
+);
+
+test("an append whose outcome is unknown gives every tab of the file the counted games", async () => {
+    const file: FileMetadata = { ...treeFile, metadata: { type: "game", tags: [] } };
+    const f = fixture({ kind: "file", file, gameNumber: 0 });
+    const sibling: Tab = {
+        value: crypto.randomUUID(),
+        type: "analysis",
+        name: "Second view",
+        gameOrigin: { kind: "file", file, gameNumber: 0 },
+    };
+    f.workspace.set(tabsAtom, (tabs) => [...tabs, sibling]);
+    native.writeGame.mockResolvedValueOnce({ stamp: null, revision: null });
+    native.countPgnGames.mockResolvedValueOnce(2);
+    const onError = vi.fn();
+    await appendBlankGame({
+        captured: f.getTab(f.id),
+        store: f.store,
+        workspace: f.workspace,
+        getTab: f.getTab,
+        updateTab: f.args().updateTab,
+        onError,
+        uncertainMessage: "uncertain",
+        changedMessage: "changed",
+    });
+    expect(onError).toHaveBeenCalledOnce();
+    for (const id of [f.id, sibling.value])
+        expect(f.getTab(id)?.gameOrigin).toMatchObject({ gameNumber: 0, file: { numGames: 2 } });
 });

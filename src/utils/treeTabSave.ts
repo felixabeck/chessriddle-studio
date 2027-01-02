@@ -158,7 +158,6 @@ export async function saveTreeTab({
         );
         if (blocking) return failed(refusalMessage("blocked", blocking.name));
 
-        const originalCount = document.games.length;
         let result: Awaited<ReturnType<typeof applyFileBatch>> | null = null;
         try {
             const outcome = await runFileStructureWrite({
@@ -166,8 +165,7 @@ export async function saveTreeTab({
                 setTabs: ((update, activeTab, onSaved) =>
                     atoms.set(tabsAtom, update, activeTab, onSaved)) as SetTabs,
                 getTabs: () => atoms.get(tabsAtom),
-                originalCount,
-                numGames: originalCount - plan.delete.length + plan.append.length,
+                numGames: document.games.length - plan.delete.length + plan.append.length,
                 deleted: plan.delete.map((entry) => entry.index),
                 write: async () => {
                     result = await applyFileBatch(file.handle, document.revision, {

@@ -233,15 +233,19 @@ export function updateTabById(
     tabId: string,
     update: SetStateAction<Tab>,
     onAdmitted?: (successor: Tab) => void,
+    /** Applied to every other tab in the same workspace update; not when `tabId` is gone. */
+    updateOthers?: (tab: Tab) => Tab,
 ) {
     let found = false;
     const committed = setTabs(
-        (tabs) =>
-            tabs.map((tab) => {
-                if (tab.value !== tabId) return tab;
-                found = true;
+        (tabs) => {
+            found = tabs.some((tab) => tab.value === tabId);
+            if (!found) return tabs;
+            return tabs.map((tab) => {
+                if (tab.value !== tabId) return updateOthers ? updateOthers(tab) : tab;
                 return typeof update === "function" ? update(tab) : update;
-            }),
+            });
+        },
         undefined,
         onAdmitted
             ? (saved) => {

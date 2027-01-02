@@ -4,6 +4,7 @@
  */
 import type { FileMetadata } from "@/components/files/file";
 import type { GameOrigin, Tab } from "@/state/workspaceTypes";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 
 export type FileBackedTab = Tab & {
     gameOrigin: Extract<GameOrigin, { kind: "file" }>;
@@ -42,6 +43,18 @@ export function isRepertoireTab(tab?: Tab | null): boolean {
 
 export function getTabGameNumber(tab?: Tab | null): number {
     return isFileBackedTab(tab) ? tab.gameOrigin.gameNumber : 0;
+}
+
+/** `tab` with the game count of the file `fileKey`, when it is a game tab or the tree tab of it. */
+export function withFileGameCount(tab: Tab, fileKey: string, numGames: number): Tab {
+    const origin = tab.gameOrigin;
+    if (
+        (origin.kind !== "file" && origin.kind !== "repertoireTree") ||
+        fileWorkspaceKey(origin.file.handle) !== fileKey ||
+        origin.file.numGames === numGames
+    )
+        return tab;
+    return { ...tab, gameOrigin: { ...origin, file: { ...origin.file, numGames } } };
 }
 
 /** A PGN file's name as it is shown: without its `.pgn` extension. */

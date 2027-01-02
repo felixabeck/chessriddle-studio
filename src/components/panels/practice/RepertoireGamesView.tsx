@@ -147,7 +147,6 @@ export function RepertoireGamesView({
       outcome = await deleteFileGames({
         handle: file.handle,
         snapshots,
-        originalCount: file.numGames,
         setTabs,
         getTabs: () => workspace.get(tabsAtom),
         unavailableMessage: t("FileFreshness.GameNoLongerInFile", { context: "chapter" }),

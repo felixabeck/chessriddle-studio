@@ -1661,6 +1661,7 @@ describe("InfoPanel game loading and cancellation", () => {
       unsubscribe();
     }
     mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.countPgnGames.mockResolvedValue(4);
     await primeAndDelete();
     expect(mocks.deleteGame).toHaveBeenCalledOnce();
     expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ file: { numGames: 4 } });
@@ -1782,6 +1783,7 @@ describe("InfoPanel game loading and cancellation", () => {
 
   test("a post-delete workspace write refusal reports an applied outcome in the real modal", async () => {
     mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.countPgnGames.mockResolvedValue(4);
     await openActualDeleteModal();
     const storageWrites = refuseSecondWorkspaceWrite();
     const readsBeforeDelete = mocks.readGames.mock.calls.length;
@@ -2026,6 +2028,7 @@ describe("InfoPanel game loading and cancellation", () => {
 
   test("successful delete keeps the decremented count and clears its cache", async () => {
     mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.countPgnGames.mockResolvedValue(4);
     await act(async () => root.render(renderPanel()));
 
     await primeAndDelete();
@@ -2066,6 +2069,7 @@ describe("InfoPanel game loading and cancellation", () => {
       const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileFailures");
       const deletion = deferred<void>();
       mocks.deleteGame.mockReturnValueOnce(deletion.promise);
+      if (!error) mocks.countPgnGames.mockResolvedValue(4);
       await act(async () => root.render(renderPanel()));
       const initialFreshness = getFileFreshness(tabAId).state;
       if (refuseMetadata) refuseSecondWorkspaceWrite();
@@ -2185,6 +2189,7 @@ describe("InfoPanel game loading and cancellation", () => {
       gameOrigin: { ...ownerOrigin, gameNumber: 0 },
     };
     mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.countPgnGames.mockResolvedValue(4);
     jotaiStore.set(tabsAtom, [owner, siblingAfter, siblingAtRemovedIndex, siblingBefore, tabB]);
     jotaiStore.set(activeTabAtom, tabAId);
     await act(async () => root.render(renderPanel()));
@@ -2228,6 +2233,7 @@ describe("InfoPanel game loading and cancellation", () => {
       gameOrigin: { ...ownerOrigin, file: twoGames, gameNumber: 1 },
     };
     mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.countPgnGames.mockResolvedValue(1);
     jotaiStore.set(tabsAtom, [owner, siblingOnLast]);
     jotaiStore.set(activeTabAtom, tabAId);
     await act(async () => root.render(renderPanel()));
@@ -2247,6 +2253,7 @@ describe("InfoPanel game loading and cancellation", () => {
     const ownerOrigin = tabA.gameOrigin;
     if (ownerOrigin.kind !== "file") throw new Error("Test tab must be file-backed");
     let resolveDelete!: () => void;
+    mocks.countPgnGames.mockResolvedValue(4);
     mocks.deleteGame.mockReturnValueOnce(
       new Promise<void>((resolve) => {
         resolveDelete = resolve;
@@ -2278,7 +2285,7 @@ describe("InfoPanel game loading and cancellation", () => {
     expect(getFileFreshness(openedDuringDeleteId)).toMatchObject({ state: "unverified" });
   });
 
-  test("successful delete does not shift a same-file sibling whose count changed while pending", async () => {
+  test("successful delete shifts a same-file sibling whose count changed while pending", async () => {
     const ownerOrigin = tabA.gameOrigin;
     if (ownerOrigin.kind !== "file") throw new Error("Test tab must be file-backed");
     const siblingId = "77777777-7777-4777-8777-777777777777";
@@ -2288,6 +2295,7 @@ describe("InfoPanel game loading and cancellation", () => {
       gameOrigin: { ...ownerOrigin, gameNumber: 3 },
     };
     let resolveDelete!: () => void;
+    mocks.countPgnGames.mockResolvedValue(4);
     mocks.deleteGame.mockReturnValueOnce(
       new Promise<void>((resolve) => {
         resolveDelete = resolve;
@@ -2316,10 +2324,10 @@ describe("InfoPanel game loading and cancellation", () => {
     });
 
     const updatedSibling = jotaiStore.get(tabsAtom).find((tab) => tab.value === siblingId);
-    expect(updatedSibling?.gameOrigin).toMatchObject({ gameNumber: 3, file: { numGames: 6 } });
+    expect(updatedSibling?.gameOrigin).toMatchObject({ gameNumber: 2, file: { numGames: 4 } });
   });
 
-  test("successful delete leaves initially stale same-file siblings for freshness reconciliation", async () => {
+  test("successful delete shifts a same-file sibling that held an old count", async () => {
     const ownerOrigin = tabA.gameOrigin;
     if (ownerOrigin.kind !== "file") throw new Error("Test tab must be file-backed");
     const siblingId = "88888888-8888-4888-8888-888888888888";
@@ -2333,13 +2341,14 @@ describe("InfoPanel game loading and cancellation", () => {
       },
     };
     mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.countPgnGames.mockResolvedValue(4);
     jotaiStore.set(tabsAtom, [tabA, sibling, tabB]);
     await act(async () => root.render(renderPanel()));
 
     await primeAndDelete();
 
     const updatedSibling = jotaiStore.get(tabsAtom).find((tab) => tab.value === siblingId);
-    expect(updatedSibling?.gameOrigin).toMatchObject({ gameNumber: 3, file: { numGames: 4 } });
+    expect(updatedSibling?.gameOrigin).toMatchObject({ gameNumber: 2, file: { numGames: 4 } });
     expect(getFileFreshness(siblingId)).toMatchObject({ state: "unverified" });
   });
 

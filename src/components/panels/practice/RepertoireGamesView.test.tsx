@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   readGame: vi.fn(),
   applyPgnBatch: vi.fn(),
   deleteGame: vi.fn(),
+  countPgnGames: vi.fn(),
   setGameSection: vi.fn(),
   setGameNames: vi.fn(),
   notify: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
       readGame: mocks.readGame,
       applyPgnBatch: mocks.applyPgnBatch,
       deleteGame: mocks.deleteGame,
+      countPgnGames: mocks.countPgnGames,
       setGameSection: mocks.setGameSection,
       setGameNames: mocks.setGameNames,
     },
@@ -254,6 +256,7 @@ test("no row carries a reason when the file has no tree", async () => {
 });
 
 test("three selected games are deleted in one batch after a confirmation naming the count", async () => {
+  mocks.countPgnGames.mockResolvedValueOnce(1);
   await render();
   await act(async () => checkbox(0).click());
   await act(async () => {
@@ -288,6 +291,7 @@ test("a game over the read limit cannot be selected; an unreadable game can be d
       start + offset === 1 ? { ...stamped(1), pgn: "1. e4 {" } : stamped(start + offset),
     ),
   );
+  mocks.countPgnGames.mockResolvedValueOnce(3);
   await render();
   expect(checkbox(3).disabled).toBe(true);
   expect(checkbox(1).disabled).toBe(false);

@@ -17,7 +17,12 @@ import { IconAction } from "@/components/common/IconAction";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { tabsAtom } from "@/state/atoms";
 import { formatNumber } from "@/utils/format";
-import { getTabGameNumber, isFileBackedTab, type FileBackedTab } from "@/utils/tabs";
+import {
+  getTabGameNumber,
+  isFileBackedTab,
+  withFileGameCount,
+  type FileBackedTab,
+} from "@/utils/tabs";
 import GameSelector, { type DeleteGameSnapshot, type GameSelectorRow } from "./GameSelector";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -75,24 +80,9 @@ export default function GameSelectorAccordion({
     return isFileBackedTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === key;
   }
 
-  function withFileCount(
-    tab: FileBackedTab,
-    numGames: number,
-    gameNumber = tab.gameOrigin.gameNumber,
-  ): FileBackedTab {
-    return {
-      ...tab,
-      gameOrigin: {
-        ...tab.gameOrigin,
-        gameNumber,
-        file: { ...tab.gameOrigin.file, numGames },
-      },
-    };
-  }
-
   function updateFileTabs(
     ownerFileKey: string,
-    updateTab: (tab: FileBackedTab) => FileBackedTab | null,
+    updateTab: (tab: FileBackedTab) => Tab | null,
     ownerCountPrecondition?: { id: string; count: number },
   ): FileTabUpdateResult {
     let matched = false;
@@ -130,7 +120,7 @@ export default function GameSelectorAccordion({
         if (tab.value !== ownerId || tab.gameOrigin.file.numGames !== ownerCountPrecondition) {
           return null;
         }
-        return withFileCount(tab, numGames);
+        return withFileGameCount(tab, ownerFileKey, numGames);
       },
       { id: ownerId, count: ownerCountPrecondition },
     );
@@ -187,7 +177,7 @@ export default function GameSelectorAccordion({
           ) {
             return null;
           }
-          return withFileCount(tab, numGames);
+          return withFileGameCount(tab, ownerFileKey, numGames);
         },
         { id: ownerId, count: ownerCountPrecondition },
       );
@@ -265,13 +255,11 @@ export default function GameSelectorAccordion({
     const outcome = await deleteFileGames({
       handle: filePath,
       snapshots: [{ index, stamp, revision }],
-      originalCount,
       setTabs,
       getTabs: () => jotaiStore.get(tabsAtom),
       unavailableMessage: t("FileFreshness.GameNoLongerInFile", {
         context: repertoire ? "chapter" : undefined,
       }),
-      optimisticOwner: ownerId,
       prepare: () => {
         const optimistic = updateOwnerCount(ownerId, fileKey, originalCount, predictedCount);
         if (!optimistic.matched) return false;

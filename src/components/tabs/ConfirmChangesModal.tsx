@@ -83,8 +83,7 @@ function ConfirmChangesModal({
   // A failed save's reason belongs to the question it was shown under.
   if (!modalOpen && saveMessage !== null) setSaveMessage(null);
   // Admission needs the workspace's committed tab and its callback, as BoardAnalysis passes them.
-  const updateTabs: UpdateTab =
-    updateTab ?? ((tabId, update, onAdmitted) => updateTabById(setTabs, tabId, update, onAdmitted));
+  const updateTabs: UpdateTab = updateTab ?? ((...update) => updateTabById(setTabs, ...update));
 
   async function save() {
     if (!targetTab || !targetStore) return;
