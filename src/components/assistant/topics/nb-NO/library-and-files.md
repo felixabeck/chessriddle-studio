@@ -2,7 +2,7 @@
 id: library-and-files
 title: Filer og biblioteket
 summary: Sett opp en arbeidsmappe, opprett og organiser PGN-filer, åpne og lagre partier, administrer papirkurven og gjenopprett tidligere versjoner.
-source: dd7600c636782f06
+source: 3228cfddf1d734f0
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) samler PGN-filene i arbeidsområdet ditt (partier, repertoarer, turneringer, oppgaver og andre filer) sammen med partidatabasene dine.
@@ -14,7 +14,7 @@ På [[page:library]]:
 - Bruk søkefeltet {{label:Common.Search}} og rullegardinmenyen {{label:Files.FileType}} til å filtrere etter filtype eller {{label:Library.GamesDatabase}}.
 - Velg en fil for å forhåndsvise partiene i den (forhåndsvisningen kan skjule trekkene med øyeknappen, [[setting:hide-preview-moves]]), åpne den på analysebrettet eller bruke {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} og {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} i forhåndsvisningen av en fil lagrer en identisk kopi av filen, for eksempel et repertoar med alle variantene, der du velger.
-- På Linux og macOS viser {{label:Collections.SearchGames}}, for partier du har lastet ned fra kontoene dine og andre PGN-filer med søkeindeks, de samme partiene i databasevisningen, med filtre og statistikk over spillere og åpninger. Et dobbeltklikk på en slik fil i listen åpner den samme visningen. PGN-filen forblir originalen: endringer du gjør der, lagres i den.
+- På Linux og macOS viser {{label:Collections.SearchGames}}, for partier du har lastet ned fra kontoene dine og andre PGN-filer med søkeindeks, de samme partiene i databasevisningen, med filtre og statistikk over spillere og åpninger. Et dobbeltklikk på en slik fil i listen åpner den samme visningen. PGN-filen forblir originalen: endringer du gjør der, lagres i den. Listen til en partifil med søkeindeks begynner med det nyeste partiet; {{label:Files.GameOrder.File}} over listen viser partiene i filens rekkefølge.
 - Dra en PGN-fil eller et enkelt parti til en database for å kopiere det dit. Slipp PGN-filer fra filbehandleren på en database for å importere dem, eller hvor som helst ellers for å åpne dem som brettfaner.
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} oppretter en mappe for databasene dine. Dra databaser og mapper inn i den, eller bruk {{label:Files.Move}}. Mappene er ekte mapper i databasemappen din. Nedlastede partier til en motstander havner i {{label:Library.Folders.Opponents}}. Dine egne nettpartier havner i {{label:Library.Folders.OnlineGames}}: på Windows i databasemappen din, på Linux og macOS som PGN-filer blant filene dine. Du kan flytte partiene hvor du vil.
 

@@ -337,6 +337,7 @@ type NativeReadCommandName =
     | "listLinkedCollections"
     | "resolveLinkedGame"
     | "collectionForDatabase"
+    | "linkedGamesNewestFirst"
     | "scoresheetRead"
     | "scoresheetReadPhotos"
     | "coachReadPosition"
@@ -408,6 +409,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     listLinkedCollections: 1,
     resolveLinkedGame: 3,
     collectionForDatabase: 1,
+    linkedGamesNewestFirst: 1,
     scoresheetRead: 1,
     scoresheetReadPhotos: 1,
     coachReadPosition: 1,

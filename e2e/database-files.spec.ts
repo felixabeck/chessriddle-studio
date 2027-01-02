@@ -2410,6 +2410,141 @@ for (const surface of [
         });
     });
 
+    test(`database-files: a games file lists its newest game first with its details at ${surface.name}`, async ({
+        page,
+        mockScenario,
+        capture,
+        assertNoHorizontalOverflow,
+        assertAccessible,
+    }) => {
+        await page.addInitScript(
+            (scale) => localStorage.setItem("font-size", scale),
+            surface.scale,
+        );
+        await page.setViewportSize({ width: surface.width, height: 1000 });
+        const { file: linkedFile, collection } = linkedLibraryFixture();
+        // The dates follow neither the file's order nor its reverse.
+        const games = [
+            ["GGalileo", "abvox", "2026.12.01", "1-0", "600+5"],
+            ["GGalileo", "Thanishkha22", "2027.01.02", "0-1", "900+10"],
+            ["GGalileo", "mtoc64", "2026.12.06", "1/2-1/2", "600+5"],
+            ["einsooraj", "GGalileo", "2026.12.05", "0-1", "180+2"],
+        ].map(([White, Black, Date, Result, TimeControl], index) => {
+            const tags = { Event: "rated game", White, Black, Date, Result, TimeControl };
+            const pgn = `${Object.entries(tags)
+                .map(([tag, value]) => `[${tag} "${value}"]`)
+                .join("\n")}\n\n1. e4 e5 ${Result}`;
+            return {
+                game: {
+                    pgn,
+                    stamp: String(index + 1).repeat(64),
+                    revision: collection.generation,
+                    present: true,
+                },
+                tokens: [
+                    ...Object.entries(tags).map(([tag, value]) => ({
+                        type: "Header",
+                        value: { tag, value },
+                    })),
+                    { type: "San", value: "e4" },
+                    { type: "San", value: "e5" },
+                    { type: "Outcome", value: Result },
+                ],
+            };
+        });
+        const file = { ...linkedFile, name: "GGalileo (Lichess)", gameCount: games.length };
+        const pgnGames = games.map(({ game }) => game);
+        await mockScenario({
+            commands: {
+                ...filesWorkspaceCommands([[file]], gameOpeningCommands),
+                list_workspace_databases: { result: { entries: [], unread: [] } },
+                linked_collections_supported: { result: true },
+                list_linked_collections: { result: [collection] },
+                collection_for_database: { result: collection },
+                linked_games_newest_first: { result: [1, 2, 3, 0] },
+                read_games: { pgnGames },
+                read_game: { pgnGames },
+                lex_pgn: {
+                    pgnTokens: Object.fromEntries(
+                        games.map(({ game, tokens }) => [game.pgn, tokens]),
+                    ),
+                },
+            },
+        });
+        await page.goto("/library");
+        await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+        await selectFilesTreeRow(page, file.name);
+        const detail = page.locator("[data-linked-collection]");
+        const rows = detail.locator("[data-line-index]");
+        const order = () =>
+            rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-line-index")));
+        await expect.poll(order).toEqual(["1", "2", "3", "0"]);
+        const newest = rows.first();
+        await expect(newest).toContainText("Thanishkha22");
+        await expect(newest.getByRole("button")).toHaveAttribute("aria-current", "true");
+        const wide = surface.name === "desktop";
+        for (const text of ["0-1", "15+10", "2027.01.02"])
+            await expect(newest.getByText(text, { exact: true })).toBeVisible({ visible: wide });
+        const choice = detail.getByRole("radiogroup", { name: "Order of the games" });
+        await choice.evaluate((element) => element.scrollIntoView({ block: "nearest" }));
+        await assertNothingClipped(choice, { mode: "reachable" });
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+        await capture(`library-newest-first-${surface.name}`);
+        await expect(page).toHaveScreenshot(`library-newest-first-${surface.name}.png`, {
+            fullPage: true,
+        });
+
+        if (wide) {
+            // The details give way one after the other, and the date goes last.
+            const list = detail.getByRole("list", { name: "Games", exact: true });
+            for (const [width, visible] of [
+                ["24rem", ["0-1", "2027.01.02"]],
+                ["18rem", ["2027.01.02"]],
+                ["15rem", []],
+            ] as const) {
+                await list.evaluate((element, value) => (element.style.width = value), width);
+                for (const text of ["0-1", "15+10", "2027.01.02"])
+                    await expect(newest.getByText(text, { exact: true })).toBeVisible({
+                        visible: (visible as readonly string[]).includes(text),
+                    });
+            }
+            await list.evaluate((element) => (element.style.width = "100%"));
+        }
+
+        await choice.getByText("File order", { exact: true }).click();
+        await expect.poll(order).toEqual(["0", "1", "2", "3"]);
+        // The previewed game stays.
+        await expect(rows.nth(1).getByRole("button")).toHaveAttribute("aria-current", "true");
+        // Selecting a file reads its order once and does not list the Library again.
+        const calls = await page.evaluate(() =>
+            window.__E2E_TAURI__.invocations().map((call) => call.command),
+        );
+        for (const command of ["linked_games_newest_first", "list_file_workspace"])
+            expect(calls.filter((call) => call === command)).toHaveLength(1);
+
+        // A row opens the game it names, not the one at its place in the list.
+        await choice.getByText("Newest first", { exact: true }).click();
+        await expect.poll(order).toEqual(["1", "2", "3", "0"]);
+        const third = rows.nth(2);
+        await expect(third.getByText("4", { exact: true })).toBeVisible();
+        await third.getByText("einsooraj - GGalileo", { exact: true }).click();
+        await expect(third.getByRole("button")).toHaveAttribute("aria-current", "true");
+        await expect
+            .poll(() =>
+                page.evaluate(
+                    () =>
+                        window.__E2E_TAURI__
+                            .invocations()
+                            .findLast((call) => call.command === "read_games")?.args,
+                ),
+            )
+            .toMatchObject({ start: 3, end: 3 });
+        await third.getByText("einsooraj - GGalileo", { exact: true }).dblclick();
+        await expect(page).toHaveURL("/");
+        expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({ gameNumber: 3 });
+    });
+
     for (const status of ["missing", "unavailable"] as const) {
         test(`database-files: linked ${status} recovery is reachable at ${surface.name}`, async ({
             page,

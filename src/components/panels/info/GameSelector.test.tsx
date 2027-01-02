@@ -90,6 +90,7 @@ vi.mock("@mantine/core", () => ({
       {children}
     </button>
   ),
+  Checkbox: ({ size: _size, ml: _ml, ...props }: any) => <input type="checkbox" {...props} />,
   Group: ({ children, ...props }: any) => <div {...props}>{children}</div>,
   Loader: () => null,
   Modal: ({ opened, title, children }: any) =>
@@ -1049,7 +1050,14 @@ test("a header parse failure keeps sibling rows and marks the failed games unrea
   const generic = new Error("Headers failed");
   mocks.readGames.mockResolvedValueOnce([firstGame, secondGame, firstGame]);
   mocks.parsePGN
-    .mockResolvedValueOnce({ headers: { event: "Readable name" } })
+    .mockResolvedValueOnce({
+      headers: {
+        event: "Readable name",
+        date: "2027.01.02",
+        result: "0-1",
+        time_control: "900+10",
+      },
+    })
     .mockRejectedValueOnce(invalidInput)
     .mockRejectedValueOnce(generic);
   let observed!: ReturnType<typeof renderPageLoader>;
@@ -1061,6 +1069,7 @@ test("a header parse failure keeps sibling rows and marks the failed games unrea
   expect(observed.games.get(0)).toEqual({
     name: "Readable name",
     identity: { stamp: "stamp-first", revision: "revision-first" },
+    details: { date: "2027.01.02", result: "0-1", time_control: "900+10" },
   });
   expect(observed.games.get(1)).toEqual({
     name: translation.t("Files.GameUnreadable"),
@@ -2364,4 +2373,101 @@ test("a filtered list reads, sizes and reveals its games by their place in the f
   expect(mocks.getOffsetForIndex).toHaveBeenLastCalledWith(1, "auto");
   // Row 2 is game 61: the heading of game 2 takes no space there.
   expect(mocks.estimateSize(2)).toBe(30);
+});
+
+test("an ordered list shows its games in that order and reads them in runs of the file", async () => {
+  mocks.visibleIndices = [0, 1, 2, 3];
+  mocks.readGames.mockImplementation(async (_path, start: number, end: number) =>
+    Array.from({ length: end - start + 1 }, () => firstGame),
+  );
+  await act(async () =>
+    root.render(
+      <GameSelector
+        games={new Map()}
+        setGames={vi.fn()}
+        setPage={vi.fn()}
+        total={100}
+        shown={[99, 98, 40, 97]}
+        path={path}
+        activePage={99}
+      />,
+    ),
+  );
+  expect(
+    [...host.querySelectorAll("[data-line-index]")].map((row) =>
+      row.getAttribute("data-line-index"),
+    ),
+  ).toEqual(["99", "98", "40", "97"]);
+  const reads = new Set(
+    mocks.readGames.mock.calls.map(([, start, end]) => `${String(start)}-${String(end)}`),
+  );
+  expect(reads).toEqual(new Set(["40-40", "97-99"]));
+});
+
+test("Shift+click selects what stands between two rows of an ordered list", async () => {
+  mocks.visibleIndices = [0, 1, 2, 3];
+  const identity = { stamp: "s", revision: "r" };
+  const order = [9, 2, 7, 5];
+  await act(async () =>
+    root.render(
+      <GameSelector
+        games={new Map(order.map((index) => [index, { name: `Game ${index}`, identity }]))}
+        setGames={vi.fn()}
+        setPage={vi.fn()}
+        total={10}
+        shown={order}
+        path={path}
+        activePage={0}
+        selectable
+      />,
+    ),
+  );
+  const click = (index: number, shiftKey: boolean) =>
+    act(async () =>
+      host
+        .querySelector(`[data-line-index="${index}"] [role="button"]`)!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: !shiftKey, shiftKey })),
+    );
+  await click(9, false);
+  await click(7, true);
+  const selected = [...host.querySelectorAll("[data-line-index]")]
+    .filter((row) => row.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked)
+    .map((row) => row.getAttribute("data-line-index"));
+  expect(selected).toEqual(["9", "2", "7"]);
+});
+
+test("details show the result, the time control and the known part of the date, when asked for", async () => {
+  mocks.visibleIndices = [0, 1];
+  const games = new Map<number, GameSelectorRow>([
+    [
+      0,
+      { name: "A - B", details: { date: "2027.01.02", result: "1/2-1/2", time_control: "900+10" } },
+    ],
+    [1, { name: "C - D", details: { date: "2026.??.??", result: "*" } }],
+  ]);
+  const render = (showDetails: boolean) =>
+    act(async () =>
+      root.render(
+        <GameSelector
+          games={games}
+          setGames={vi.fn()}
+          setPage={vi.fn()}
+          total={2}
+          path={path}
+          activePage={0}
+          showDetails={showDetails}
+        />,
+      ),
+    );
+  const cells = () =>
+    [...host.querySelectorAll(`.${classes.details}`)].map((details) =>
+      [...details.children].map((cell) => cell.textContent),
+    );
+  await render(true);
+  expect(cells()).toEqual([
+    ["½-½", "15+10", "2027.01.02"],
+    ["", "", "2026"],
+  ]);
+  await render(false);
+  expect(cells()).toEqual([]);
 });

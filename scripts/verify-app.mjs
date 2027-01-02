@@ -4047,6 +4047,17 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
       ),
     { timeoutMs: FILES_PROBE_TIMEOUT_MS },
   );
+  // Both games have one date, so the one added last is the newest: not the file's order.
+  const listedOrder = await waitFor(
+    "the linked collection's game list, newest first",
+    () =>
+      session.execute(
+        `const rows = [...document.querySelectorAll('[data-linked-collection] [data-line-index]')];
+         return rows.length === 2 && rows.every((row) => row.textContent.includes('2026.10.01')) && rows.map((row) => row.dataset.lineIndex).join();`,
+      ),
+    { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+  );
+  check(listedOrder === "1,0", "linked Library list shows the newest game first", listedOrder);
   await openLibraryDetailMenu(session);
   const replacePlayer = await reachableStableCoordinates(
     session,

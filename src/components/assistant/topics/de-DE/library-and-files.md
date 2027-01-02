@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dateien und die Bibliothek
 summary: Workspace-Ordner einrichten, PGN-Dateien erstellen und ordnen, Partien öffnen und speichern, den Papierkorb verwalten sowie frühere Versionen wiederherstellen.
-source: dd7600c636782f06
+source: 3228cfddf1d734f0
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) führt deine Workspace-PGN-Dateien (Partien, Repertoires, Turniere, Puzzles und sonstige Dateien) mit deinen Partiedatenbanken zusammen.
@@ -14,7 +14,7 @@ In [[page:library]]:
 - Nutze das Eingabefeld {{label:Common.Search}} und das Auswahlmenü {{label:Files.FileType}}, um nach Dateityp oder {{label:Library.GamesDatabase}} zu filtern.
 - Wähle eine Datei aus, um eine Vorschau ihrer Partien anzuzeigen (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]), sie auf dem Analysebrett zu öffnen oder {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} und {{label:Common.Delete}} zu verwenden.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} in der Vorschau einer Datei speichert eine identische Kopie der Datei, zum Beispiel ein Repertoire mit allen Varianten, an einem Ort deiner Wahl.
-- Unter Linux und macOS zeigt {{label:Collections.SearchGames}} bei Partien, die du von deinen Konten heruntergeladen hast, und anderen PGN-Dateien mit Suchindex dieselben Partien in der Datenbankansicht, mit Filtern und Statistiken zu Spielern und Eröffnungen. Ein Doppelklick auf eine solche Datei in der Liste öffnet dieselbe Ansicht. Die PGN-Datei bleibt das Original: Änderungen, die du dort machst, werden in ihr gespeichert.
+- Unter Linux und macOS zeigt {{label:Collections.SearchGames}} bei Partien, die du von deinen Konten heruntergeladen hast, und anderen PGN-Dateien mit Suchindex dieselben Partien in der Datenbankansicht, mit Filtern und Statistiken zu Spielern und Eröffnungen. Ein Doppelklick auf eine solche Datei in der Liste öffnet dieselbe Ansicht. Die PGN-Datei bleibt das Original: Änderungen, die du dort machst, werden in ihr gespeichert. Die Liste einer Partiendatei mit Suchindex beginnt mit der neuesten Partie; {{label:Files.GameOrder.File}} über der Liste zeigt die Partien in der Reihenfolge der Datei.
 - Ziehe eine PGN-Datei oder eine einzelne Partie auf eine Datenbank, um sie dorthin zu kopieren. Lege PGN-Dateien aus dem Dateimanager auf einer Datenbank ab, um sie zu importieren, oder an einer anderen Stelle, um sie als Brett-Tabs zu öffnen.
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} legt einen Ordner für deine Datenbanken an. Ziehe Datenbanken und Ordner hinein oder nutze {{label:Files.Move}}. Die Ordner sind echte Ordner in deinem Datenbank-Ordner. Heruntergeladene Partien eines Gegners landen in {{label:Library.Folders.Opponents}}. Deine eigenen Online-Partien landen in {{label:Library.Folders.OnlineGames}}: unter Windows in deinem Datenbank-Ordner, unter Linux und macOS als PGN-Dateien bei deinen Dateien. Du kannst die Partien beliebig verschieben.
 

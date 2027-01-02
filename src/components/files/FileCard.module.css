@@ -15,3 +15,9 @@
 .namedPositions {
   overflow-y: auto;
 }
+
+/* The order of the list below it. It never shrinks, like the action row. */
+.order {
+  flex-shrink: 0;
+  align-self: flex-end;
+}

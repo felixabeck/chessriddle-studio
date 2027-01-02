@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } 
 import i18n, { initializeI18n } from "@/i18n";
 import german from "@/translation/de-DE.json";
 import { tabsAtom } from "@/state/atoms";
+import type { CollectionDescriptor } from "@/bindings";
 import { chooseLibraryMenuItem, libraryMenuItems, openLibraryMenuItem } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -39,7 +40,10 @@ const mocks = vi.hoisted(() => ({
   fileRevision: vi.fn(),
   setFileTrainingPaused: vi.fn(),
   markFileTabsFreshness: vi.fn(),
+  newestFirst: vi.fn(),
+  cardOrder: undefined as unknown,
 }));
+vi.mock("@/components/library/useNewestFirst", () => ({ useNewestFirst: mocks.newestFirst }));
 vi.mock("@/state/fileStructureEffects", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/fileStructureEffects")>()),
   markFileTabsFreshness: mocks.markFileTabsFreshness,
@@ -80,15 +84,30 @@ vi.mock("../tabs/CombineRepertoireModal", () => ({
   },
 }));
 vi.mock("./FileCard", () => ({
-  default: ({ training }: { training?: (fullWidth: boolean) => ReactNode }) => (
-    <div data-testid="file-card">{training?.(false)}</div>
-  ),
+  default: ({
+    training,
+    newestFirst,
+  }: {
+    training?: (fullWidth: boolean) => ReactNode;
+    newestFirst?: unknown;
+  }) => {
+    mocks.cardOrder = newestFirst;
+    return <div data-testid="file-card">{training?.(false)}</div>;
+  },
 }));
 vi.mock("@/components/library/VersionHistoryModal", () => ({ default: () => null }));
 
 import { FileWorkspaceDetail } from "./FileWorkspaceDetail";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
 installMatchMediaStub();
 
 function file(id: string, type: FileMetadata["metadata"]["type"], extra = {}): FileMetadata {
@@ -754,4 +773,41 @@ test("the top folder of own online games has its German name in the details and 
   } finally {
     await i18n.changeLanguage("en-US");
   }
+});
+
+test.each([
+  ["game", "ready", true],
+  ["repertoire", "ready", false],
+  ["tournament", "ready", false],
+  ["game", "preservedOriginal", false],
+] as const)("a linked %s file that is %s is listed by date: %s", async (type, status, byDate) => {
+  mocks.newestFirst.mockImplementation((linked: unknown) => (linked ? [1, 0] : undefined));
+  const selected = file("Linked", type);
+  const collection: CollectionDescriptor = {
+    id: "collection",
+    name: selected.name,
+    file: selected.handle,
+    database: { id: { id: "index" }, kind: "database" },
+    account: null,
+    status,
+    generation: "g1",
+    omitted: 0,
+    retiredDatabase: null,
+    fetchSinceMs: null,
+  };
+  const files = {
+    selected,
+    data: [selected],
+    workspace: folder("Library", []).handle,
+  } as unknown as FileWorkspace;
+  await act(async () => {
+    root.render(
+      <Provider store={createStore()}>
+        <MantineProvider env="test">
+          <FileWorkspaceDetail files={files} collection={collection} />
+        </MantineProvider>
+      </Provider>,
+    );
+  });
+  expect(mocks.cardOrder).toEqual(byDate ? [1, 0] : undefined);
 });

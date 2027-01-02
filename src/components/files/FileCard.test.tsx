@@ -10,7 +10,7 @@ import { createStore, getDefaultStore, Provider } from "jotai";
 import { recordFileWrite } from "@/platform/fileWrites";
 import { moveNotationTypeAtom, tabsAtom } from "@/state/atoms";
 import { createTreeStore } from "@/state/store/tree";
-import { libraryGamePositionAtom } from "@/components/library/memory";
+import { libraryGameOrderAtom, libraryGamePositionAtom } from "@/components/library/memory";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import * as openFileModule from "@/utils/openFile";
 import i18n, { initializeI18n } from "@/i18n";
@@ -40,7 +40,12 @@ const mocks = vi.hoisted(() => ({
   selector: undefined as
     | Pick<
         React.ComponentProps<typeof import("../panels/info/GameSelector").default>,
-        "renamable" | "editableSections" | "onFileChanged"
+        | "renamable"
+        | "editableSections"
+        | "onFileChanged"
+        | "shown"
+        | "revealActivePage"
+        | "showDetails"
       >
     | undefined,
   markFileTabsFreshness: vi.fn(),
@@ -241,6 +246,8 @@ describe("FileCard", () => {
     localStorage.clear();
     getDefaultStore().set(tabsAtom, []);
     getDefaultStore().set(libraryGamePositionAtom, null);
+    getDefaultStore().set(libraryGameOrderAtom, "newest");
+    mocks.selector = undefined;
     mocks.actualSelector = false;
     mocks.onMoveLines = undefined;
     mocks.games = undefined;
@@ -1164,6 +1171,102 @@ describe("FileCard", () => {
         headers: expect.objectContaining({ event: "Fresh from disk" }),
       }),
     );
+  });
+
+  describe("newest first", () => {
+    const reads = () => mocks.readGames.mock.calls.map(([, start, end]) => [start, end]);
+    const orderSwitch = (value: string) =>
+      container.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`);
+
+    test("lists the games by date and previews the newest", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame("preview")]);
+      await renderWithMantine(
+        <FileCard selected={sampleFileA} newestFirst={[3, 4, 1, 0, 2]} />,
+        root,
+      );
+      expect(mocks.selector?.shown).toEqual([3, 4, 1, 0, 2]);
+      expect(reads()).toEqual([[3, 3]]);
+      expect(orderSwitch("newest")!.checked).toBe(true);
+    });
+
+    test("waits for the order instead of showing the file's first game", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame("preview")]);
+      await renderWithMantine(<FileCard selected={sampleFileA} newestFirst={null} />, root);
+      expect(mocks.selector).toBeUndefined();
+      expect(mocks.readGames).not.toHaveBeenCalled();
+      expect(openButton().disabled).toBe(true);
+      expect(container.querySelector('[role="status"]')?.textContent).toBe("Common.Loading");
+
+      await renderWithMantine(
+        <FileCard selected={sampleFileA} newestFirst={[4, 3, 2, 1, 0]} />,
+        root,
+      );
+      expect(reads()).toEqual([[4, 4]]);
+      expect(openButton().disabled).toBe(false);
+    });
+
+    test("File order keeps the previewed game, starts at the top and is remembered", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame("preview")]);
+      await renderWithMantine(
+        <FileCard selected={sampleFileA} newestFirst={[3, 4, 1, 0, 2]} />,
+        root,
+      );
+      expect(mocks.selector?.revealActivePage).toBe(true);
+      await act(async () => orderSwitch("file")!.click());
+      expect(mocks.selector?.shown).toBeUndefined();
+      expect(mocks.selector?.revealActivePage).toBe(false);
+      expect(reads()).toEqual([[3, 3]]);
+      expect(getDefaultStore().get(libraryGamePositionAtom)?.index).toBe(3);
+      expect(localStorage.getItem("library-game-order")).toBe('"file"');
+
+      // In file order there is nothing to wait for.
+      await renderWithMantine(
+        <FileCard key="again" selected={sampleFileA} newestFirst={null} />,
+        root,
+      );
+      expect(container.querySelector('[role="status"]')).toBeNull();
+    });
+
+    test("a picked game is read while the order is still on its way", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame("preview")]);
+      const key = fileWorkspaceKey(sampleFileA.handle);
+      getDefaultStore().set(libraryGamePositionAtom, { key, index: 2 });
+      await renderWithMantine(<FileCard selected={sampleFileA} newestFirst={null} />, root);
+      expect(reads()).toEqual([[2, 2]]);
+      expect(openButton().disabled).toBe(false);
+    });
+
+    test("File order chosen before the order arrived picks no game", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame("preview")]);
+      await renderWithMantine(<FileCard selected={sampleFileA} newestFirst={null} />, root);
+      await act(async () => orderSwitch("file")!.click());
+      expect(getDefaultStore().get(libraryGamePositionAtom)).toBeNull();
+      expect(reads()).toEqual([[0, 0]]);
+    });
+
+    test("one game needs no switch, and a repertoire's chapters show no details", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame("preview")]);
+      await renderWithMantine(
+        <FileCard selected={{ ...sampleFileA, numGames: 1 }} newestFirst={[0]} />,
+        root,
+      );
+      expect(orderSwitch("newest")).toBeNull();
+      expect(mocks.selector?.showDetails).toBe(true);
+      const repertoire: FileMetadata = {
+        ...sampleFileB,
+        metadata: { type: "repertoire", tags: [] },
+      };
+      await renderWithMantine(<FileCard key="repertoire" selected={repertoire} />, root);
+      expect(mocks.selector?.showDetails).toBe(false);
+    });
+
+    test("a file without an order keeps the file's and offers no switch", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame("preview")]);
+      await renderWithMantine(<FileCard selected={sampleFileA} />, root);
+      expect(mocks.selector?.shown).toBeUndefined();
+      expect(orderSwitch("newest")).toBeNull();
+      expect(reads()).toEqual([[0, 0]]);
+    });
   });
 
   function openButton() {

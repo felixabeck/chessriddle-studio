@@ -2,7 +2,7 @@
 id: library-and-files
 title: ファイルとライブラリ
 summary: 作業フォルダーを設定し、PGN ファイルを作成・整理し、対局を開いて保存し、ごみ箱を管理し、以前のバージョンを復元します。
-source: dd7600c636782f06
+source: 3228cfddf1d734f0
 ---
 
 [[page:library]]（{{label:SideBar.Library}}）には、作業フォルダーの PGN ファイル（対局、レパートリー、大会、パズル、その他のファイル）と対局データベースがまとまっています。
@@ -14,7 +14,7 @@ source: dd7600c636782f06
 - 「{{label:Common.Search}}」の入力欄と「{{label:Files.FileType}}」のドロップダウンで、ファイルの種類や「{{label:Library.GamesDatabase}}」に絞り込みます。
 - ファイルを選ぶと対局をプレビューでき（目のボタン、[[setting:hide-preview-moves]] で手を隠せます）、分析盤で開けます。{{label:Board.Action.More}}（⋯）-> {{label:Files.Rename}}、{{label:Files.Move}}、{{label:Common.Delete}} も使えます。
 - ファイルのプレビューの {{label:Board.Action.More}}（⋯）-> {{label:Databases.Settings.ExportPGN}} は、すべての変化を含むレパートリーなど、ファイルとまったく同じコピーを選んだ場所に保存します。
-- Linux と macOS では、アカウントからダウンロードした対局や、検索用索引のあるほかの PGN ファイルでは、「{{label:Collections.SearchGames}}」で同じ対局をデータベース画面に表示し、フィルターやプレイヤーとオープニングの統計を使えます。一覧でこのようなファイルをダブルクリックしても、同じ画面が開きます。元のデータは PGN ファイルのままで、そこでの変更はファイルに保存されます。
+- Linux と macOS では、アカウントからダウンロードした対局や、検索用索引のあるほかの PGN ファイルでは、「{{label:Collections.SearchGames}}」で同じ対局をデータベース画面に表示し、フィルターやプレイヤーとオープニングの統計を使えます。一覧でこのようなファイルをダブルクリックしても、同じ画面が開きます。元のデータは PGN ファイルのままで、そこでの変更はファイルに保存されます。検索用索引のある対局ファイルの一覧は、最も新しい対局から始まります。一覧の上の「{{label:Files.GameOrder.File}}」を選ぶと、ファイル内の順序で表示されます。
 - PGN ファイルまたは 1 つの対局をデータベースにドラッグするとコピーします。ファイルマネージャーから PGN ファイルをデータベースにドロップするとインポートし、ほかの場所にドロップすると盤のタブとして開きます。
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} は、データベース用のフォルダーを作成します。データベースやフォルダーをその中にドラッグするか、「{{label:Files.Move}}」を使います。これらは、データベースフォルダーの中の実際のフォルダーです。ダウンロードした対戦相手の対局は「{{label:Library.Folders.Opponents}}」に入ります。自分のオンライン対局は「{{label:Library.Folders.OnlineGames}}」に入ります。Windows ではデータベースフォルダーの中に、Linux と macOS では自分のファイルの中に PGN ファイルとして保存されます。対局はどこにでも移動できます。
 

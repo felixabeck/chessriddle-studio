@@ -69,6 +69,51 @@
   }
 }
 
+/* The details give way to the players' names: first the time control, then the result, then the
+   date. The widths are in rem, so they grow with the font scale. */
+.detailed {
+  container-type: inline-size;
+}
+
+.details {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.result {
+  width: 2.25rem;
+}
+
+.timeControl {
+  width: 4.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.date {
+  width: 4.75rem;
+  text-align: right;
+}
+
+@container (max-width: 28rem) {
+  .timeControl {
+    display: none;
+  }
+}
+
+@container (max-width: 21rem) {
+  .result {
+    display: none;
+  }
+}
+
+@container (max-width: 16rem) {
+  .details {
+    display: none;
+  }
+}
+
 .dragPreview {
   position: fixed;
   z-index: 1000;

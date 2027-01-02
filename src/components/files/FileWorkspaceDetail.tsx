@@ -27,6 +27,7 @@ import {
   useLinkedCollectionMenu,
 } from "@/components/library/LinkedCollection";
 import type { LibraryFile } from "@/components/library/libraryData";
+import { type NewestFirst, useNewestFirst } from "@/components/library/useNewestFirst";
 import { versionNameStamp } from "@/components/library/versionTime";
 import VersionHistoryModal from "@/components/library/VersionHistoryModal";
 import { useFilePauseState } from "@/components/library/TrainingPauseLabel";
@@ -112,12 +113,18 @@ function LinkedFileDetail({
   const linked = useLinkedCollection(collection);
   const { groups, dialogs } = useLinkedCollectionMenu(linked, file.name);
   const preserved = linked.current.status === "preservedOriginal";
+  // The order of a repertoire's chapters, a tournament's rounds or a puzzle set is its own.
+  const newestFirst = useNewestFirst(
+    file.metadata.type === "game" && !preserved ? linked : null,
+    file.name,
+  );
   return (
     <>
       <FileDetail
         files={files}
         file={file}
         linkedId={preserved ? undefined : collection.id}
+        newestFirst={newestFirst}
         pending={linked.pending}
         groups={preserved ? [] : groups}
         notices={
@@ -144,6 +151,7 @@ function FileDetail({
   files,
   file,
   linkedId,
+  newestFirst,
   pending,
   groups = [],
   notices,
@@ -152,6 +160,7 @@ function FileDetail({
   files: FileWorkspace;
   file: FileMetadata;
   linkedId?: string;
+  newestFirst?: NewestFirst;
   pending?: boolean;
   groups?: LibraryMenuGroup[];
   notices?: ReactNode;
@@ -336,6 +345,7 @@ function FileDetail({
           key={`file:${fileWorkspaceKey(file.handle)}`}
           selected={file}
           actions={actions}
+          newestFirst={newestFirst}
           training={
             repertoire
               ? (fullWidth) => (

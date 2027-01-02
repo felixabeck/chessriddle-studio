@@ -2,7 +2,7 @@
 id: library-and-files
 title: 文件与资料库
 summary: 设置工作区文件夹、创建和整理 PGN 文件、打开和保存对局、管理回收站，以及恢复早期版本。
-source: dd7600c636782f06
+source: 3228cfddf1d734f0
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) 将您的工作区 PGN 文件（对局、开局库、赛事、谜题和其他文件）以及棋局数据库集中在一起。
@@ -14,7 +14,7 @@ source: dd7600c636782f06
 - 使用 {{label:Common.Search}} 输入框和 {{label:Files.FileType}} 下拉菜单按文件类型或 {{label:Library.GamesDatabase}} 进行筛选。
 - 选择一个文件以预览其中的对局（预览可用眼睛按钮隐藏着法，[[setting:hide-preview-moves]]）、在分析棋盘上打开，或使用 {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}、{{label:Files.Move}} 和 {{label:Common.Delete}} 操作。
 - 文件预览中的 {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} 会将文件的完全相同的副本（例如包含所有变着的开局库）保存到您选择的位置。
-- 在 Linux 和 macOS 上，对于从您的账户下载的对局以及其他带有搜索索引的 PGN 文件，{{label:Collections.SearchGames}} 会在数据库视图中显示相同的对局，并提供筛选以及棋手和开局统计。在列表中双击此类文件会打开相同的视图。PGN 文件仍是原始文件：您在那里所做的更改会保存到该文件中。
+- 在 Linux 和 macOS 上，对于从您的账户下载的对局以及其他带有搜索索引的 PGN 文件，{{label:Collections.SearchGames}} 会在数据库视图中显示相同的对局，并提供筛选以及棋手和开局统计。在列表中双击此类文件会打开相同的视图。PGN 文件仍是原始文件：您在那里所做的更改会保存到该文件中。带有搜索索引的对局文件，其列表从最新的对局开始；列表上方的{{label:Files.GameOrder.File}}会按文件中的顺序显示对局。
 - 将 PGN 文件或单个对局拖到数据库上即可复制。将文件管理器中的 PGN 文件拖放到数据库上可导入它们，拖放到其他任意位置则会在棋盘标签页中打开。
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} 会为你的数据库创建一个文件夹。将数据库和文件夹拖入其中，或使用 {{label:Files.Move}}。这些文件夹是你的数据库文件夹中的真实文件夹。下载的对手对局会放入 {{label:Library.Folders.Opponents}}。你自己的在线对局会放入 {{label:Library.Folders.OnlineGames}}：在 Windows 上位于你的数据库文件夹中，在 Linux 和 macOS 上则作为 PGN 文件放在你的文件中。你可以把这些对局移到任意位置。
 

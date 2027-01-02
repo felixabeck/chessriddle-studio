@@ -818,6 +818,43 @@ mod native_tests {
     }
 
     #[test]
+    fn newest_first_orders_every_game_of_the_file_by_date() {
+        let fixture = Fixture::new();
+        let token = CancellationToken::new();
+        let dated =
+            |white: &str, date: &str| numbered_game(white, "1. e4 e5").replace("2026.10.01", date);
+        // Neither file order nor its reverse, one game without a date, two the index leaves out.
+        let body = [
+            dated("Old", "2026.11.23"),
+            dated("Newest", "2027.01.02"),
+            unindexable_game(None, "left out"),
+            dated("Undated", "????.??.??"),
+            dated("Middle", "2026.12.05"),
+            unindexable_game(None, "left out too"),
+        ]
+        .concat();
+        fixture.create("games", &body, WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        assert_eq!(collection.omitted, 2);
+        let order = |database: &DatabaseHandle| {
+            fixture
+                .service
+                .newest_first(&fixture.state.pgn_path_authority, database, &token)
+                .unwrap()
+        };
+        let database = collection.database.unwrap();
+        assert_eq!(order(&database), Some(vec![1, 4, 0, 3, 5, 2]));
+
+        // A game added to the file outside Studio takes its place by date.
+        let added = format!("{body}{}", dated("Added", "2026.12.31"));
+        std::fs::write(fixture.path("games"), added).unwrap();
+        assert_eq!(order(&database), Some(vec![1, 6, 4, 0, 3, 5, 2]));
+
+        let unlinked = fixture.reference("unlinked", &dated("Other", "2026.01.01"));
+        assert_eq!(order(&unlinked), None);
+    }
+
+    #[test]
     fn a_rebuild_keeps_the_numbers_of_unchanged_and_annotated_games() {
         let fixture = Fixture::new();
         let a = numbered_game("A", "1. e4 e5");

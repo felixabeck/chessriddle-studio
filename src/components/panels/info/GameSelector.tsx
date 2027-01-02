@@ -14,6 +14,7 @@ import { IconAction } from "@/components/common/IconAction";
 import { isBackgroundClick } from "@/utils/openGesture";
 import { gameRowActivation, rowWheelOpen } from "@/components/common/gameOpen";
 import { moveKeyReleasesFocus } from "@/components/common/MoveCell";
+import { displayedDate, displayedResult } from "@/components/databases/databaseColumns";
 import { GameTitle } from "@/components/files/GameTitle";
 import { lineSectionOf } from "@/components/files/lineSection";
 import { lineTitleOf, type LineTitle } from "@/utils/lineTitle";
@@ -31,7 +32,8 @@ import {
   type FileGameSnapshot,
 } from "@/utils/fileGameWrite";
 import { formatNumber } from "@/utils/format";
-import { getGameName } from "@/utils/treeReducer";
+import { timeControlLabel } from "@/utils/timeControl";
+import { type GameHeaders, getGameName } from "@/utils/treeReducer";
 import classes from "./GameSelector.module.css";
 import LineRenameModal from "./LineRenameModal";
 import LineSectionEditor, { type LineMenuTarget } from "./LineSectionEditor";
@@ -63,6 +65,8 @@ export type GameSelectorRow = {
   identity?: Pick<StampedGame, "stamp" | "revision">;
   /** Its `[Training "paused"]` tag leaves the chapter out of automatic training. */
   trainingPaused?: true;
+  /** What tells games of the same players apart; a repertoire's chapters have none. */
+  details?: Pick<GameHeaders, "date" | "result" | "time_control">;
 };
 
 export type DeleteGameSnapshot = FileGameSnapshot;
@@ -92,10 +96,10 @@ function sectionSpacePx(section: string | undefined, index: number) {
   return (index === 0 ? 0 : SECTION_GAP_PX) + (section === "" ? 0 : SECTION_HEADING_PX);
 }
 
-/** The runs of consecutive numbers in `ordered` (ascending), each as its first and last number. */
-function contiguousRanges(ordered: readonly number[]): [number, number][] {
+/** The runs of consecutive numbers in `indices`, each as its first and last number. */
+function contiguousRanges(indices: readonly number[]): [number, number][] {
   const ranges: [number, number][] = [];
-  for (const index of ordered) {
+  for (const index of indices.toSorted((a, b) => a - b)) {
     const last = ranges.at(-1);
     if (last && last[1] + 1 === index) last[1] = index;
     else ranges.push([index, index]);
@@ -126,6 +130,7 @@ export default function GameSelector({
   onTrain,
   maxHeight,
   repertoire = false,
+  showDetails = false,
   activeTitle,
   verifiedRevision,
 }: {
@@ -134,8 +139,9 @@ export default function GameSelector({
   setPage: (v: number) => void;
   total: number;
   /**
-   * Only these games are listed (file indices, ascending); all `total` games when absent. A
-   * filtered list has no section headings, because a section's first line may be filtered out.
+   * Only these games are listed (file indices), in this order; all `total` games in file order when
+   * absent. Such a list has no section headings, because a section's first line may be missing or
+   * stand elsewhere.
    */
   shown?: readonly number[];
   path: FileWorkspaceHandle;
@@ -162,6 +168,8 @@ export default function GameSelector({
   reloadGeneration?: number;
   maxHeight?: string | number;
   repertoire?: boolean;
+  /** Each row also shows the game's result, time control and date, as far as the width allows. */
+  showDetails?: boolean;
   activeTitle?: LineTitle;
   verifiedRevision?: string;
 }) {
@@ -179,7 +187,7 @@ export default function GameSelector({
     setSelected((previous) => (previous.size === 0 ? previous : new Set()));
   }, []);
   // A reload, another revision or another file names other games under the same numbers.
-  // Another filter hides selected rows, and a hidden game must not be deleted with the others.
+  // Another `shown` may hide selected rows, and a hidden game must not be deleted with the others.
   useEffect(clearSelection, [
     clearSelection,
     reloadGeneration,
@@ -238,9 +246,15 @@ export default function GameSelector({
                       ...title,
                       name: title.name ?? "",
                       section: lineSectionOf(headers),
-                      ...(repertoire && isTrainingPaused(headers)
-                        ? { trainingPaused: true as const }
-                        : {}),
+                      ...(repertoire
+                        ? isTrainingPaused(headers) && { trainingPaused: true as const }
+                        : {
+                            details: {
+                              date: headers.date,
+                              result: headers.result,
+                              time_control: headers.time_control,
+                            },
+                          }),
                       identity: game.present ? identity : undefined,
                     },
                   ] as const;
@@ -415,13 +429,11 @@ export default function GameSelector({
       row += 1
     )
       indices.add(snapshot.gameOfRow(row));
-    const ordered = Array.from(indices)
-      .filter((index) => index < total)
-      .sort((a, b) => a - b);
+    const current = Array.from(indices).filter((index) => index < total);
     reloading.current = true;
     const reload = async () => {
       const rows = new Map<number, GameSelectorRow>();
-      for (const [start, end] of contiguousRanges(ordered)) {
+      for (const [start, end] of contiguousRanges(current)) {
         if (controller.signal.aborted) break;
         for (const [index, row] of await loadPage(start, end, { signal: controller.signal }))
           rows.set(index, row);
@@ -464,13 +476,16 @@ export default function GameSelector({
 
   useEffect(() => {
     if (games.size === 0) {
-      void loadMoreRows(0, Math.min(INITIAL_LOAD_ROWS - 1, total - 1));
+      const first = Array.from({ length: Math.min(INITIAL_LOAD_ROWS, rowCount) }, (_, row) =>
+        gameOfRow(row),
+      );
+      for (const [start, end] of contiguousRanges(first)) void loadMoreRows(start, end);
     }
     if (visibleStart >= 0 && visibleEnd >= visibleStart) {
       const visible: number[] = [];
       for (let row = visibleStart; row <= Math.min(visibleEnd, rowCount - 1); row += 1)
         visible.push(gameOfRow(row));
-      // A filtered list's neighbours may be far apart in the file: each run is its own read.
+      // Neighbours in `shown` may be far apart in the file: each run is its own read.
       for (const [start, end] of contiguousRanges(visible)) {
         const unloaded = visible.some(
           (index) => index >= start && index <= end && !currentRow(games.get(index)),
@@ -478,7 +493,7 @@ export default function GameSelector({
         if (unloaded) void loadMoreRows(start, end);
       }
     }
-  }, [games, loadMoreRows, total, rowCount, gameOfRow, visibleStart, visibleEnd, currentRow]);
+  }, [games, loadMoreRows, rowCount, gameOfRow, visibleStart, visibleEnd, currentRow]);
 
   const selectRow = selectable
     ? (index: number, range: boolean) => {
@@ -487,9 +502,10 @@ export default function GameSelector({
         setSelected((previous) => {
           const next = new Set(previous);
           if (range && anchor !== null) {
-            const [from, to] = anchor < index ? [anchor, index] : [index, anchor];
-            for (let at = from; at <= to; at += 1) {
-              if (shown && !shown.includes(at)) continue;
+            // The range is what stands between the two rows, whatever the order.
+            const ends = shown ? [shown.indexOf(anchor), shown.indexOf(index)] : [anchor, index];
+            for (let row = Math.min(...ends); row <= Math.max(...ends); row += 1) {
+              const at = gameOfRow(row);
               if (deletableSnapshot(at, currentRow(games.get(at)))) next.add(at);
             }
             return next;
@@ -546,6 +562,7 @@ export default function GameSelector({
       <Box
         ref={listRef}
         role="list"
+        className={showDetails ? classes.detailed : undefined}
         aria-label={t("Common.Games", { context: repertoire ? "chapter" : undefined })}
         style={{
           height: totalSize,
@@ -563,6 +580,7 @@ export default function GameSelector({
               game={game}
               section={shown ? undefined : game?.section}
               repertoire={repertoire}
+              showDetails={showDetails}
               title={index === activePage ? activeTitle : undefined}
               setPage={setPage}
               deleteGames={deleteGames}
@@ -716,6 +734,7 @@ function GameRow({
   onRowMenu,
   editableSections,
   repertoire,
+  showDetails,
   title,
 }: {
   style?: React.CSSProperties;
@@ -739,6 +758,7 @@ function GameRow({
   onRowMenu?: (target: LineMenuTarget) => void;
   editableSections: boolean;
   repertoire: boolean;
+  showDetails: boolean;
   title?: LineTitle;
 }) {
   const { t, i18n } = useTranslation();
@@ -874,6 +894,7 @@ function GameRow({
           <Text fz="sm" truncate flex={1} lh="sm">
             {title || game ? <GameTitle title={title ?? game!} repertoire={repertoire} /> : "..."}
           </Text>
+          {showDetails && game?.details && <GameDetails details={game.details} />}
           {game?.trainingPaused && <TrainingPauseText state="all" />}
           {note && (
             <Text
@@ -929,5 +950,23 @@ function GameRow({
         )}
       </Group>
     </div>
+  );
+}
+
+/** A cell stays in place when its value is missing, so the columns line up from row to row. */
+function GameDetails({ details }: { details: NonNullable<GameSelectorRow["details"]> }) {
+  const { t } = useTranslation();
+  const timeControl = timeControlLabel(details.time_control, t);
+  return (
+    <Group gap="sm" wrap="nowrap" pr="sm" c="dimmed" fz="xs" className={classes.details}>
+      <span className={classes.result}>
+        {/* "*" stands for no result, which an empty cell says as well. */}
+        {details.result === "*" ? "" : displayedResult(details.result)}
+      </span>
+      <span className={classes.timeControl} data-tooltip={timeControl?.full}>
+        {timeControl?.short}
+      </span>
+      <span className={classes.date}>{displayedDate(details.date)}</span>
+    </Group>
   );
 }

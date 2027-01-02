@@ -2218,6 +2218,18 @@ async collectionForDatabase(file: DatabaseHandle, ticket: string | null) : Promi
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The places in the source PGN file of every game of a linked index, newest game first, or `None`
+ * when `file` is not a linked index.
+ */
+async linkedGamesNewestFirst(file: DatabaseHandle, ticket: string | null) : Promise<Result<number[] | null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("linked_games_newest_first", { file, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async migrateLinkedCollection(requestId: string, workspace: FileWorkspaceHandle, database: DatabaseHandle, source: FileWorkspaceHandle | null, choice: MigrationChoice, account: AccountIdentity | null, destinationName: string) : Promise<Result<CollectionDescriptor | null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("migrate_linked_collection", { requestId, workspace, database, source, choice, account, destinationName }) };

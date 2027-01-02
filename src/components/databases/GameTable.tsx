@@ -45,6 +45,7 @@ import { copyGamesToDatabase } from "./gameSelectionActions";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import {
   dateColumn,
+  displayedResult,
   displayedRound,
   numericColumn,
   timeControlCell,
@@ -627,7 +628,7 @@ function GameTable() {
                   accessor: "result",
                   title: t("Board.Database.Local.Result"),
                   sortable: true,
-                  render: ({ result }) => result?.replaceAll("1/2", "½"),
+                  render: ({ result }) => displayedResult(result),
                 },
                 {
                   accessor: "time_control",

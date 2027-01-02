@@ -38,6 +38,46 @@ pub async fn collection_for_database(
     .await
 }
 
+/// The places in the source PGN file of every game of a linked index, newest game first, or `None`
+/// when `file` is not a linked index.
+#[tauri::command]
+#[specta::specta]
+pub async fn linked_games_newest_first(
+    file: DatabaseHandle,
+    ticket: Option<String>,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<Vec<u32>>, Error> {
+    crate::wait_for_read_migration(
+        &state,
+        crate::infra::path_authority::FolderSwitchKind::Database,
+        ticket.as_deref(),
+        window.label(),
+    )
+    .await?;
+    let operation =
+        crate::native_read_operation(ticket, &window, &state, "linked_games_newest_first")?;
+    let cancellation = operation.token();
+    let authority = state.pgn_path_authority.clone();
+    crate::infra::operations::run_native_operation(
+        operation,
+        "linked_games_newest_first",
+        async move {
+            // It lists the whole index, and may have to build it again first.
+            DATABASE_SCAN_BLOCKING_GATEWAY
+                .spawn_cancellable(cancellation, move |token| {
+                    authority
+                        .collections()?
+                        .map(|service| service.newest_first(&authority, &file, token))
+                        .transpose()
+                        .map(Option::flatten)
+                })
+                .await
+        },
+    )
+    .await
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedGameLocator {
@@ -523,6 +563,43 @@ impl CollectionService {
             ids,
             source,
         }))
+    }
+
+    /// Every game of the file behind the linked index `file` by its place in the file, newest game
+    /// first. Games the index left out have no date to go by and follow, the file's last one first.
+    pub(super) fn newest_first(
+        &self,
+        authority: &SharedPathAuthority,
+        file: &DatabaseHandle,
+        token: &CancellationToken,
+    ) -> Result<Option<Vec<u32>>, Error> {
+        let query = super::super::GameOrder {
+            sort: GameSort::Newest,
+            direction: SortDirection::Desc,
+        }
+        .into_query();
+        let Some(listed) = self.listed_sources(authority, file, query, token)? else {
+            return Ok(None);
+        };
+        let mut left_out = vec![true; listed.ranges.len()];
+        let mut order = Vec::with_capacity(left_out.len());
+        for (ordinal, _) in &listed.games {
+            *left_out.get_mut(*ordinal).ok_or(Error::StaleGame)? = false;
+            order.push(*ordinal);
+        }
+        order.extend(
+            (0..left_out.len())
+                .rev()
+                .filter(|ordinal| left_out[*ordinal]),
+        );
+        order
+            .into_iter()
+            .map(|ordinal| {
+                u32::try_from(ordinal)
+                    .map_err(|_| Error::ResourceLimit("collection has too many games".into()))
+            })
+            .collect::<Result<_, _>>()
+            .map(Some)
     }
 
     pub(super) fn resolve_game(

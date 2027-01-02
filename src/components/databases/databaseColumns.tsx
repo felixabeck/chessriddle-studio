@@ -53,7 +53,12 @@ export function displayedRound(round: string | null | undefined): string {
   return round == null || round === "" || round === "?" ? "" : round;
 }
 
-function displayedDate(date: string | null | undefined): string {
+export function displayedResult(result: string | null | undefined): string {
+  return result?.replaceAll("1/2", "½") ?? "";
+}
+
+/** A PGN date without its unknown parts, "2026.12"; empty when nothing is known. */
+export function displayedDate(date: string | null | undefined): string {
   return (
     date
       ?.split(".")

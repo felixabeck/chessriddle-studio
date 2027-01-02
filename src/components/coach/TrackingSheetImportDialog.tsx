@@ -58,7 +58,7 @@ import {
   type SheetCandidate,
   storedNotes,
 } from "@/utils/coach/trackingSheet";
-import { displayedRound } from "@/components/databases/databaseColumns";
+import { displayedResult, displayedRound } from "@/components/databases/databaseColumns";
 import { CoachCallGate } from "./CoachCallGate";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
@@ -591,7 +591,7 @@ function candidateLabel({ row }: SheetCandidate, t: TFunction): string {
   return [
     `${row.white} – ${row.black}`,
     row.date ?? "?",
-    row.result.replaceAll("1/2", "½"),
+    displayedResult(row.result),
     round && t("Library.Sync.File.Round", { round }),
     row.time,
     row.eco,

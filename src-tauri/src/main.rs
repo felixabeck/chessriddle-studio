@@ -1219,6 +1219,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             db::linked_collections::list_linked_collections,
             db::linked_collections::resolve_linked_game,
             db::linked_collections::collection_for_database,
+            db::linked_collections::linked_games_newest_first,
             db::linked_collections::migrate_linked_collection,
             db::linked_collections::prepare_account_collection,
             infra::operations::accounts::import_account_games,

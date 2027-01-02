@@ -1,12 +1,18 @@
 import { tauri } from "@/platform/tauri";
-import { Box, Divider, Group, Stack, Text } from "@mantine/core";
+import { Box, Divider, Group, SegmentedControl, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { libraryGamePositionAtom } from "@/components/library/memory";
+import {
+  type LibraryGameOrder,
+  libraryGameOrderAtom,
+  libraryGamePositionAtom,
+} from "@/components/library/memory";
+import { type NewestFirst, orderOfGames } from "@/components/library/useNewestFirst";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useStore } from "jotai";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -56,10 +62,13 @@ const GAME_LIST_MIN_HEIGHT = "8rem";
 // The parent keys this card by the handle key, so a different file remounts its game-name cache.
 function FileCard({
   selected,
+  newestFirst,
   actions,
   training,
 }: {
   selected: FileMetadata;
+  /** The games by date, when the file can be listed that way; `null` while that is being read. */
+  newestFirst?: NewestFirst;
   /** The actions beside Open game, instead of the file's own New game. */
   actions?: (fullWidth: boolean) => ReactNode;
   /** A repertoire's Train, right after Open chapter. */
@@ -96,8 +105,23 @@ function FileCard({
   const handleKey = fileWorkspaceKey(selected.handle);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
-  const page =
-    position?.key === handleKey ? Math.min(position.index, Math.max(0, selected.numGames - 1)) : 0;
+  const [gameOrder, setGameOrder] = useAtom(libraryGameOrderAtom);
+  // After a switch of the order the list starts at its top instead of at the previewed game.
+  const [orderSwitched, setOrderSwitched] = useState(false);
+  const orderPending = gameOrder === "newest" && newestFirst === null;
+  const shownOrder = useMemo(
+    () =>
+      gameOrder === "newest" && newestFirst
+        ? orderOfGames(newestFirst, selected.numGames)
+        : undefined,
+    [gameOrder, newestFirst, selected.numGames],
+  );
+  const picked = position?.key === handleKey;
+  // Without a picked game the list's first one is previewed.
+  const page = picked
+    ? Math.min(position.index, Math.max(0, selected.numGames - 1))
+    : (shownOrder?.[0] ?? 0);
+  const pagePending = orderPending && !picked;
   const setPage = (index: number) => setPosition({ key: handleKey, index });
   const { ref: cardRef, width: cardWidth } = useElementSize();
   // Preserve this card's 16px fallback regardless of the configured font scale.
@@ -106,6 +130,7 @@ function FileCard({
 
   // Keyed by the handle, not the entry object: a relisting must not re-read the same file.
   useEffect(() => {
+    if (pagePending) return;
     const controller = new AbortController();
     async function loadGames() {
       try {
@@ -138,7 +163,7 @@ function FileCard({
     return () => {
       controller.abort();
     };
-  }, [handleKey, page, t, reloadGeneration]);
+  }, [handleKey, page, pagePending, t, reloadGeneration]);
 
   // A repertoire lists the named positions of its tree above its games (f-20261212-08, C6), read
   // from the file's document; the document code loads with the first repertoire shown.
@@ -397,7 +422,9 @@ function FileCard({
       onOpen={() => activateGame(page)}
       onOpenInBackground={() => openGameInBackground(page)}
       pending={gameOpen.pending}
-      disabled={previewOmitted || selected.numGames <= 0 || page >= selected.numGames}
+      disabled={
+        pagePending || previewOmitted || selected.numGames <= 0 || page >= selected.numGames
+      }
       fullWidth={narrow}
       repertoire={selected.metadata.type === "repertoire"}
       primary
@@ -443,14 +470,48 @@ function FileCard({
           <Divider />
         </Box>
       )}
-      {selected.numGames > 0 && (
+      {newestFirst !== undefined && selected.numGames > 1 && (
+        <SegmentedControl
+          size="xs"
+          className={classes.order}
+          orientation={narrow ? "vertical" : "horizontal"}
+          aria-label={t("Files.GameOrder", { defaultValue: "Order of the games" })}
+          value={gameOrder}
+          onChange={(value) => {
+            // The previewed game stays, also when it was only the list's first one.
+            if (!pagePending) setPage(page);
+            setOrderSwitched(true);
+            setGameOrder(value as LibraryGameOrder);
+          }}
+          data={[
+            {
+              value: "newest",
+              label: t("Files.GameOrder.Newest", { defaultValue: "Newest first" }),
+            },
+            { value: "file", label: t("Files.GameOrder.File", { defaultValue: "File order" }) },
+          ]}
+        />
+      )}
+      {/* The list waits for its order, so it never shows one order and jumps to another. */}
+      {selected.numGames > 0 && orderPending && (
+        <Box flex="2 1 0" mih={GAME_LIST_MIN_HEIGHT}>
+          <Divider />
+          <Text fz="sm" c="dimmed" p="xs" role="status">
+            {t("Common.Loading")}
+          </Text>
+        </Box>
+      )}
+      {selected.numGames > 0 && !orderPending && (
         <Box flex="2 1 0" mih={GAME_LIST_MIN_HEIGHT}>
           <Divider />
           <GameSelector
+            key={gameOrder}
+            shown={shownOrder}
+            showDetails={selected.metadata.type !== "repertoire"}
             setGames={setGames}
             games={games}
             activePage={page}
-            revealActivePage
+            revealActivePage={!orderSwitched}
             path={selected.handle}
             setPage={setPage}
             onActivate={activateGame}

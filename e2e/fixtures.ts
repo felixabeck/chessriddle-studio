@@ -2562,6 +2562,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         list_workspace_databases: { result: { entries: [], folders: [], unread: [] } },
         linked_collections_supported: { result: false },
         collection_for_database: { result: null },
+        linked_games_newest_first: { result: null },
         resolve_linked_game: { result: null },
         infer_game_orientation: { result: null },
         cancel_conversion: { result: true },
