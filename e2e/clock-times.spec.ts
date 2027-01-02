@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { NormalizedGame, Token } from "../src/bindings/generated";
+import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 import {
     activeWorkspaceTab,
     expect,
@@ -7,12 +8,15 @@ import {
     filesWorkspaceFixture,
     gameOpeningCommands,
     gameOpeningFixture,
+    invocationArgs,
     type MockScenario,
     pgnFileCommands,
     preserveStorageForReload,
+    requestClose,
     scrollbarFreeScreenshot,
     selectFilesTreeRow,
     test,
+    unsavedChangesDialog,
     waitForFontsSettled,
 } from "./fixtures";
 
@@ -83,6 +87,49 @@ async function openClockGame(
     await page.getByRole("button", { name: "Open game", exact: true }).click();
     await expect(page).toHaveURL("/");
 }
+
+/** Types a clock for 1. e4 and leaves the cursor in the field. */
+async function typeClockOfFirstMove(page: Page) {
+    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
+    await page.locator("#bottomRight").getByRole("button", { name: "e4", exact: true }).click();
+    await page.getByLabel("Clock", { exact: true }).click();
+    await page.keyboard.type("1:23:45");
+}
+
+test("a clock still in its field is stored when the window closes", async ({
+    page,
+    mockScenario,
+}) => {
+    await openClockGame(page, mockScenario);
+    await typeClockOfFirstMove(page);
+    const tab = (await activeWorkspaceTab(page))!;
+
+    await requestClose(page);
+
+    await expect.poll(() => invocationArgs(page, "close_settled_window")).toHaveLength(1);
+    await expect(unsavedChangesDialog(page)).toHaveCount(0);
+    const writes = (await invocationArgs(page, "write_workspace_session_leaf")) as {
+        key: string;
+        content: string;
+    }[];
+    const stored = writes.filter((write) => write.key === (tab.treeKey ?? tab.value)).at(-1);
+    const tree = deserializeStorageValue<{ state: { root: { children: { clock?: number }[] } } }>(
+        stored!.content,
+    );
+    expect(tree?.state.root.children[0]?.clock).toBe(5025);
+});
+
+test("a wheel click on the shown tab asks about a clock still in its field", async ({
+    page,
+    mockScenario,
+}) => {
+    await openClockGame(page, mockScenario);
+    await typeClockOfFirstMove(page);
+
+    await page.getByRole("tab", { selected: true }).first().click({ button: "middle" });
+
+    await expect(unsavedChangesDialog(page)).toBeVisible();
+});
 
 /** The clock pill in one board bar, the hidden one included. */
 const clockPill = (bar: Locator) => bar.locator('[class*="whiteClock"], [class*="blackClock"]');

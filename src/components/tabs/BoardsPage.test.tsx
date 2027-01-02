@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { TabTreeStorageStatus } from "@/state/store/tabStorage";
 import type { Tab } from "@/state/workspaceTypes";
 import { MantineProvider } from "@mantine/core";
+import { defaultTree } from "@/utils/treeReducer";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { focusedDialogButton, press, pressShortcut } from "@/tests/keyboard";
@@ -506,6 +507,7 @@ beforeEach(() => {
   fixtures.createTreeStore.mockImplementation(() => ({
     subscribe: fixtures.subscribe,
     getState: () => ({
+      ...defaultTree(),
       dirty: fixtures.dirty,
       setReportInProgress: fixtures.setReportInProgress,
       setReportOperationId: fixtures.setReportOperationId,

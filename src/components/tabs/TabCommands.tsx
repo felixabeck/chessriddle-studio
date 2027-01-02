@@ -43,6 +43,7 @@ import {
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { leaveFocusedField } from "@/utils/textField";
 import { useCommandShortcut } from "@/hooks/useCommandShortcut";
+import { commitFocusedField } from "@/hooks/useFocusedFieldCommit";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { pressedKey } from "@/utils/hotkeys";
 import {
@@ -67,6 +68,7 @@ import {
   rollbackStagedTab,
   runTabCreation,
   sameTabOwner,
+  serializeStoreTree,
   stageTab,
   type StagedTab,
   type Tab,
@@ -369,16 +371,20 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
           showTab(value);
           return;
         }
+        // A wheel click leaves the cursor in its field, whose text is part of the game asked about.
+        const storeTypedText = () => {
+          if (jotaiStore.get(activeTabAtom) === value) commitFocusedField();
+        };
+        storeTypedText();
         // An origin-less analysis tree is the user's unsaved work (the modal's Save routes origin "none" to append-to-picked-file); play and puzzle trees mark themselves dirty on every move and keep closing directly.
-        if (
-          store &&
-          asksBeforeDiscardingChanges(retiredTab) &&
-          store.getState().dirty &&
-          !discard
-        ) {
-          setPendingClose({ tabId: value, store, intent, pasted });
+        const guarded = asksBeforeDiscardingChanges(retiredTab) ? store : null;
+        if (guarded?.getState().dirty && !discard) {
+          setPendingClose({ tabId: value, store: guarded, intent, pasted });
           return;
         }
+        // `discard` (also set after a save) covers the game as it is now, not what is entered during
+        // the waits.
+        const discardedPgn = guarded && discard ? serializeStoreTree(guarded) : null;
         jotaiStore.set(closingTabsAtom, (previous: Set<string>) => new Set(previous).add(value));
         const reportInvalidation = invalidateReportOwner(value);
         const ownerGameIdAtom = gameIdFamily(value);
@@ -419,6 +425,15 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
               }
             },
           );
+          // The board stays editable during the waits above: what was entered since is asked about too.
+          // A question already open for another tab is left alone; this tab then just stays open.
+          storeTypedText();
+          if (guarded?.getState().dirty && serializeStoreTree(guarded) !== discardedPgn) {
+            if (staged) rollbackStagedTab(staged);
+            restoreReportOwner(value, reportInvalidation);
+            setPendingClose((open) => open ?? { tabId: value, store: guarded, intent, pasted });
+            return;
+          }
           let retired = false;
           const pastedTab = staged && pasted ? { staged, name: pasted.name } : undefined;
           // From here the staged tree belongs to the commit: a refusal removes it, and a thrown

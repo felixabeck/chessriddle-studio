@@ -43,9 +43,12 @@ export function isTextField(target: EventTarget | null): boolean {
     return role !== null && TEXT_FIELD_ROLES.has(role);
 }
 
-/** Takes the cursor out of a text field or editor, which then stores its text as on any exit. */
-export function leaveFocusedField(): void {
-    const focused = focusedDocument().activeElement;
+/**
+ * Takes the cursor out of a text field or editor of `target`, by default the document the user works
+ * in. The field then stores its text as on any exit.
+ */
+export function leaveFocusedField(target: Document = focusedDocument()): void {
+    const focused = target.activeElement;
     if (focused instanceof HTMLElement && isTextField(focused)) focused.blur();
 }
 

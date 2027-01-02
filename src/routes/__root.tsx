@@ -49,6 +49,7 @@ import {
   refreshCoachUsableAtom,
 } from "@/state/coachAvailability";
 import { useShellCoachDock } from "@/state/dockMode";
+import { openDocuments } from "@/secondWindow/realm";
 import { useMoveToSecondWindow } from "@/secondWindow/useMoveToSecondWindow";
 import { CoachDock } from "@/components/assistant/CoachDock";
 import { PersonalCoachTurnListener } from "@/components/assistant/PersonalCoachTurnListener";
@@ -70,6 +71,7 @@ import {
   keyMapAtom,
   nativeMenuAccelerator,
 } from "@/state/keybinds";
+import { leaveFocusedField } from "@/utils/textField";
 import { pickPgnFile } from "@/utils/files";
 import { openFile } from "@/utils/openFile";
 import { pickBookForTab } from "@/utils/openBook";
@@ -374,6 +376,9 @@ function RootShell() {
   const requestQuit = useCallback(() => {
     const current = quitHostRef.current;
     if (!current) return Promise.resolve();
+    // The system's title bar, Alt+F4, the taskbar and the macOS menu leave the cursor in its field,
+    // and many fields store their text only when it goes.
+    for (const open of openDocuments()) leaveFocusedField(open);
     return runQuitGate(current);
   }, []);
 

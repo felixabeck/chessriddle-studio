@@ -49,6 +49,7 @@ import { TrainingAdditionalSessions, useAdditionalSessions } from "./TrainingAdd
 import { TrainingEventLine } from "./TrainingEventLine";
 import { RangeState } from "./TrainingPeriodDays";
 import { formatTrainingErrorMessage } from "./trainingErrors";
+import { finishBeforeExit } from "./unsavedText";
 import { useCalendarRange } from "./useCalendarRange";
 import { useHeldAnswer, withNeighbourWeeks } from "./useRangeRead";
 import { useTaskCommentEdit } from "./useTaskCommentEdit";
@@ -372,7 +373,7 @@ function TaskMinutes({
     }
     setSaving(true);
     try {
-      const stored = await tauri.notebookSetTaskDone(task.id, true, minutes);
+      const stored = await finishBeforeExit(tauri.notebookSetTaskDone(task.id, true, minutes));
       if (mountedRef.current) setDraft(null);
       onStored(stored);
       onChanged();

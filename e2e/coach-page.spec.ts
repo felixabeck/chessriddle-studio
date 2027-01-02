@@ -13,6 +13,7 @@ import {
     dialogScreenshot,
     expect,
     gameContentId,
+    invocationArgs,
     type MockScenario,
     preserveStorageForReload,
     scrollbarFreeScreenshot,
@@ -20,6 +21,7 @@ import {
     waitForFontsSettled,
     waitForTransitionsSettled,
     releaseHeld,
+    requestClose,
 } from "./fixtures";
 import { showGamesTab } from "./coachGamesTabs";
 import { lex } from "../src/state/tests/lexPgn";
@@ -8101,15 +8103,7 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     await page.goto("/coach?section=training");
     await expect(page.getByTestId("training-task-row")).toHaveCount(2);
 
-    const invocations = (command: string) =>
-        page.evaluate(
-            (name) =>
-                window.__E2E_TAURI__
-                    .invocations()
-                    .filter((call) => call.command === name)
-                    .map((call) => call.args),
-            command,
-        );
+    const invocations = (command: string) => invocationArgs(page, command);
 
     // Add a task by typing its title and pressing Enter.
     await page.getByTestId("training-day-add-input").fill("Replay round 5 with the engine");
@@ -8217,6 +8211,106 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     await assertAccessible();
     await comment.press("Escape");
     await expect(comment).toBeHidden();
+});
+
+const unstoredTexts = [
+    {
+        name: "a profile field",
+        command: "notebook_set_player_profile_field",
+        type: async (page: Page) => {
+            await page.goto("/coach?section=profile");
+            await page.getByTestId("coach-profile-field-style").fill("Likes open positions.");
+        },
+        sent: expect.objectContaining({ field: "style", text: "Likes open positions." }),
+        answer: {
+            fields: [
+                {
+                    field: "style",
+                    text: "Likes open positions.",
+                    writer: "user",
+                    updatedAt: 1_764_000_000_001,
+                },
+            ],
+        },
+    },
+    {
+        name: "a task comment",
+        command: "notebook_set_task_comment",
+        type: async (page: Page) => {
+            await page.goto("/coach?section=training");
+            const row = page.getByTestId("training-task-row").nth(1);
+            await row.getByTestId("training-task-comment-open").click();
+            await page.getByTestId("training-task-comment-input").fill("Lost on time.");
+        },
+        sent: expect.objectContaining({ id: "task-2", comment: "Lost on time." }),
+        answer: { ...calendarSunday.tasks[1], comment: "Lost on time." },
+    },
+    {
+        name: "the minutes of a task",
+        command: "notebook_set_task_done",
+        type: async (page: Page) => {
+            await page.goto("/coach?section=training");
+            await page.getByTestId("training-task-minutes").first().click();
+            await page.getByTestId("training-task-minutes-input").fill("37");
+        },
+        sent: { id: "task-1", done: true, minutes: 37 },
+        answer: { ...calendarSunday.tasks[0], done: true, doneMinutes: 37 },
+    },
+];
+
+for (const { name, command, type, sent, answer } of unstoredTexts) {
+    test(`closing the window with the cursor in ${name} stores its text first`, async ({
+        page,
+        mockScenario,
+    }, testInfo) => {
+        test.skip(testInfo.project.name !== "coach-page", "No layout: one project is enough");
+        await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+        await mockScenario({
+            commands: {
+                notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+                notebook_list_calendar: { calendar: calendarSunday },
+                notebook_get_player_profile: { result: { fields: [] } },
+                [command]: { result: answer, hold: true },
+            },
+        });
+        await type(page);
+        expect(await invocationArgs(page, command)).toEqual([]);
+
+        await requestClose(page);
+
+        await expect.poll(() => invocationArgs(page, command)).toEqual([sent]);
+        // Longer than a close that waits for nothing takes.
+        await page.waitForTimeout(500);
+        expect(await invocationArgs(page, "close_settled_window")).toHaveLength(0);
+        await releaseHeld(page, command);
+        await expect.poll(() => invocationArgs(page, "close_settled_window")).toHaveLength(1);
+        expect(await invocationArgs(page, command)).toHaveLength(1);
+    });
+}
+
+test("closing the window after Escape in a task comment stores nothing", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    test.skip(testInfo.project.name !== "coach-page", "No layout: one project is enough");
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_calendar: { calendar: calendarSunday },
+        },
+    });
+    await page.goto("/coach?section=training");
+    const row = page.getByTestId("training-task-row").nth(1);
+    await row.getByTestId("training-task-comment-open").click();
+    const comment = page.getByTestId("training-task-comment-input");
+    await comment.fill("Lost on time.");
+    await comment.press("Escape");
+
+    await requestClose(page);
+
+    await expect.poll(() => invocationArgs(page, "close_settled_window")).toHaveLength(1);
+    expect(await invocationArgs(page, "notebook_set_task_comment")).toEqual([]);
 });
 
 test("Coach Training Calendar: a task for a number of games shows the games played and is edited", async ({
@@ -8561,15 +8655,7 @@ test("Personal Coach: while an answer is read its sentence is marked and a bar a
         },
     };
     await mockScenario({ commands });
-    const calls = (command: string) =>
-        page.evaluate(
-            (name) =>
-                window.__E2E_TAURI__
-                    .invocations()
-                    .filter((call) => call.command === name)
-                    .map(({ args }) => args),
-            command,
-        );
+    const calls = (command: string) => invocationArgs(page, command);
 
     await page.goto("/coach");
     await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();

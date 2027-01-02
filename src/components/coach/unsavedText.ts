@@ -1,5 +1,6 @@
 import type { EditBase, NotebookError } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
+import { registerExitDrain } from "@/state/quitGate";
 import { editBaseOf, isEditConflict } from "./editBase";
 
 /**
@@ -18,6 +19,22 @@ export type UnsavedText = {
     /** The newest save on its way, with what it sent; only its own answer may change the edit. */
     saving: { readonly text: string } | null;
 };
+
+/** Saves of typed text whose answer is still out. */
+const runningSaves = new Set<Promise<void>>();
+// Studio waits for them before it ends: the process would otherwise stop with the save on its way.
+registerExitDrain(() => Promise.all(runningSaves).then(() => undefined));
+
+/** Lets the end of Studio wait for `save` (bounded by the quit gate), and hands it back. */
+export function finishBeforeExit<T>(save: Promise<T>): Promise<T> {
+    const settled = save.then(
+        () => undefined,
+        () => undefined,
+    );
+    runningSaves.add(settled);
+    void settled.then(() => runningSaves.delete(settled));
+    return save;
+}
 
 /** `edits` with `edit` as the newest under `key`, or without `key` for `null`. */
 export function withUnsavedText<E extends UnsavedText>(
@@ -59,7 +76,7 @@ export async function saveUnsavedText<E extends UnsavedText, Stored>({
     };
     let stored: Stored;
     try {
-        stored = await send(text, editBaseOf(edit.base, edit.conflict));
+        stored = await finishBeforeExit(send(text, editBaseOf(edit.base, edit.conflict)));
     } catch (cause) {
         const code = notebookErrorCode(cause);
         const refused = isEditConflict(code);

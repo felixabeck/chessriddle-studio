@@ -39,6 +39,7 @@ const fixtures = vi.hoisted(() => ({
   treeStatuses: new Map<string, TabTreeStorageStatus>(),
   subscribe: vi.fn(() => vi.fn()),
   dirty: false,
+  event: "",
   closeReceipt: true,
   commitReceipt: true,
   platform: vi.fn(() => "linux"),
@@ -243,6 +244,17 @@ let root: Root;
 let latest: TabCommands | null;
 const store = getDefaultStore();
 
+/** The open game as the real serializer reads it; `enterEvent` is the player's edit. */
+function openGame() {
+  const tree = defaultTree();
+  return { ...tree, headers: { ...tree.headers, event: fixtures.event }, dirty: fixtures.dirty };
+}
+
+function enterEvent(event: string) {
+  fixtures.event = event;
+  fixtures.dirty = true;
+}
+
 function Probe() {
   latest = useTabCommands();
   return <div data-testid="probe" />;
@@ -284,6 +296,7 @@ beforeEach(() => {
   fixtures.seed.mockImplementation(() => undefined);
   fixtures.readPastedGame.mockResolvedValue({ kind: "game", game: pastedGame() });
   fixtures.dirty = false;
+  fixtures.event = "";
   fixtures.closeReceipt = true;
   fixtures.replaceReceipt = true;
   fixtures.modalProps = null;
@@ -298,7 +311,7 @@ beforeEach(() => {
   fixtures.abortGame.mockResolvedValue(undefined);
   fixtures.createTreeStore.mockImplementation(() => ({
     subscribe: fixtures.subscribe,
-    getState: () => ({ dirty: fixtures.dirty }),
+    getState: () => openGame(),
   }));
   latest = null;
   container = document.createElement("div");
@@ -1142,6 +1155,196 @@ test.each([
 );
 
 // --- Paste PGN or FEN -------------------------------------------------------------------------
+
+/** Holds the engine stop, so that a test can act on the board while its tab waits to close. */
+function holdEngineStop() {
+  const stop = deferred<undefined>();
+  fixtures.killEngines.mockReturnValueOnce(stop.promise);
+  return () => act(async () => stop.resolve(undefined));
+}
+
+function expectBoardKept() {
+  expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
+  expect(fixtures.replaceWorkspaceTab).not.toHaveBeenCalled();
+  expect(fixtures.closeTreeStore).not.toHaveBeenCalled();
+  expect(fixtures.restoreReportOwner).toHaveBeenCalledOnce();
+  expect(store.get(closingTabsAtom).size).toBe(0);
+  expect(store.get(tabsAtom).map((tab) => tab.value)).toEqual(["current", "next"]);
+}
+
+test.each([
+  ["close", () => latest!.closeTab("current"), "closeWorkspaceTab"],
+  ["newAnalysis", () => latest!.newAnalysis(), "replaceWorkspaceTab"],
+] as const)(
+  "%s asks about what was entered while the engine was stopping (f-20270102-20)",
+  async (intent, run, commit) => {
+    seedAnalysisTabs();
+    await renderOwner();
+    const release = holdEngineStop();
+
+    await act(async () => void run());
+    await vi.waitFor(() => expect(fixtures.killEngines).toHaveBeenCalledOnce());
+    expect(fixtures.modalProps?.pendingClose).toBeNull();
+    enterEvent("Entered during the wait");
+    await release();
+
+    expectBoardKept();
+    expect(fixtures.modalProps?.pendingClose).toEqual(
+      expect.objectContaining({ tabId: "current", intent }),
+    );
+
+    await act(async () => fixtures.modalProps!.onDiscard());
+    await vi.waitFor(() => expect(fixtures[commit]).toHaveBeenCalledOnce());
+  },
+);
+
+test("a paste asks about what was entered meanwhile, leaves no staged game, then goes on", async () => {
+  seedAnalysisTabs();
+  await renderOwner();
+  const release = holdEngineStop();
+
+  await act(async () => latest!.pasteGame());
+  await vi.waitFor(() => expect(fixtures.killEngines).toHaveBeenCalledOnce());
+  enterEvent("Entered during the wait");
+  await release();
+
+  expectBoardKept();
+  const stagedId = fixtures.seed.mock.calls[0]?.[0];
+  expect(fixtures.removeTreeSafely).toHaveBeenCalledExactlyOnceWith(stagedId);
+  expect(fixtures.modalProps?.pendingClose).toEqual(
+    expect.objectContaining({ tabId: "current", intent: "paste", pasted: pastedGame() }),
+  );
+
+  await act(async () => fixtures.modalProps!.onDiscard());
+  await vi.waitFor(() => expect(fixtures.replaceWorkspaceTab).toHaveBeenCalledOnce());
+  const successor = fixtures.replaceWorkspaceTab.mock.calls[0]?.[1] as TabFixture;
+  expect(successor.name).toBe("Carlsen - Nakamura");
+});
+
+/** Discards "Entered before", enters `event` while the engine stops, and lets the close go on. */
+async function discardThenEnter(event: string) {
+  seedAnalysisTabs();
+  enterEvent("Entered before");
+  await renderOwner();
+  await act(async () => latest!.closeTab("current"));
+  const release = holdEngineStop();
+
+  await act(async () => fixtures.modalProps!.onDiscard());
+  await vi.waitFor(() => expect(fixtures.killEngines).toHaveBeenCalledOnce());
+  enterEvent(event);
+  await release();
+}
+
+test("after Discard, a further change during the wait is asked about again", async () => {
+  await discardThenEnter("Entered after Discard");
+
+  expectBoardKept();
+  expect(fixtures.modalProps?.pendingClose).toEqual(
+    expect.objectContaining({ tabId: "current", intent: "close" }),
+  );
+});
+
+test("after Discard, no further change during the wait closes the tab", async () => {
+  await discardThenEnter("Entered before");
+
+  expect(fixtures.closeWorkspaceTab).toHaveBeenCalledExactlyOnceWith("current");
+  expect(fixtures.modalProps?.pendingClose).toBeNull();
+});
+
+test("a change saved during the wait is not asked about after Discard", async () => {
+  seedAnalysisTabs();
+  enterEvent("Entered before");
+  await renderOwner();
+  await act(async () => latest!.closeTab("current"));
+  const release = holdEngineStop();
+
+  await act(async () => fixtures.modalProps!.onDiscard());
+  await vi.waitFor(() => expect(fixtures.killEngines).toHaveBeenCalledOnce());
+  enterEvent("Entered and saved");
+  fixtures.dirty = false;
+  await release();
+
+  expect(fixtures.closeWorkspaceTab).toHaveBeenCalledExactlyOnceWith("current");
+});
+
+/** A clock field with the cursor in it; the game gets its text only when the field is told to. */
+function typeIntoClockField() {
+  const field = document.createElement("input");
+  field.addEventListener("studio-commit-field", () => enterEvent("Typed clock"));
+  container.append(field);
+  field.focus();
+}
+
+test("a wheel click on the shown tab stores the text still in its field, then asks (f-20270102-67)", async () => {
+  seedAnalysisTabs();
+  await renderOwner();
+  typeIntoClockField();
+
+  await act(async () => void latest!.closeTab("current"));
+
+  expect(fixtures.killEngines).not.toHaveBeenCalled();
+  expect(fixtures.modalProps?.pendingClose).toEqual(
+    expect.objectContaining({ tabId: "current", intent: "close" }),
+  );
+});
+
+test("text typed into a field while the engine was stopping is asked about too", async () => {
+  seedAnalysisTabs();
+  await renderOwner();
+  const release = holdEngineStop();
+
+  await act(async () => void latest!.closeTab("current"));
+  await vi.waitFor(() => expect(fixtures.killEngines).toHaveBeenCalledOnce());
+  typeIntoClockField();
+  await release();
+
+  expectBoardKept();
+  expect(fixtures.modalProps?.pendingClose).toEqual(expect.objectContaining({ tabId: "current" }));
+});
+
+test("closing a background tab leaves the half-typed text of the shown one alone", async () => {
+  seedAnalysisTabs();
+  await renderOwner();
+  typeIntoClockField();
+
+  await act(async () => void latest!.closeTab("next"));
+
+  await vi.waitFor(() => expect(fixtures.closeWorkspaceTab).toHaveBeenCalledWith("next"));
+  expect(fixtures.event).toBe("");
+});
+
+test("a play board still closes directly when it changed during the wait", async () => {
+  seedPlayTab("gameOver");
+  await renderOwner();
+  const release = holdEngineStop();
+
+  await act(async () => void latest!.closeTab("current"));
+  await vi.waitFor(() => expect(fixtures.killEngines).toHaveBeenCalledOnce());
+  enterEvent("Engine reply");
+  await release();
+
+  expect(fixtures.closeWorkspaceTab).toHaveBeenCalledExactlyOnceWith("current");
+  expect(fixtures.modalProps?.pendingClose).toBeNull();
+});
+
+test("a question open for another tab is not replaced; the changed tab stays open", async () => {
+  seedAnalysisTabs();
+  store.set(tabsAtom, [
+    fixtures.tabs[0]!,
+    { value: "next", name: "Next", type: "analysis", gameOrigin: { kind: "none" } },
+  ]);
+  await renderOwner();
+  const release = holdEngineStop();
+
+  await act(async () => void latest!.closeTab("current"));
+  await vi.waitFor(() => expect(fixtures.killEngines).toHaveBeenCalledOnce());
+  enterEvent("Entered during the wait");
+  await act(async () => void latest!.closeTab("next"));
+  await release();
+
+  expectBoardKept();
+  expect(fixtures.modalProps?.pendingClose).toEqual(expect.objectContaining({ tabId: "next" }));
+});
 
 function pastedGame(gameCount = 1, shortened = false) {
   return {

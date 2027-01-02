@@ -5,7 +5,8 @@ const COMMIT_EVENT = "studio-commit-field";
 
 /**
  * Makes the field under the cursor store what is typed in it so far, and leaves the cursor there.
- * For a command that reads the game but does not leave it: Save, Save a copy and Print.
+ * For a command that reads the game but may not leave it: Save, Save a copy, Print, and the end of
+ * a tab, whose question about unsaved changes can be cancelled.
  */
 export function commitFocusedField(): void {
     focusedDocument().activeElement?.dispatchEvent(new Event(COMMIT_EVENT));

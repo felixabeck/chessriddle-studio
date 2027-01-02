@@ -1,7 +1,13 @@
 import { describe, expect, test, vi } from "vitest";
 import type { EditBase } from "@/bindings";
 import { NotebookCommandError } from "@/platform/coach";
-import { saveUnsavedText, type UnsavedText, withUnsavedText } from "./unsavedText";
+import { settleBeforeExit } from "@/state/quitGate";
+import {
+    finishBeforeExit,
+    saveUnsavedText,
+    type UnsavedText,
+    withUnsavedText,
+} from "./unsavedText";
 
 const typed = (fields: Partial<UnsavedText> = {}): UnsavedText => ({
     text: "Mine",
@@ -93,4 +99,25 @@ test("withUnsavedText keeps the newest edit last and drops one for null", () => 
     );
     expect(Object.keys(edits)).toEqual(["b", "c", "a"]);
     expect(Object.keys(withUnsavedText(edits, "b", null))).toEqual(["c", "a"]);
+});
+
+test("the end of Studio waits for every running save, also one that fails", async () => {
+    const warn = vi.fn();
+    let store!: (answer: string) => void;
+    let refuse!: (cause: Error) => void;
+    const saved = save(typed(), () => new Promise((resolve) => (store = resolve)));
+    const failed = finishBeforeExit(new Promise((_, reject) => (refuse = reject)));
+    const ended = vi.fn();
+    const ending = settleBeforeExit(undefined, warn).then(ended);
+
+    refuse(new Error("store gone"));
+    await expect(failed).rejects.toThrow("store gone");
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(ended).not.toHaveBeenCalled();
+
+    store("stored");
+    await saved;
+    await ending;
+    expect(ended).toHaveBeenCalledOnce();
+    expect(warn).not.toHaveBeenCalled();
 });

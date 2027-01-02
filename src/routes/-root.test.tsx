@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   windowFocus: vi.fn(),
   pgnFileDrag: vi.fn(),
   lastCallbacks: null as AppMenuCallbacks | null,
+  closeRequested: null as null | ((event: { preventDefault: () => void }) => unknown),
   lastInAppMenuItems: null as InAppMenuEntry[] | null,
   pathname: "/",
   lastNewAnalysisShortcut: null as string | null,
@@ -86,7 +87,10 @@ vi.mock("@/platform/native", () => ({
   getCurrentWindow: vi.fn(),
   getCurrentWebviewWindow: vi.fn(() => ({
     destroy: vi.fn(),
-    onCloseRequested: async () => () => undefined,
+    onCloseRequested: async (handler: (event: { preventDefault: () => void }) => unknown) => {
+      mocks.closeRequested = handler;
+      return () => undefined;
+    },
   })),
   platform: vi.fn(() => "linux"),
 }));
@@ -265,6 +269,7 @@ import { installAppMenuSurface, menuWindowPlatform, wantRealMenu } from "./-appM
 import { getDefaultStore } from "jotai";
 import { getCurrentWindow, MenuItem } from "@/platform/native";
 import { currentBoardTabsHiddenAtom, currentTabAtom, nativeBarAtom } from "@/state/atoms";
+import { attachRealm } from "@/secondWindow/attach";
 import type { Tab } from "@/utils/tabs";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { noteImportOpenAtom } from "@/state/importDialogs";
@@ -1278,5 +1283,32 @@ test("a disabled entry reaches the native menu as not enabled", async () => {
     ]);
   } finally {
     await shell.unmount();
+  }
+});
+
+test("a close request takes the cursor out of the field in every window, so its text is stored", async () => {
+  const host = document.createElement("div");
+  const field = document.createElement("textarea");
+  const frame = document.createElement("iframe");
+  document.body.append(host, field, frame);
+  const second = frame.contentWindow!;
+  const secondField = second.document.createElement("input");
+  second.document.body.append(secondField);
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  await act(async () => root.render(<RootLayout />));
+  const detach = attachRealm(second);
+  try {
+    const left = vi.fn();
+    field.addEventListener("blur", () => left("main"));
+    secondField.addEventListener("blur", () => left("second"));
+    secondField.focus();
+    field.focus();
+    await act(async () => void mocks.closeRequested!({ preventDefault: vi.fn() }));
+    expect(left.mock.calls).toEqual([["main"], ["second"]]);
+  } finally {
+    detach();
+    await act(async () => root.unmount());
+    for (const element of [host, field, frame]) element.remove();
   }
 });

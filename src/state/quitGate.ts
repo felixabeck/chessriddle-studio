@@ -89,7 +89,7 @@ let activeHost: QuitGateHost | null = null;
 /** How long each registered work may hold up the end of the process. */
 export const EXIT_DRAIN_MS = 3000;
 
-/** Work that finishes before the process ends: saved Coach conversations, the time on own games. */
+/** Work that finishes before the process ends: Coach conversations and texts, the time on own games. */
 const exitDrains = new Set<() => Promise<void>>();
 
 /**
@@ -260,9 +260,9 @@ async function drainOrWarn(
 
 /**
  * Stores what the open page still holds only in memory, before a quit or an update's restart ends
- * the process: the queued Coach conversations, and what a surface writes when its page closes (a
- * running puzzle's time, a book zoom that has not settled). The mirror is drained last, or those
- * writes would miss the disk.
+ * the process: the queued Coach conversations, a Coach text being saved, and what a surface writes
+ * when its page closes (a running puzzle's time, a book zoom that has not settled). The mirror is
+ * drained last, or those writes would miss the disk.
  *
  * It sends `beforeunload`, not `pagehide`: the page still runs afterwards, and `pagehide` also ends
  * its native listeners. A surface that saves on close listens for both. Every step is bounded and

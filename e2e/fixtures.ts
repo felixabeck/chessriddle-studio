@@ -280,6 +280,24 @@ export function localRequestFailure(request: Request, allowedOrigin: string): st
     return `Failed local request: ${request.url()}`;
 }
 
+/** The arguments of every call of `command` so far, oldest first. */
+export const invocationArgs = (page: Page, command: string) =>
+    page.evaluate(
+        (name) =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter((call) => call.command === name)
+                .map((call) => call.args),
+        command,
+    );
+
+/** What the system's title bar, Alt+F4 and the taskbar send: the cursor stays in its field. */
+export const requestClose = (page: Page) =>
+    page.evaluate(() => window.__E2E_TAURI__.emit("tauri://close-requested", null));
+
+export const unsavedChangesDialog = (page: Page) =>
+    page.getByRole("dialog").filter({ hasText: "Unsaved changes" });
+
 /**
  * Release the held call `index` of `command` (by default the oldest), waiting until the page has
  * made that call. A release before the call reaches the mock finds nothing held and returns false,
