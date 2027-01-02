@@ -23,7 +23,10 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
     select({ location: { pathname: "/", href: "/" } }),
 }));
-vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
+vi.mock("@/platform/native", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/native")>()),
+  platform: () => "linux",
+}));
 vi.mock("@/platform/tauri", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/tauri")>();
   return { ...actual, tauri: { ...actual.tauri, killEngines: vi.fn(async () => undefined) } };
