@@ -1195,7 +1195,7 @@ async printWebview() : Promise<Result<null, ErrorPayload>> {
 },
 /**
  * Ends the calling window at quit, once its page has finished its closing work (`quitWindow.ts`).
- * 
+ *
  * On Linux the page process is killed before its window goes. Left to exit on its own, it crashes
  * about every fifth time in Mesa's EGL teardown and leaves a core dump (f-20260830-50).
  * Async, so the kill never runs inside WebKit's handler of this very request.
@@ -3894,29 +3894,29 @@ voiceInput: "voice-input"
 /** user-defined types **/
 
 export type AccountCollectionPreparation = { collection: CollectionDescriptor | null; migrationRequired: boolean; destination: PathRef; pendingBatch: FileWorkspaceHandle | null }
-export type AccountCompletion = { id: string; request: AccountImportRequest; progressId: string; attempt: number; outcome: CompletionOutcome<AccountImportResult>; publication: ArtifactPublication | null; 
+export type AccountCompletion = { id: string; request: AccountImportRequest; progressId: string; attempt: number; outcome: CompletionOutcome<AccountImportResult>; publication: ArtifactPublication | null;
 /**
  * Games of this workflow reached the account's file or database, also when a later part of a
  * long history failed after `publication` was cleared for it.
  */
 stored: boolean; committedDatabase: DatabaseHandle | null; deletionPending: boolean; importing: boolean }
-export type AccountError = "noMatch" | "notConnected" | "dailyLimit" | "updateRequired" | "invalidRequest" | "submissionInProgress" | "engineTimeout" | 
+export type AccountError = "noMatch" | "notConnected" | "dailyLimit" | "updateRequired" | "invalidRequest" | "submissionInProgress" | "engineTimeout" |
 /**
  * The website still analyses the submitted line; the same submission gets its verdict later.
  */
-"evaluationPending" | 
+"evaluationPending" |
 /**
  * The website could not check the puzzle and has withdrawn it; the attempt does not count.
  */
-"evaluationUnverifiable" | "engineBusy" | "engineUnavailable" | "unavailable" | "busy" | "storage" | "network" | "rateLimited" | "server" | "invalidGrant" | "authentication" | "invalidLink" | "browser" | "alreadyConnected" | 
+"evaluationUnverifiable" | "engineBusy" | "engineUnavailable" | "unavailable" | "busy" | "storage" | "network" | "rateLimited" | "server" | "invalidGrant" | "authentication" | "invalidLink" | "browser" | "alreadyConnected" |
 /**
  * The account's plan does not include this.
  */
-"goldRequired" | 
+"goldRequired" |
 /**
  * The account has no such run, training plan or attempt (any more).
  */
-"notFound" | 
+"notFound" |
 /**
  * The sign-in was ended by the user, by a newer one, or with its window.
  */
@@ -3925,24 +3925,24 @@ export type AccountIdentity = { provider: string; account: string }
 export type AccountImportRequest = { provider: string; account: string; accountHandle: LichessAccountHandle | null; destination: PathRef; pendingBatch: FileWorkspaceHandle | null; sinceMs: bigint | null; target: AccountImportTarget }
 export type AccountImportResult = { collectionNotice: boolean }
 export type AccountImportTarget = { kind: "linked"; collection: string } | { kind: "unlinked"; database: DatabaseHandle; title: string }
-export type AccountProfile = { 
+export type AccountProfile = {
 /**
  * Names the stored sign-in: the same player gets a new one after the session has ended.
  */
-handle: ChessRiddleAccountHandle; 
+handle: ChessRiddleAccountHandle;
 /**
  * The website's id of the account, which stays the same over sign-ins; `None` when the
  * website sent none.
  */
-user_id: string | null; username: string | null; plan: Plan; tactic_rating: number | null; positional_rating: number | null; 
+user_id: string | null; username: string | null; plan: Plan; tactic_rating: number | null; positional_rating: number | null;
 /**
  * The one rating of pre-moves, pieceless and opening blunder puzzles.
  */
-visualization_rating: number | null; evaluation_rating: number | null; 
+visualization_rating: number | null; evaluation_rating: number | null;
 /**
  * The best score of a 30-second coordinates round that asked to find squares.
  */
-best_find_square_score: number | null; 
+best_find_square_score: number | null;
 /**
  * The same for rounds that asked to name squares.
  */
@@ -3951,21 +3951,21 @@ export type AccountStatus = { status: "disconnected" } | { status: "reconnectNee
 /**
  * One task the player kept from a Coach proposal (step 20, D).
  */
-export type AddProposedTaskInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; 
+export type AddProposedTaskInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null;
 /**
  * The trainer whose sessions count toward the task (#21).
  */
-activity?: TrainingActivity | null; 
+activity?: TrainingActivity | null;
 /**
  * How many online games complete the task; only with the activity `OnlineGames`.
  */
 games?: number | null }
 export type AdjacentDirection = "next" | "previous"
-export type AdjacentGame = { game: NormalizedGame; 
+export type AdjacentGame = { game: NormalizedGame;
 /**
  * 0-based position in the snapshot's list order, or `None` when it is no longer known.
  */
-position: number | null; 
+position: number | null;
 /**
  * The list order no longer applies and stepping continues in ascending game-number order:
  * the database changed under a non-id snapshot, a step left its count, or the tab has no
@@ -3975,11 +3975,11 @@ byGameNumber: boolean }
 /**
  * What `get_adjacent_game` steps from: the list snapshot a game tab was opened with.
  */
-export type AdjacentGameRequest = { query: GameListQuery; gameId: number; 
+export type AdjacentGameRequest = { query: GameListQuery; gameId: number;
 /**
  * 0-based position of the game in the snapshot's list, if known.
  */
-position: number | null; 
+position: number | null;
 /**
  * The snapshot's result count, never a live recount.
  */
@@ -3989,7 +3989,7 @@ export type AnalysisOptions = { fen: string; moves: string[]; annotateNovelties:
 /**
  * The time spent on one of the player's games in one go, as far as it has come.
  */
-export type AnalysisSegmentInput = { id: string; 
+export type AnalysisSegmentInput = { id: string;
 /**
  * The game's analysis key, a SHA-256 in hexadecimal.
  */
@@ -3997,11 +3997,11 @@ gameKey: string; white: string; black: string; lastAt: number; activeMs: number 
 /**
  * An API connection as entered in Settings. No `Debug`: it may carry a key.
  */
-export type ApiConnectionInput = { 
+export type ApiConnectionInput = {
 /**
  * Absent for a new connection.
  */
-handle?: CoachConnectionHandle | null; label: string; address: string; 
+handle?: CoachConnectionHandle | null; label: string; address: string;
 /**
  * Absent or empty keeps the stored key, which is only possible on the same host.
  */
@@ -4026,11 +4026,11 @@ export type AuthenticationStatus = { state: "pending" } | { state: "succeeded"; 
 /**
  * What Studio logs by itself.
  */
-export type AutoLogSettings = { 
+export type AutoLogSettings = {
 /**
  * Whether anything is logged by itself.
  */
-on: boolean; 
+on: boolean;
 /**
  * Whether online blitz and bullet games count, beside rapid and classical ones.
  */
@@ -4056,7 +4056,7 @@ export type BoardStoredGameInput = { kind: "database"; database: DatabaseHandle;
 /**
  * One entry of a book's table of contents.
  */
-export type BookContentsEntry = { 
+export type BookContentsEntry = {
 /**
  * 1 for a chapter, up to 3 for what it holds.
  */
@@ -4064,15 +4064,15 @@ level: number; page: number; title: string }
 /**
  * One diagram found on a page.
  */
-export type BookDiagram = { 
+export type BookDiagram = {
 /**
  * Where the diagram's 8×8 squares are on the page.
  */
-area: PageBox; 
+area: PageBox;
 /**
  * The FEN board field as printed, White at the bottom of the picture.
  */
-placement: string; 
+placement: string;
 /**
  * The lowest certainty over the 64 squares, 0..=1.
  */
@@ -4080,7 +4080,7 @@ confidence: number }
 /**
  * One place a searched text stands in a book.
  */
-export type BookHit = { page: number; 
+export type BookHit = { page: number;
 /**
  * Where it stands on the page, one box per line.
  */
@@ -4088,11 +4088,11 @@ areas: PageBox[] }
 /**
  * A book as the renderer knows it.
  */
-export type BookInfo = { handle: PdfBookHandle; 
+export type BookInfo = { handle: PdfBookHandle;
 /**
  * The file's name.
  */
-title: string; 
+title: string;
 /**
  * Width ÷ height of every page, in page order.
  */
@@ -4100,11 +4100,11 @@ pageRatios: number[] }
 /**
  * What the book's author set for a move in ChessBase's book window.
  */
-export type BookMark = 
+export type BookMark =
 /**
  * Main move, green in ChessBase.
  */
-"main" | 
+"main" |
 /**
  * Do not play in tournaments, red in ChessBase.
  */
@@ -4112,15 +4112,15 @@ export type BookMark =
 /**
  * One move of the book as read and replayed.
  */
-export type BookMoveNode = { 
+export type BookMoveNode = {
 /**
  * The move in the library's SAN.
  */
-san: string; 
+san: string;
 /**
  * Book moves after this one that could not be played: its line ends here.
  */
-unclear: string[]; 
+unclear: string[];
 /**
  * Other moves in place of this one, each a line from the position before it.
  */
@@ -4128,15 +4128,15 @@ variations: BookMoveNode[][] }
 /**
  * The book's moves after a diagram, every one legal where it stands.
  */
-export type BookMoves = { 
+export type BookMoves = {
 /**
  * The canonical FEN of the diagram's position, where the moves start.
  */
-fen: string; 
+fen: string;
 /**
  * Book moves that could not be played from the diagram's position itself.
  */
-unclearAtStart: string[]; 
+unclearAtStart: string[];
 /**
  * The main line, at least one move.
  */
@@ -4144,20 +4144,20 @@ line: BookMoveNode[] }
 /**
  * What the reading is asked with. Unknown fields are refused.
  */
-export type BookMovesInput = { connection: CoachConnectionHandle; model: string; 
+export type BookMovesInput = { connection: CoachConnectionHandle; model: string;
 /**
  * Absent sends no effort level: the provider's default applies.
  */
-effort?: string | null; 
+effort?: string | null;
 /**
  * The page with the diagram and, when the text may go on there, the next page: JPEG data
  * URLs as the book's page reader rendered them.
  */
-pages: string[]; 
+pages: string[];
 /**
  * Where the diagram is on the first page, in page units.
  */
-diagram: PageBox; 
+diagram: PageBox;
 /**
  * The position the player confirmed for the diagram: side to move, castling and move number
  * included.
@@ -4166,7 +4166,7 @@ fen: string }
 /**
  * One rendered page.
  */
-export type BookPage = { 
+export type BookPage = {
 /**
  * The page as a JPEG data URL, long edge 2048 px.
  */
@@ -4174,20 +4174,20 @@ picture: string; diagrams: BookDiagram[] }
 /**
  * What a search in a book found.
  */
-export type BookSearch = { 
+export type BookSearch = {
 /**
  * In page order. When hits were left out, from the page the search started at to the book's
  * end and then from its front.
  */
-hits: BookHit[]; 
+hits: BookHit[];
 /**
  * Whether hits were left out.
  */
-more: boolean; 
+more: boolean;
 /**
  * Whether any page has text to search; a scanned book has none.
  */
-hasText: boolean; 
+hasText: boolean;
 /**
  * Pages that could not be searched: pictures without text and damaged ones, not blank ones.
  */
@@ -4197,7 +4197,7 @@ unsearchedPages: number }
  * not write it. A linked game blocks by its file and position whatever the stamp, and by its
  * stamp.
  */
-export type BusyGameInput = { kind: "database"; database: DatabaseHandle; gameId: number } | { kind: "file"; file: FileWorkspaceHandle; gameNumber: number; stamp?: string | null } | 
+export type BusyGameInput = { kind: "database"; database: DatabaseHandle; gameId: number } | { kind: "file"; file: FileWorkspaceHandle; gameNumber: number; stamp?: string | null } |
 /**
  * A tab showing a whole file, such as a repertoire's tree: every game of the file, and a
  * chapter added to it, wait.
@@ -4206,32 +4206,32 @@ export type BusyGameInput = { kind: "database"; database: DatabaseHandle; gameId
 /**
  * A date the player entered: a tournament, a club evening, or another date.
  */
-export type CalendarEvent = { id: string; kind: CalendarEventKind; title: string; startDate: string; endDate: string; 
+export type CalendarEvent = { id: string; kind: CalendarEventKind; title: string; startDate: string; endDate: string;
 /**
  * `HH:MM`, only on a one-day date.
  */
-startTime: string | null; 
+startTime: string | null;
 /**
  * `HH:MM`, only with a start time and after it.
  */
-endTime: string | null; location: string; note: string; 
+endTime: string | null; location: string; note: string;
 /**
  * Every week on the weekday of `start_date` (only a one-day date repeats).
  */
-repeatWeekly: boolean; 
+repeatWeekly: boolean;
 /**
  * The last day a weekly date can fall on; `None` repeats without end.
  */
-repeatUntil: string | null; 
+repeatUntil: string | null;
 /**
  * The days a weekly date is left out on, oldest first.
  */
-skippedDays: string[]; 
+skippedDays: string[];
 /**
  * The Coach wrote this date and the player has not changed it since (area 3).
  */
 coachWritten: boolean; createdAt: number; updatedAt: number }
-export type CalendarEventInput = { kind: CalendarEventKind; title: string; startDate: string; endDate: string; startTime: string | null; endTime: string | null; location: string; note: string; repeatWeekly: boolean; repeatUntil: string | null; 
+export type CalendarEventInput = { kind: CalendarEventKind; title: string; startDate: string; endDate: string; startTime: string | null; endTime: string | null; location: string; note: string; repeatWeekly: boolean; repeatUntil: string | null;
 /**
  * The days a weekly date is left out on; a day it does not fall on is dropped.
  */
@@ -4245,11 +4245,11 @@ export type CalendarOccurrence = { eventId: string; startDate: string; endDate: 
  * What a range of days holds: the dates appearing in it (each once in `events`, every
  * appearance in `occurrences`, ordered by day and time) and its tasks (by day and order).
  */
-export type CalendarRange = { events: CalendarEvent[]; occurrences: CalendarOccurrence[]; tasks: TrainingTask[]; 
+export type CalendarRange = { events: CalendarEvent[]; occurrences: CalendarOccurrence[]; tasks: TrainingTask[];
 /**
  * The minutes trained per day and area, for every pair that has any, oldest day first.
  */
-trained: TrainedMinutes[]; 
+trained: TrainedMinutes[];
 /**
  * More than `MAX_CALENDAR_OCCURRENCES` occurrences fell in the range; the rest is left out.
  */
@@ -4258,11 +4258,11 @@ export type CalendarRangeQuery = { startDate: string; endDate: string }
 /**
  * The pause marks to write into one chapter.
  */
-export type ChapterPauses = { 
+export type ChapterPauses = {
 /**
  * The chapter's number, counted from 1 as in `<alias>:<chapter>`.
  */
-chapter: number; 
+chapter: number;
 /**
  * The stamp of the chapter the marks were decided on.
  */
@@ -4271,15 +4271,15 @@ export type ChessComGameType = "live" | "daily"
 /**
  * What ChessDB answered for one position.
  */
-export type ChessDbAnswer = { 
+export type ChessDbAnswer = {
 /**
  * The renderer's key of the position (`getBoardState`).
  */
-position: string; 
+position: string;
 /**
  * When it was asked, in milliseconds since the epoch.
  */
-askedAt: number; 
+askedAt: number;
 /**
  * Empty when ChessDB does not know the position.
  */
@@ -4287,7 +4287,7 @@ moves: ChessDbMove[] }
 /**
  * One move of an answer as ChessDB gave it.
  */
-export type ChessDbMove = { uci: string; 
+export type ChessDbMove = { uci: string;
 /**
  * ChessDB's own number, from the side to move.
  */
@@ -4300,7 +4300,7 @@ export type ChessRiddleAccountHandle = string
  * A file chosen for a material that does not exist yet, read and held under the choice's
  * identifier until [`coach_attach_chosen_material_file`] stores it or it is dropped.
  */
-export type ChosenMaterialFile = { 
+export type ChosenMaterialFile = {
 /**
  * The file's display name (its last path component), never a path.
  */
@@ -4308,27 +4308,27 @@ name: string; kind: MaterialFileKind; parts: number; pictures: number }
 /**
  * What the clipboard held, as far as pasting a game is concerned.
  */
-export type ClipboardGame = 
+export type ClipboardGame =
 /**
  * No text, only whitespace, or content that is not text.
  */
-{ kind: "empty" } | 
+{ kind: "empty" } |
 /**
  * More text than the 10 MiB PGN bound.
  */
-{ kind: "tooLarge" } | 
+{ kind: "tooLarge" } |
 /**
  * The clipboard could not be read.
  */
-{ kind: "unavailable" } | 
+{ kind: "unavailable" } |
 /**
  * Text that is neither a legal FEN nor a chess game.
  */
-{ kind: "notChess" } | 
+{ kind: "notChess" } |
 /**
  * A legal position.
  */
-{ kind: "fen"; fen: string } | 
+{ kind: "fen"; fen: string } |
 /**
  * The first game's tokens and how many games the text holds.
  */
@@ -4337,20 +4337,20 @@ export type ClockUpdateEvent = { gameId: string; session: bigint; revision: bigi
 /**
  * Kind of store change recorded in `CoachChanges` (C2).
  */
-export type CoachChangeAction = "written" | "changed" | "archived" | 
+export type CoachChangeAction = "written" | "changed" | "archived" |
 /**
  * An item the Coach deleted (area 3; schema 19: also entries, game notes, materials and kinds
  * of mistake); the record holds it for undo.
  */
-"deleted" | 
+"deleted" |
 /**
  * A principle put in focus (schema 19).
  */
-"focused" | 
+"focused" |
 /**
  * A principle taken out of focus (schema 19).
  */
-"unfocused" | 
+"unfocused" |
 /**
  * An archived entry brought back (schema 19).
  */
@@ -4359,64 +4359,64 @@ export type CoachChangeAction = "written" | "changed" | "archived" |
  * What a Coach change log record changed (C2; step 18 adds the profile, whose `entry_id` is the
  * field's name).
  */
-export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "profile" | 
+export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "profile" |
 /**
  * A training material the Coach created (step 21); `entry_id` is the material's id.
  */
-"material" | 
+"material" |
 /**
  * A game note (Coach write access, area 1); `entry_id` is the note's analysis key.
  */
-"gameNote" | 
+"gameNote" |
 /**
  * The Coach's comments and variations in a stored game (area 2); `entry_id` names the game
  * by its source and, in a plain database, its id.
  */
-"gameComment" | 
+"gameComment" |
 /**
  * The training plan (area 3); `entry_id` is `plan`.
  */
-"plan" | 
+"plan" |
 /**
  * A calendar task (area 3); `entry_id` is the task's id.
  */
-"task" | 
+"task" |
 /**
  * A calendar date (area 3); `entry_id` is the date's id.
  */
-"event" | 
+"event" |
 /**
  * A logged training session (area 3); `entry_id` is the session note's id.
  */
-"sessionNote" | 
+"sessionNote" |
 /**
  * A weekly or monthly review (area 3); `entry_id` is the review's id.
  */
-"review" | 
+"review" |
 /**
  * A procedure (title, when-to-use, body) under Profile Coach notes.
  */
-"procedure" | 
+"procedure" |
 /**
  * A kind of mistake (schema 19); `entry_id` is its id.
  */
-"mistakeKind" | 
+"mistakeKind" |
 /**
  * A stored game's details, or a game the Coach created (schema 19).
  */
-"game" | 
+"game" |
 /**
  * A chapter or line the Coach added to a repertoire file (schema 19).
  */
-"repertoire" | 
+"repertoire" |
 /**
  * A note on a ChessRiddle puzzle (schema 21); `entry_id` is the note's id.
  */
-"puzzleNote" | 
+"puzzleNote" |
 /**
  * A repertoire move the player keeps on purpose (schema 25); `entry_id` is its key.
  */
-"keptMove" | 
+"keptMove" |
 /**
  * A Library folder the Coach renamed; `entry_id` names the folder by its handle.
  */
@@ -4424,7 +4424,7 @@ export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "p
 /**
  * One record from the Coach's change log (C2, C7).
  */
-export type CoachChangeRecord = { id: string; changedAt: number; turnId: string; action: CoachChangeAction; entryId: string; entryKind: CoachChangeKind; entryTitle: string; 
+export type CoachChangeRecord = { id: string; changedAt: number; turnId: string; action: CoachChangeAction; entryId: string; entryKind: CoachChangeKind; entryTitle: string;
 /**
  * The day a training item falls on (area 3): a task's or session's day, a date's first day,
  * a review's first day; read from the item, or from the snapshot of a deleted one.
@@ -4435,178 +4435,178 @@ entryDate: string | null; undone: boolean; canUndo: boolean }
  * provider's handle.
  */
 export type CoachConnectionHandle = string
-export type CoachError = 
+export type CoachError =
 /**
  * The Coach is switched off in this build.
  */
-"unavailable" | 
+"unavailable" |
 /**
  * The connection does not exist (any more).
  */
-"notFound" | 
+"notFound" |
 /**
  * A label, key or other input is outside its bounds.
  */
-"invalidInput" | 
+"invalidInput" |
 /**
  * The address is not a URL, or too long.
  */
-"invalidAddressFormat" | 
+"invalidAddressFormat" |
 /**
  * The address carries user info, a query or a fragment.
  */
-"invalidAddressCredentials" | 
+"invalidAddressCredentials" |
 /**
  * Not `https` to a public host, and not `http` to this machine or the home network.
  */
-"invalidAddressScheme" | 
+"invalidAddressScheme" |
 /**
  * The address moved to another host, so the key has to be entered again.
  */
-"keyRequired" | "tooManyConnections" | 
+"keyRequired" | "tooManyConnections" |
 /**
  * The stored connection cannot be read; it has to be entered again or removed.
  */
-"needsRepair" | 
+"needsRepair" |
 /**
  * The provider refused the key.
  */
-"keyRejected" | "storage" | "network" | "rateLimited" | "providerFailure" | 
+"keyRejected" | "storage" | "network" | "rateLimited" | "providerFailure" |
 /**
  * The provider, or a gateway in front of it, did not answer in time.
  */
-"providerTimeout" | 
+"providerTimeout" |
 /**
  * The provider is overloaded for the moment and asks to try again later.
  */
-"providerOverloaded" | 
+"providerOverloaded" |
 /**
  * The request does not fit the model's context window, or is too large for the service.
  */
-"requestTooLong" | 
+"requestTooLong" |
 /**
  * This tab already runs a turn, or too many turns run at once.
  */
-"busy" | 
+"busy" |
 /**
  * The engine could not be started, crashed, or gave no result in time.
  */
-"engineFailed" | 
+"engineFailed" |
 /**
  * The provider does not know the chosen model.
  */
-"modelUnavailable" | 
+"modelUnavailable" |
 /**
  * The model cannot call tools, so it cannot ground its answer in the engine.
  */
-"noFunctionCalling" | 
+"noFunctionCalling" |
 /**
  * The provider refused the chosen effort level.
  */
-"effortRejected" | 
+"effortRejected" |
 /**
  * The provider ended the answer at its length limit.
  */
-"answerCutOff" | "contentFiltered" | 
+"answerCutOff" | "contentFiltered" |
 /**
  * The model ended its answer without a word, also after another try where one was left.
  */
-"emptyAnswer" | 
+"emptyAnswer" |
 /**
  * A bound of the turn was exceeded: rounds, text size, argument size or the deadline.
  */
-"limitExceeded" | "cancelled" | 
+"limitExceeded" | "cancelled" |
 /**
  * The provider ended the sign-in of this connection: the user has to sign in again.
  */
-"signInAgain" | 
+"signInAgain" |
 /**
  * A sign-in was not completed: it was declined, ran out of time, or its answer did not fit.
  */
-"signInFailed" | 
+"signInFailed" |
 /**
  * The account's subscription does not include use from this app.
  */
-"subscriptionNotEligible" | 
+"subscriptionNotEligible" |
 /**
  * ChatGPT refused the code of a sign-in the user approved. ChatGPT answers a free account
  * this way: only Plus and Pro plans may be used from other apps.
  */
-"chatGptSignInRefused" | 
+"chatGptSignInRefused" |
 /**
  * The subscription's usage limit is reached.
  */
-"usageLimitReached" | 
+"usageLimitReached" |
 /**
  * The account has no credits left: they have to be bought, or the plan upgraded.
  */
-"creditsExhausted" | 
+"creditsExhausted" |
 /**
  * A scoresheet photo could not be read, decoded or encoded within the supported bounds.
  */
-"photoUnreadable" | 
+"photoUnreadable" |
 /**
  * A scoresheet photo could not be saved to or read from this computer.
  */
-"photoStorage" | 
+"photoStorage" |
 /**
  * The system clipboard does not currently contain a readable image.
  */
-"clipboardEmpty" | 
+"clipboardEmpty" |
 /**
  * The chosen model does not accept image inputs.
  */
-"imagesUnsupported" | 
+"imagesUnsupported" |
 /**
  * The photos could not be read as a chess scoresheet with any legal move.
  */
-"scoresheetUnreadable" | 
+"scoresheetUnreadable" |
 /**
  * The model's reading of a board picture was refused in every round.
  */
-"positionUnreadable" | 
+"positionUnreadable" |
 /**
  * The book's moves after a diagram: none given, or no reply with a playable first move in
  * any round.
  */
-"bookMovesUnreadable" | 
+"bookMovesUnreadable" |
 /**
  * A notes import or a material's file was given a file of a kind it does not read, or a Word
  * document without its main part.
  */
-"documentUnsupported" | 
+"documentUnsupported" |
 /**
  * A picked document (notes import or material file), its archive or its unpacked text is
  * beyond the reader's bounds.
  */
-"documentTooLarge" | 
+"documentTooLarge" |
 /**
  * A picked document (notes import or material file) could not be opened or read: not a regular file, a damaged archive
  * or XML, nesting beyond the bound, an entity reference, or text that is not UTF-8.
  */
-"documentUnreadable" | 
+"documentUnreadable" |
 /**
  * The model's proposals for a part of a notes import were refused in every round.
  */
-"proposalsUnreadable" | 
+"proposalsUnreadable" |
 /**
  * A file attached to a material yields no part with text (an empty text or Word file, a PGN
  * file without a game).
  */
-"materialEmpty" | 
+"materialEmpty" |
 /**
  * A PDF attached to a material has no text layer: only pictures of pages.
  */
-"materialNoText" | 
+"materialNoText" |
 /**
  * The store for attached files would pass its total bound.
  */
-"materialStoreFull" | 
+"materialStoreFull" |
 /**
  * A player's save of a material's text was refused because the file changed after the editor
  * loaded it (the Coach or another window wrote it meanwhile); nothing was written.
  */
-"conflict" | 
+"conflict" |
 /**
  * The practice session a feedback turn names is not stored, has no attempts or cannot be
  * read, so the turn did not start (f-20261212-03).
@@ -4625,11 +4625,11 @@ export type CoachGameChanged = { database: DatabaseHandle | null; gameId: number
 /**
  * A job as the window and the chat see it.
  */
-export type CoachJob = { id: string; title: string; status: JobStatus; pause?: JobPause | null; connection: string; workspace?: string | null; total: number; done: number; 
+export type CoachJob = { id: string; title: string; status: JobStatus; pause?: JobPause | null; connection: string; workspace?: string | null; total: number; done: number;
 /**
  * The positions still to be worked on, in order.
  */
-pending: number[]; exceptions: JobException[]; 
+pending: number[]; exceptions: JobException[];
 /**
  * Changes of the job that are not undone.
  */
@@ -4641,7 +4641,7 @@ export type CoachJobChanged = { job: string }
 /**
  * What the renderer's "Undo all" learns (area 1).
  */
-export type CoachTurnUndoResult = { undone: number; skipped: number; 
+export type CoachTurnUndoResult = { undone: number; skipped: number;
 /**
  * Games whose restore failed.
  */
@@ -4655,11 +4655,11 @@ export type CollectionStatus = "ready" | "stale" | "missing" | "retired" | "pres
  * TS number, saturating at JavaScript's maximum safe integer (2^53 - 1) to avoid overflow
  * and inexact integer sums.
  */
-export type ColorStatsData = { time_control: string; is_player_white: boolean; won: number; drawn: number; lost: number; rated_won: number; rated_drawn: number; rated_lost: number; opponent_elo_sum: number; 
+export type ColorStatsData = { time_control: string; is_player_white: boolean; won: number; drawn: number; lost: number; rated_won: number; rated_drawn: number; rated_lost: number; opponent_elo_sum: number;
 /**
  * As in `DailyStatsData`.
  */
-event_classes: ReviewTimeClass[]; 
+event_classes: ReviewTimeClass[];
 /**
  * As in `DailyStatsData`.
  */
@@ -4672,7 +4672,7 @@ export type CommitDurability = "Durable" | { DurabilityUncertain: DurabilityStag
 /**
  * Two proposals by number, the smaller first, and why the model paired them.
  */
-export type ComparedPair = { a: number; b: number; 
+export type ComparedPair = { a: number; b: number;
 /**
  * At most [`MAX_PAIR_REASON_CHARS`]; empty when the model gave none.
  */
@@ -4681,15 +4681,15 @@ reason: string }
  * One proposal as the comparison sees it: its number, kind, the starts of its title and body, and
  * its group (step 11a, R4).
  */
-export type ComparedProposal = { number: number; kind: ImportEntryKind; 
+export type ComparedProposal = { number: number; kind: ImportEntryKind;
 /**
  * At most [`MAX_COMPARED_TITLE_CHARS`].
  */
-title: string; 
+title: string;
 /**
  * At most [`MAX_COMPARED_BODY_CHARS`].
  */
-body: string; 
+body: string;
 /**
  * The heading the player's notes put the proposal under, at most [`MAX_GROUP_CHARS`]. Absent
  * is not written when the line is serialised, so the line counted here is byte for byte the
@@ -4702,21 +4702,21 @@ export type CompletionChanged = { id: string }
  */
 export type CompletionOutcome<T> = { state: "running" } | { state: "succeeded"; result: T } | { state: "failed"; result: ErrorPayload }
 export type ConnectionKind = "api" | "chatGpt" | "grok"
-export type ConnectionRemoved = { durabilityUncertain: boolean; 
+export type ConnectionRemoved = { durabilityUncertain: boolean;
 /**
  * The connection is gone here, but its sign-in could not be withdrawn at the provider.
  */
 revocationPending: boolean }
 export type ConnectionSaved = { connection: ConnectionSummary; durabilityUncertain: boolean }
-export type ConnectionStatus = "ready" | 
+export type ConnectionStatus = "ready" |
 /**
  * The stored secret is missing or cannot be read; the connection can be re-entered or removed.
  */
-"needsRepair" | 
+"needsRepair" |
 /**
  * The provider ended the sign-in; signing in again restores the connection.
  */
-"signInAgain" | 
+"signInAgain" |
 /**
  * The keyring could not be asked just now, so nothing but the name is known. The
  * connection itself may be fine.
@@ -4725,7 +4725,7 @@ export type ConnectionStatus = "ready" |
 /**
  * Everything the renderer may know about a connection. No key or token is part of it.
  */
-export type ConnectionSummary = { handle: CoachConnectionHandle; kind: ConnectionKind; label: string; address: string | null; hasKey: boolean; 
+export type ConnectionSummary = { handle: CoachConnectionHandle; kind: ConnectionKind; label: string; address: string | null; hasKey: boolean;
 /**
  * The signed-in account, for a sign-in connection whose provider told its email.
  */
@@ -4739,7 +4739,7 @@ export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: 
 /**
  * What a finished `convert_pgn` reports beyond the games the new database holds.
  */
-export type ConvertSummary = { 
+export type ConvertSummary = {
 /**
  * Games of the sources that could not be read or stored and were left out.
  */
@@ -4747,11 +4747,11 @@ skipped_games: number }
 /**
  * What a coordinates round asks for. The names are the server's.
  */
-export type CoordinatesMode = 
+export type CoordinatesMode =
 /**
  * A square's name is shown; the player clicks the square.
  */
-"findSquare" | 
+"findSquare" |
 /**
  * A square is marked; the player picks its name.
  */
@@ -4759,7 +4759,7 @@ export type CoordinatesMode =
 /**
  * What the server answered to a saved round.
  */
-export type CoordinatesSaved = { 
+export type CoordinatesSaved = {
 /**
  * The round beat the account's best score in its mode.
  */
@@ -4767,11 +4767,11 @@ newRecord: boolean }
 /**
  * A 30-second round played to its end. The server knows rounds of no other length.
  */
-export type CoordinatesSubmission = { mode: CoordinatesMode; score: number; 
+export type CoordinatesSubmission = { mode: CoordinatesMode; score: number;
 /**
  * One UUID per round: the server stores a repeated submission only once.
  */
-attemptId: string; 
+attemptId: string;
 /**
  * When the round ended, in milliseconds since the epoch.
  */
@@ -4784,49 +4784,49 @@ export type CopyDestination = { kind: "file"; workspace: FileWorkspaceHandle; pa
  * An inclusive range of piece counts.
  */
 export type CountRange = { min: number; max: number }
-export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; 
+export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[];
 /**
  * A lesson's board picture (a photo store id); `None` for every other kind. Required on the
  * wire like the TypeScript type says (`deserialize_with` keeps serde from defaulting an absent
  * `Option` to `None`).
  */
-pictureId: string | null; 
+pictureId: string | null;
 /**
  * When to use a procedure; required for that kind, `None` for every other kind.
  */
-whenToUse: string | null; 
+whenToUse: string | null;
 /**
  * Lesson game origin (required on the wire; `None` for a new entry with no origin).
  */
 sourceId: string | null; contentId: string | null; rowNumberHint: number | null; originLabel: string | null; originWhite: string | null }
 export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string; source: string | null; series: string | null; status: TrainingMaterialStatus | null }
 export type CreateTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null }
-export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string; 
+export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string;
 /**
  * A task of the same date (#21); `None` counts toward no task.
  */
 taskId?: string | null }
-export type CreateTrainingTasksInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; repeat: TaskRepeat | null; 
+export type CreateTrainingTasksInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; repeat: TaskRepeat | null;
 /**
  * The trainer whose sessions count toward the task (#21).
  */
-activity?: TrainingActivity | null; 
+activity?: TrainingActivity | null;
 /**
  * How many online games complete the task; only with the activity `OnlineGames`.
  */
 games?: number | null }
 export type CrossTableGame = { id: number; white_id: number; white: string; white_elo: number | null; black_id: number; black: string; black_elo: number | null; date: string | null; round: string | null; result: Outcome }
-export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
+export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number;
 /**
  * The player's highest positive rating among that day's games; `None` when every game of
  * the day is unrated (rating absent, or stored as 0 from `"-"`/`"0"`).
  */
-max_player_elo: number | null; 
+max_player_elo: number | null;
 /**
  * The speeds the event's name names (`db::time_class`), such as rapid and blitz for "Rapid &
  * Blitz"; empty when it names none. They place a game whose `time_control` says nothing.
  */
-event_classes: ReviewTimeClass[]; 
+event_classes: ReviewTimeClass[];
 /**
  * Whether the games were played online (`db::online_game`), from the stored `Site`
  * and `Event`: the group's `site` no longer tells a relayed tournament from a game on Lichess.
@@ -4838,7 +4838,7 @@ export type DatabaseContentFailure = { filename: string; message: string }
  * that is found or created by name.
  */
 export type DatabaseCreateTarget = { kind: "root" } | { kind: "folder"; folder: DatabaseFolderHandle } | { kind: "default"; folder: DefaultDatabaseFolder }
-export type DatabaseDescriptor = { handle: DatabaseHandle; filename: string; availability: PathAvailability; 
+export type DatabaseDescriptor = { handle: DatabaseHandle; filename: string; availability: PathAvailability;
 /**
  * The folder holding the database, `None` directly in the Databases root.
  */
@@ -4863,40 +4863,55 @@ export type DatabaseHandleKind = "database"
  * Why a native database (ChessBase or SCID) or a ChessBase archive could not be imported. The
  * renderer shows one translated sentence per kind.
  */
-export type DatabaseImportFailure = 
+export type DatabaseImportFailure =
 /**
  * The files are not a database or archive this version can read.
  */
-"unreadable" | 
+"unreadable" |
 /**
  * A file the database needs (for example its moves or players) is missing.
  */
-"missingFile" | 
+"missingFile" |
 /**
  * A password-protected `.cbz` archive was imported without a password.
  */
-"passwordRequired" | 
+"passwordRequired" |
 /**
  * The password does not open the `.cbz` archive.
  */
-"wrongPassword" | 
+"wrongPassword" |
 /**
  * The archive holds no ChessBase database.
  */
-"noDatabase" | 
+"noDatabase" |
 /**
  * The archive holds more than one database.
  */
-"severalDatabases" | 
+"severalDatabases" |
 /**
  * One file in the archive is larger than an import can unpack.
  */
-"memberTooLarge" | 
+"memberTooLarge" |
 /**
  * The database has games, but none of them could be read.
  */
 "noGames"
-export type DatabaseInfo = { title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: string; filename: string; indexed: boolean; catalog_release?: string | null; catalog_sources?: Partial<{ [key in string]: string }> | null; merge_outdated?: boolean | null }
+export type DatabaseInfo = { title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: string; filename: string; indexed: boolean;
+/**
+ * The catalog release a downloaded catalog database was converted from (`Info` row
+ * `CatalogRelease`, `YYYY-MM`); absent for every other database and for older catalog files.
+ */
+catalog_release?: string | null;
+/**
+ * The catalog databases a merged database was built from, catalog title → release (`Info`
+ * row `CatalogSources`, JSON); absent for every other database and when the row is malformed.
+ */
+catalog_sources?: Partial<{ [key in string]: string }> | null;
+/**
+ * Whether an older merge rule built this merged database (`Info` row `MergeRule`), so that a
+ * rebuild from the same sources comes out better; absent whenever `catalog_sources` is.
+ */
+merge_outdated?: boolean | null }
 export type DatabaseInfoResult = ({ status: "ready" } & DatabaseInfo) | { status: "upgrading"; filename: string; title: string | null } | { status: "busy"; filename: string } | { status: "upgrade-failed"; filename: string; message: string; reason: DatabaseUpgradeFailureReason }
 /**
  * The Databases root as a tree: every database and folder names its parent folder. A listing
@@ -4929,13 +4944,13 @@ export type DisconnectOutcome = { status: "notFound" } | { status: "removed"; re
 /**
  * The picture of one marker `[picture N]`.
  */
-export type DocumentPicture = 
+export type DocumentPicture =
 /**
  * A re-encoded JPEG of at most [`MAX_PICTURE_LONG_EDGE`] pixels on its long edge, without
  * metadata, as a data URL.
  */
 { status: "readable"; dataUrl: string } | { status: "notReadable" }
-export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement" | 
+export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement" |
 /**
  * The clock ran out, but the opponent has no material to checkmate with.
  */
@@ -4955,21 +4970,21 @@ export type EarlierMonthlyRatings = { startDate: string; endDate: string; rating
  * whole item, so without this a write the Coach, an import or another window made after the load
  * would be lost without notice.
  */
-export type EditBase = 
+export type EditBase =
 /**
  * The editor loaded the item as stored at this `updatedAt` (a material file's `addedAt`).
  */
-{ kind: "loaded"; updatedAt: number } | 
+{ kind: "loaded"; updatedAt: number } |
 /**
  * The editor found no stored item (a game without a note, no training plan yet, a
  * period without a review).
  */
-{ kind: "nothing" } | 
+{ kind: "nothing" } |
 /**
  * The player was told the item changed meanwhile and saves their version anyway.
  */
 { kind: "replace" }
-export type EloFill = { game_id: number; side: EloSide; 
+export type EloFill = { game_id: number; side: EloSide;
 /**
  * The rating the renderer read for this side (absent for an empty one). The write happens
  * only while the side still holds it.
@@ -4978,11 +4993,11 @@ expected: number | null; elo: number }
 /**
  * Which of the player's sides `get_player_elo_games` lists.
  */
-export type EloGameScope = 
+export type EloGameScope =
 /**
  * Only the sides whose rating is empty.
  */
-"missing" | 
+"missing" |
 /**
  * Every side, rated or not.
  */
@@ -5075,17 +5090,17 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  * The renderer localizes the unanswered command or the exit status beside the reason, and the
  * failure kind when none of them is known.
  */
-export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; 
+export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null;
 /**
  * After a timeout, the UCI command the engine did not answer or accept in time.
  */
 unansweredCommand?: string | null; reason: string | null; entries: EngineTerminalEntry[] }
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "no-puzzles" | "not-indexed"
-export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; engineResource?: EngineResourceFailure | null; engineProgramUnavailable?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null; 
+export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; engineResource?: EngineResourceFailure | null; engineProgramUnavailable?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null;
 /**
  * The refused merge of two players who have met.
  */
-playersFacedEachOther?: boolean | null; 
+playersFacedEachOther?: boolean | null;
 /**
  * The I/O error says that the file or folder is not there.
  */
@@ -5095,7 +5110,7 @@ export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switc
  * How an estimate compares with the engine, in pawns from White's side.
  */
 export type EvaluationVerdict = { guess: number | null; actual: number; uncapped: number | null; lower: number; upper: number; depth: number | null }
-export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null; 
+export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null;
 /**
  * Edition year; 0 when the event's games carry no year.
  */
@@ -5109,11 +5124,11 @@ export type FeedbackType = "bug" | "suggestion" | "praise" | "other"
 /**
  * One version as the renderer lists it.
  */
-export type FileVersion = { id: string; 
+export type FileVersion = { id: string;
 /**
  * RFC 3339 UTC.
  */
-createdAt: string; gameCount: number; 
+createdAt: string; gameCount: number;
 /**
  * Bytes of the file and its practice copy; a JSON number (exact below 2^53).
  */
@@ -5131,7 +5146,7 @@ export type FileWorkspaceHandleKind = "fileWorkspace"
  * resolver, never by path spelling.
  */
 export type FolderStatus = { displayName: string; isDefault: boolean; rootFailure?: RootFailure | null }
-export type FolderSwitchFailure = { reason: "same-folder" } | { reason: "nested-folders" } | 
+export type FolderSwitchFailure = { reason: "same-folder" } | { reason: "nested-folders" } |
 /**
  * The move would take files of the Library or of another Studio folder along.
  */
@@ -5155,37 +5170,37 @@ export type GameLinkPending = Record<string, never>
 /**
  * List filters for `get_games`. Unknown keys are rejected.
  */
-export type GameListQuery = { options?: QueryOptions<GameSort> | null; player1?: number | null; player2?: number | null; playerName?: string | null; tournamentId?: number | null; startDate?: string | null; endDate?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; sides?: Sides | null; outcome?: string | null; 
+export type GameListQuery = { options?: QueryOptions<GameSort> | null; player1?: number | null; player2?: number | null; playerName?: string | null; tournamentId?: number | null; startDate?: string | null; endDate?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; sides?: Sides | null; outcome?: string | null;
 /**
  * Pattern presets the game must all carry (`db::game_patterns`).
  */
-patterns?: GamePatternPreset[] | null; 
+patterns?: GamePatternPreset[] | null;
 /**
  * A pattern of pawns and material the game must hold.
  */
-customPattern?: GamePattern | null; 
+customPattern?: GamePattern | null;
 /**
  * Inclusive ECO range bounds, each a code such as "B20".
  */
-ecoFrom?: string | null; ecoTo?: string | null; 
+ecoFrom?: string | null; ecoTo?: string | null;
 /**
  * Words the game's annotator must contain, in any order and case.
  */
-annotator?: string | null; 
+annotator?: string | null;
 /**
  * A phrase one comment of the game must contain, in any case.
  */
-comment?: string | null; 
+comment?: string | null;
 /**
  * The time controls a game must carry, by the site it was played on.
  */
-siteTimeControls?: SiteTimeControls | null; 
+siteTimeControls?: SiteTimeControls | null;
 /**
  * Sorted by date, round or ply count, games whose cell is blank come last in both
  * directions, and equal games stay in ascending game-number order. Other sorts ignore it.
  */
 blanksLast?: boolean | null }
-export type GameMove = { uci: string; san: string; fenAfter: string; 
+export type GameMove = { uci: string; san: string; fenAfter: string;
 /**
  * The mover's remaining clock after this move, including the increment.
  */
@@ -5198,28 +5213,28 @@ export type GameMoveResult = { changed: boolean; start: number; order: number[] 
  * named only there) and idea (Black), or a game's players and event. An absent name keeps its tag.
  */
 export type GameNamesEdit = { white: string | null; black: string | null; event: string | null }
-export type GameNote = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: GameNoteTakeaway[]; createdAt: number; updatedAt: number; 
+export type GameNote = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: GameNoteTakeaway[]; createdAt: number; updatedAt: number;
 /**
  * Who wrote the note: the Coach until the player saves it (schema 10).
  */
-writer: NotebookEntryWriter; 
+writer: NotebookEntryWriter;
 /**
  * The player's note carries a Coach change the player has not saved over (schema 10).
  */
-coachChanged: boolean; 
+coachChanged: boolean;
 /**
  * Optional origin of the stored Library or database game (schema 13). All three are set
  * together, or all are absent. Older `PreviousGameNote` snapshots omit them.
  */
 sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | null }
 export type GameNoteFactsCategoryCount = { categoryId: string | null; categoryName: string | null; count: number }
-export type GameNoteFactsQuery = { startDateKey: string; endDateKey: string; 
+export type GameNoteFactsQuery = { startDateKey: string; endDateKey: string;
 /**
  * Only notes of games of these time classes; none is every note.
  */
 timeClasses: ReviewTimeClass[] }
 export type GameNoteFactsSummary = { noteCount: number; takeawaysByCategory: GameNoteFactsCategoryCount[]; principlesKept: number; principlesBroken: number }
-export type GameNoteListQuery = { includeArchived: boolean; search: string | null; 
+export type GameNoteListQuery = { includeArchived: boolean; search: string | null;
 /**
  * Only notes with at least one takeaway of this kind of mistake (the filter in the tally summary).
  */
@@ -5229,23 +5244,23 @@ export type GameNotePrincipleMark = { principleId: string; principleTitle: strin
 /**
  * What one game is read with. Unknown fields are refused.
  */
-export type GameNoteReadInput = { connection: CoachConnectionHandle; model: string; 
+export type GameNoteReadInput = { connection: CoachConnectionHandle; model: string;
 /**
  * Absent sends no effort level: the provider's default applies.
  */
-effort?: string | null; 
+effort?: string | null;
 /**
  * The interface language, a BCP 47 tag such as `de-DE`.
  */
-language: string; 
+language: string;
 /**
  * The game's text with the player's comments, at most 24 KiB.
  */
-game: string; 
+game: string;
 /**
  * The side the player had in the game.
  */
-userSide: ProposedSide; 
+userSide: ProposedSide;
 /**
  * The player's kinds of mistake by name, at most 16.
  */
@@ -5269,12 +5284,12 @@ export type GameOrder = { sort: GameSort; direction: SortDirection }
 export type GameOverEvent = { gameId: string; session: bigint; revision: bigint; result: GameResult; moves: GameMove[] }
 /**
  * A pattern of pawns and material that must hold on enough consecutive mainline positions.
- * 
+ *
  * It holds for a game when some run of consecutive positions (the start position included) on
  * which all its conditions hold is at least `min_plies` long, or that run ends at the game's
  * final position.
  */
-export type GamePattern = { whitePawns?: PawnConstraint; blackPawns?: PawnConstraint; white?: SideMaterial; black?: SideMaterial; bishops?: BishopRelation | null; 
+export type GamePattern = { whitePawns?: PawnConstraint; blackPawns?: PawnConstraint; white?: SideMaterial; black?: SideMaterial; bishops?: BishopRelation | null;
 /**
  * At least one pawn (either colour) on files a–c and one on files f–h.
  */
@@ -5291,7 +5306,7 @@ export type GamePatternPreset = "whiteIqp" | "blackIqp" | "iqpVsIqp" | "whiteIqp
 /**
  * One preset as the renderer lists it.
  */
-export type GamePatternPresetInfo = { id: GamePatternPreset; category: GamePatternCategory; 
+export type GamePatternPresetInfo = { id: GamePatternPreset; category: GamePatternCategory;
 /**
  * The custom pattern this preset is, when it is exactly one; such a preset can be loaded
  * into the custom pattern editor.
@@ -5307,27 +5322,27 @@ export type GameSelection = { query: GameListQuery; games: SelectedGames }
  * fields a search and the activity line need. The opponent's and the opening's names are stored
  * only folded to lower case natively; what is shown of them is in `line` and `text`.
  */
-export type GameSheetInput = { analysisKey: string; 
+export type GameSheetInput = { analysisKey: string;
 /**
  * Both players' names, at most [`MAX_SHEET_PLAYERS_BYTES`].
  */
-players: string; 
+players: string;
 /**
  * The other side's name as the summary has it.
  */
-opponent: string; userResult: SheetUserResult; 
+opponent: string; userResult: SheetUserResult;
 /**
  * The opening's name, at most [`MAX_SHEET_OPENING_CHARS`] characters.
  */
-opening: string | null; 
+opening: string | null;
 /**
  * The ECO code in upper case (`A00`..`E99`).
  */
-eco: string | null; 
+eco: string | null;
 /**
  * The game's line for `find_games`, at most [`MAX_SHEET_LINE_BYTES`].
  */
-line: string; 
+line: string;
 /**
  * The sheet's text, at most [`MAX_GAME_SHEET_BYTES`].
  */
@@ -5335,11 +5350,11 @@ text: string }
 /**
  * What `put_game_summary` writes into a reviewed game's sheet row (step 4b L2).
  */
-export type GameSheetWrite = 
+export type GameSheetWrite =
 /**
  * The sheet replaces the row.
  */
-{ kind: "sheet"; sheetVersion: number; sheet: GameSheetInput } | 
+{ kind: "sheet"; sheetVersion: number; sheet: GameSheetInput } |
 /**
  * The sheet of `sheet_version` could not be built: the row becomes a failed row.
  */
@@ -5357,7 +5372,7 @@ export type GoMode = { t: "PlayersTime"; c: PlayersTime } | { t: "Depth"; c: num
 /**
  * What the user needs to finish a Grok sign-in in the browser.
  */
-export type GrokCode = { userCode: string; 
+export type GrokCode = { userCode: string;
 /**
  * The provider's page where the code is entered.
  */
@@ -5369,11 +5384,11 @@ export type ImportCheckProposal = { title: string; body: string }
 /**
  * Which proposals equal an entry that is not archived, and how many entries still fit.
  */
-export type ImportCheckResult = { 
+export type ImportCheckResult = {
 /**
  * One flag per asked proposal, in order.
  */
-inNotebook: boolean[]; 
+inNotebook: boolean[];
 /**
  * How many entries the notebook can still take.
  */
@@ -5381,15 +5396,15 @@ free: number }
 /**
  * What one comparison is asked with. Unknown fields are refused.
  */
-export type ImportCompareInput = { connection: CoachConnectionHandle; model: string; 
+export type ImportCompareInput = { connection: CoachConnectionHandle; model: string;
 /**
  * Absent sends no effort level: the provider's default applies.
  */
-effort?: string | null; 
+effort?: string | null;
 /**
  * The interface language, a BCP 47 tag such as `de-DE`: the language of the reasons.
  */
-language: string; 
+language: string;
 /**
  * One to [`MAX_COMPARED_PROPOSALS`] proposals with distinct numbers.
  */
@@ -5406,27 +5421,27 @@ export type ImportEntryKind = "principle" | "lesson" | "note"
 /**
  * What one part is read with. Unknown fields are refused.
  */
-export type ImportPartInput = { connection: CoachConnectionHandle; model: string; 
+export type ImportPartInput = { connection: CoachConnectionHandle; model: string;
 /**
  * Absent sends no effort level: the provider's default applies.
  */
-effort?: string | null; 
+effort?: string | null;
 /**
  * The interface language, a BCP 47 tag such as `de-DE`.
  */
-language: string; 
+language: string;
 /**
  * The part's text, at most [`MAX_IMPORT_PART_BYTES`].
  */
-part: string; 
+part: string;
 /**
  * The last heading before the part, at most [`MAX_IMPORT_PART_HEADING_CHARS`].
  */
-heading?: string | null; 
+heading?: string | null;
 /**
  * The part's number, from 1.
  */
-number: number; 
+number: number;
 /**
  * How many parts the import has.
  */
@@ -5434,15 +5449,15 @@ total: number }
 /**
  * What the model proposed for one part.
  */
-export type ImportPartProposals = { entries: ProposedEntry[]; plan: ImportPlanProposal | null; 
+export type ImportPartProposals = { entries: ProposedEntry[]; plan: ImportPlanProposal | null;
 /**
  * What the part held that was not turned into an entry, one line each.
  */
-leftOut: string[]; 
+leftOut: string[];
 /**
  * Entries that could not be used: another kind, no title, a title or group over its bound.
  */
-unusable: number; 
+unusable: number;
 /**
  * Usable entries beyond [`MAX_PART_ENTRIES`], left out (step 8, R1.2).
  */
@@ -5450,7 +5465,7 @@ beyondLimit: number }
 /**
  * A training plan proposed from a part, within the plan's bounds.
  */
-export type ImportPlanProposal = { proposal: PersonalPlanProposal; 
+export type ImportPlanProposal = { proposal: PersonalPlanProposal;
 /**
  * A text of the plan was cut at its bound, or an area or a question beyond it was left out.
  */
@@ -5460,11 +5475,11 @@ shortened: boolean }
  * never a coach note or a procedure. A lesson may carry the position the player confirmed from a
  * picture of the document (plan 5c, V4), checked as every lesson's position is (`validate_lesson_fields`).
  */
-export type ImportSaveEntry = { kind: NotebookEntryKind; title: string; body: string; group: string | null; 
+export type ImportSaveEntry = { kind: NotebookEntryKind; title: string; body: string; group: string | null;
 /**
  * A lesson's position in the renderer's normalised form; only on a lesson.
  */
-positionFen?: string | null; 
+positionFen?: string | null;
 /**
  * The side at the bottom of the board; only with a position.
  */
@@ -5473,24 +5488,24 @@ orientation?: BoardOrientation | null }
  * The text of a picked document and the pictures its markers stand for. Nothing else of the file
  * is answered, and nothing of it is kept on the native side.
  */
-export type ImportedDocument = { 
+export type ImportedDocument = {
 /**
  * Plain text, lines separated by `\n`, at most [`MAX_IMPORT_TEXT_BYTES`].
  */
-text: string; 
+text: string;
 /**
  * The file's name without its folder.
  */
-name: string; 
+name: string;
 /**
  * Whether the text was cut at [`MAX_IMPORT_TEXT_BYTES`].
  */
-cut: boolean; 
+cut: boolean;
 /**
  * One entry for each marker `[picture N]` in `text`, entry `N - 1` for marker `N`; empty for a
  * text file.
  */
-pictures: DocumentPicture[]; 
+pictures: DocumentPicture[];
 /**
  * Pictures marked not readable only because of the bound of 200 pictures or of their total
  * size.
@@ -5502,16 +5517,16 @@ export type InvalidDocumentKind = "analysis" | "gameSummary"
 /**
  * What the player or the runner does with a job.
  */
-export type JobAction = { kind: "pause"; reason: JobPause } | { kind: "resume" } | { kind: "stop" } | 
+export type JobAction = { kind: "pause"; reason: JobPause } | { kind: "resume" } | { kind: "stop" } |
 /**
  * Puts every exception back in line.
  */
-{ kind: "retryExceptions" } | 
+{ kind: "retryExceptions" } |
 /**
  * Takes an ended job off the page.
  */
 { kind: "dismiss" }
-export type JobException = { label: string; reason: JobExceptionReason; 
+export type JobException = { label: string; reason: JobExceptionReason;
 /**
  * What the Coach said about the item last; empty when it said nothing.
  */
@@ -5519,23 +5534,23 @@ note: string }
 /**
  * Why an item is an exception.
  */
-export type JobExceptionReason = 
+export type JobExceptionReason =
 /**
  * The Coach says it cannot be done; the note says why.
  */
-"coach" | 
+"coach" |
 /**
  * The game or chapter is no longer there.
  */
-"gone" | 
+"gone" |
 /**
  * Another game or chapter stands there now, or its main line changed.
  */
-"changed" | 
+"changed" |
 /**
  * Studio could not write the game back exactly, or it is too large.
  */
-"notEditable" | 
+"notEditable" |
 /**
  * Every step or attempt it may take is used up.
  */
@@ -5543,52 +5558,52 @@ export type JobExceptionReason =
 /**
  * Why a job does not go on until the player resumes it.
  */
-export type JobPause = "player" | 
+export type JobPause = "player" |
 /**
  * The Coach is switched off.
  */
-"coachOff" | 
+"coachOff" |
 /**
  * The connection did not accept the current notice.
  */
-"notice" | 
+"notice" |
 /**
  * Another Library folder is open.
  */
-"otherLibrary" | 
+"otherLibrary" |
 /**
  * The Coach may not write into games and repertoires.
  */
-"writesOff" | 
+"writesOff" |
 /**
  * The plan's usage limit is reached or its credits are used up.
  */
-"usageLimit" | "signIn" | 
+"usageLimit" | "signIn" |
 /**
  * The connection or its model cannot be used.
  */
-"connection" | 
+"connection" |
 /**
  * The provider did not answer for an hour.
  */
-"provider" | 
+"provider" |
 /**
  * Several items in a row failed.
  */
-"failures" | 
+"failures" |
 /**
  * The job keeps as many earlier contents as its undo may.
  */
-"undoFull" | 
+"undoFull" |
 /**
  * The notebook was restored from a backup.
  */
 "restored" | "other"
-export type JobStatus = "running" | "paused" | 
+export type JobStatus = "running" | "paused" |
 /**
  * Every item is done or an exception.
  */
-"finished" | 
+"finished" |
 /**
  * Ended by the player before every item was reached.
  */
@@ -5596,15 +5611,15 @@ export type JobStatus = "running" | "paused" |
 /**
  * What a window sends with a step: only what it alone knows.
  */
-export type JobStepInput = { job: string; 
+export type JobStepInput = { job: string;
 /**
  * The item to work on, by its position in the job.
  */
-position: number; 
+position: number;
 /**
  * The Library folder open now; a job of another one waits.
  */
-workspace?: string | null; 
+workspace?: string | null;
 /**
  * Whether the player lets the Coach write into games and repertoires.
  */
@@ -5612,36 +5627,36 @@ writesGameComments: boolean; engine?: PersonalEngineInput | null; rulesVersion: 
 /**
  * What a step came to, for the runner in the window. What was written never hides it.
  */
-export type JobStepOutcome = 
+export type JobStepOutcome =
 /**
  * The model worked on the item and ended the step.
  */
-{ kind: "worked" } | 
+{ kind: "worked" } |
 /**
  * The item became an exception, or was one already, without the model being asked.
  */
-{ kind: "skipped" } | 
+{ kind: "skipped" } |
 /**
  * The step failed for a reason that belongs to the item.
  */
-{ kind: "itemFailed" } | 
+{ kind: "itemFailed" } |
 /**
  * The provider, the connection or the model failed; the item is as it was.
  */
-{ kind: "failed"; error: CoachError } | 
+{ kind: "failed"; error: CoachError } |
 /**
  * The item is open with unsaved changes.
  */
-{ kind: "unsaved" } | 
+{ kind: "unsaved" } |
 /**
  * The player used the engine the whole time the step could wait for it.
  */
-{ kind: "waitingForEngine" } | 
+{ kind: "waitingForEngine" } |
 /**
  * The job no longer runs.
  */
 { kind: "stopped" }
-export type JobStepReport = { outcome: JobStepOutcome; 
+export type JobStepReport = { outcome: JobStepOutcome;
 /**
  * The job after the step; `None` when it is gone.
  */
@@ -5650,15 +5665,15 @@ job?: CoachJob | null }
  * A position (its FEN) and the own move (SAN) it keeps in training.
  */
 export type KeptMove = { fen: string; move: string }
-export type KeptRepertoireMove = { position: string; 
+export type KeptRepertoireMove = { position: string;
 /**
  * The position after the move, which tells it apart in its position.
  */
-after: string; san: string; 
+after: string; san: string;
 /**
  * What the move lost against ChessDB's best one when it was kept, in centipawns.
  */
-lossCp: number; 
+lossCp: number;
 /**
  * It is listed again once it loses more than `loss_cp` and this together.
  */
@@ -5668,16 +5683,16 @@ againIfWorseByCp: number }
  * the proposal's number, the notebook entry's full title, and why the model paired them. The
  * entry's number in the call and its identifier never leave the native side.
  */
-export type KnownPair = { a: number; title: string; 
+export type KnownPair = { a: number; title: string;
 /**
  * At most [`MAX_PAIR_REASON_CHARS`]; empty when the model gave none.
  */
 reason: string }
-export type LatestRatingData = { time_control: string; date: string; time: string | null; game_id: number; player_elo: number; 
+export type LatestRatingData = { time_control: string; date: string; time: string | null; game_id: number; player_elo: number;
 /**
  * As in `DailyStatsData`.
  */
-event_classes: ReviewTimeClass[]; 
+event_classes: ReviewTimeClass[];
 /**
  * As in `DailyStatsData`.
  */
@@ -5686,7 +5701,7 @@ online: boolean }
  * A lesson's schedule as lesson training rated it last (schema 16). Times are epoch
  * milliseconds, like every other notebook time.
  */
-export type LessonReview = { due: number; stability: number; difficulty: number; elapsedDays: number; scheduledDays: number; reps: number; lapses: number; state: LessonReviewState; lastReview: number | null; 
+export type LessonReview = { due: number; stability: number; difficulty: number; elapsedDays: number; scheduledDays: number; reps: number; lapses: number; state: LessonReviewState; lastReview: number | null;
 /**
  * When this schedule was stored; the [`EditBase`] of the next rating.
  */
@@ -5708,7 +5723,7 @@ export type LexedPgnGame = { status: "ok"; tokens: Token[] } | { status: "failed
 /**
  * A folder of the PGN workspace as the window lists it.
  */
-export type LibraryFolder = { folder: FileWorkspaceHandle; 
+export type LibraryFolder = { folder: FileWorkspaceHandle;
 /**
  * Its names on disk from the workspace down, joined with `/`.
  */
@@ -5716,11 +5731,11 @@ path: string }
 /**
  * Why the user's last choice for a conflict did not work.
  */
-export type LibrarySyncAttemptFailure = 
+export type LibrarySyncAttemptFailure =
 /**
  * "Keep mine": the website refused this device's version; `status` says why.
  */
-{ kind: "websiteRefused"; status: LibrarySyncRefusal } | 
+{ kind: "websiteRefused"; status: LibrarySyncRefusal } |
 /**
  * "Use the website version" or "Keep both": the website version could not be used.
  */
@@ -5729,15 +5744,15 @@ export type LibrarySyncAttemptFailure =
  * Monotonic change signal emitted to the renderer (at most 4 Hz); the renderer refetches the
  * snapshot for its active workspace.
  */
-export type LibrarySyncChanged = { revision: number; 
+export type LibrarySyncChanged = { revision: number;
 /**
  * Databases sync wrote since the previous event, so open views reload them.
  */
-writtenDatabases: DatabaseHandle[]; 
+writtenDatabases: DatabaseHandle[];
 /**
  * The folder whose files sync wrote since the previous event, if any.
  */
-writtenWorkspace: FileWorkspaceHandle | null; 
+writtenWorkspace: FileWorkspaceHandle | null;
 /**
  * PGN files sync wrote since the previous event, so their open views read them again.
  * `written_workspace` is set whenever this is not empty.
@@ -5758,29 +5773,29 @@ export type LibrarySyncFile = { handle: LibrarySyncHandle; name: string; folderL
 /**
  * Closed per-file sync status vocabulary exposed to the renderer.
  */
-export type LibrarySyncFileStatus = { kind: "synced" } | { kind: "pending" } | { kind: "uploading" } | { kind: "notSelected" } | { kind: "tooLarge" } | { kind: "tooManyMoves" } | { kind: "tooManyGames" } | { kind: "invalidPgn"; gameNumber: number | null; problem: LibrarySyncGameProblem | null; header: LibrarySyncGameHeader | null } | { kind: "unsupportedVariant" } | { kind: "tooComplex" } | { kind: "commentTooLong" } | { kind: "empty" } | { kind: "libraryFull" } | { kind: "storageFull" } | { kind: "unreadable" } | { kind: "rejected" } | 
+export type LibrarySyncFileStatus = { kind: "synced" } | { kind: "pending" } | { kind: "uploading" } | { kind: "notSelected" } | { kind: "tooLarge" } | { kind: "tooManyMoves" } | { kind: "tooManyGames" } | { kind: "invalidPgn"; gameNumber: number | null; problem: LibrarySyncGameProblem | null; header: LibrarySyncGameHeader | null } | { kind: "unsupportedVariant" } | { kind: "tooComplex" } | { kind: "commentTooLong" } | { kind: "empty" } | { kind: "libraryFull" } | { kind: "storageFull" } | { kind: "unreadable" } | { kind: "rejected" } |
 /**
  * The file changed here and on another device since they last agreed, or a website file of
  * the same name has other content; the user chooses.
  */
-{ kind: "conflict"; serverVersion: number; localSha: string; lastAttempt: LibrarySyncAttemptFailure | null; sameName: boolean } | 
+{ kind: "conflict"; serverVersion: number; localSha: string; lastAttempt: LibrarySyncAttemptFailure | null; sameName: boolean } |
 /**
  * Another device removed the website copy. The item stays here and is not uploaded again
  * until the user says so.
  */
-{ kind: "removedElsewhere" } | 
+{ kind: "removedElsewhere" } |
 /**
  * A new PGN file without any game: it is uploaded once it has one.
  */
-{ kind: "noGamesYet" } | 
+{ kind: "noGamesYet" } |
 /**
  * The newer website version is being downloaded into this file.
  */
-{ kind: "downloading" } | 
+{ kind: "downloading" } |
 /**
  * The newer website version could not be downloaded or is not usable.
  */
-{ kind: "downloadFailed"; problem: LibrarySyncTransferProblem } | 
+{ kind: "downloadFailed"; problem: LibrarySyncTransferProblem } |
 /**
  * The newer website version could not be written into this file.
  */
@@ -5823,7 +5838,7 @@ export type LibrarySyncResolution = "useWebsite" | "keepMine" | "keepBoth"
 /**
  * Full Library sync snapshot for one workspace.
  */
-export type LibrarySyncSnapshot = { workspace: FileWorkspaceHandle; revision: number; available: boolean; active: boolean; state: LibrarySyncState; files: LibrarySyncFile[]; 
+export type LibrarySyncSnapshot = { workspace: FileWorkspaceHandle; revision: number; available: boolean; active: boolean; state: LibrarySyncState; files: LibrarySyncFile[];
 /**
  * Synced website files this device does not have yet (empty unless sync is on here).
  */
@@ -5831,20 +5846,20 @@ remoteFiles: LibrarySyncRemoteFile[] }
 /**
  * Closed overall Library sync state vocabulary exposed to the renderer.
  */
-export type LibrarySyncState = { status: "off" } | { status: "otherFolder" } | { status: "syncing"; done: number; total: number } | { status: "synced" } | { status: "attention"; count: number } | { status: "removing"; done: number; total: number } | { status: "offline" } | { status: "serverBusy" } | { status: "serverError" } | { status: "signInNeeded" } | { status: "unavailable" } | { status: "folderUnavailable" } | 
+export type LibrarySyncState = { status: "off" } | { status: "otherFolder" } | { status: "syncing"; done: number; total: number } | { status: "synced" } | { status: "attention"; count: number } | { status: "removing"; done: number; total: number } | { status: "offline" } | { status: "serverBusy" } | { status: "serverError" } | { status: "signInNeeded" } | { status: "unavailable" } | { status: "folderUnavailable" } |
 /**
  * The Databases folder cannot be read now: PGN files sync, databases wait untouched.
  */
-{ status: "databaseFolderUnavailable" } | 
+{ status: "databaseFolderUnavailable" } |
 /**
  * Another Databases folder was chosen and `count` synced databases are not in it. PGN files
  * sync, databases wait until the user answers.
  */
-{ status: "databaseFolderChanged"; count: number } | 
+{ status: "databaseFolderChanged"; count: number } |
 /**
  * The sync state could not be saved on this device.
  */
-{ status: "localError" } | 
+{ status: "localError" } |
 /**
  * The keyring did not give or store the account's sign-in.
  */
@@ -5852,27 +5867,27 @@ export type LibrarySyncState = { status: "off" } | { status: "otherFolder" } | {
 /**
  * Why getting a website version onto this device did not work.
  */
-export type LibrarySyncTransferProblem = 
+export type LibrarySyncTransferProblem =
 /**
  * The website no longer has the file.
  */
-"gone" | "tooLarge" | 
+"gone" | "tooLarge" |
 /**
  * The downloaded content was incomplete or did not match what the website announced.
  */
-"corrupt" | 
+"corrupt" |
 /**
  * The website version has no games, too many games, or a game Studio cannot read.
  */
-"invalid" | 
+"invalid" |
 /**
  * The ChessRiddle website does not offer downloads yet.
  */
-"needsNewerWebsite" | 
+"needsNewerWebsite" |
 /**
  * The current content could not be saved as a version before replacing it.
  */
-"safetyVersion" | 
+"safetyVersion" |
 /**
  * The file or database could not be written.
  */
@@ -5897,31 +5912,31 @@ export type LinkedGameLocator = { collection: string; generation: string; ordina
 /**
  * What a listing of a source can say about a game it does not hold.
  */
-export type ListingCoverage = 
+export type ListingCoverage =
 /**
  * Every game was read: a game that is not listed is gone.
  */
-{ kind: "full" } | 
+{ kind: "full" } |
 /**
  * The listing, newest first, stopped at its bound. `date_key` is the last date it reached: a
  * game strictly newer that is not listed is gone, every other one may lie behind the bound.
  */
-{ kind: "newerThan"; dateKey: string } | 
+{ kind: "newerThan"; dateKey: string } |
 /**
  * A game could not be read, or no date was reached: nothing is known to be gone.
  */
 { kind: "unknown" }
-export type LookupDatabaseInput = { handle: DatabaseHandle; title: string; 
+export type LookupDatabaseInput = { handle: DatabaseHandle; title: string;
 /**
  * Stable look-up identity (`database:<fileName>`, `collection:<id>`, `opponent:<linkId>`).
  * Absent when the renderer omitted an empty, over-long, or control-character key: look-ups
  * still work; games of this database get no origin and no answer link.
  */
-sourceKey?: string | null; games?: number | null; 
+sourceKey?: string | null; games?: number | null;
 /**
  * The player's reference database.
  */
-reference?: boolean; 
+reference?: boolean;
 /**
  * One of the player's own-games sources.
  */
@@ -5929,28 +5944,28 @@ ownGames?: boolean }
 /**
  * The summary of a material's attached file as the card shows it (name, kind, part count, cut).
  */
-export type MaterialFileInfo = { materialId: string; 
+export type MaterialFileInfo = { materialId: string;
 /**
  * The file's display name (its last path component), never a path.
  */
-name: string; kind: MaterialFileKind; parts: number; textBytes: number; 
+name: string; kind: MaterialFileKind; parts: number; textBytes: number;
 /**
  * Whether the text was cut by one of the reader's bounds.
  */
-cut: boolean; 
+cut: boolean;
 /**
  * Pages of a PDF that held no readable text.
  */
-unreadablePages: number; 
+unreadablePages: number;
 /**
  * Pictures of a Word document that are kept beside its text.
  */
-pictures: number; 
+pictures: number;
 /**
  * Whether the text names pictures of which none was kept: the file was attached before Studio
  * kept them, and attaching it again adds them.
  */
-picturesMissing: boolean; 
+picturesMissing: boolean;
 /**
  * When this content was stored, in epoch milliseconds: the version an editor names with its
  * save ([`EditBase`]). Every write gives a new one; the undo of a Coach edit brings the old
@@ -5964,7 +5979,7 @@ export type MaterialFileKind = "text" | "word" | "pdf" | "pgn"
 /**
  * One part as the reader shows it: its 1-based number, label and text.
  */
-export type MaterialFilePartView = { number: number; label: string; text: string; 
+export type MaterialFilePartView = { number: number; label: string; text: string;
 /**
  * Whether the next part continues this part's last line: no line end stands between them.
  * Says nothing on the last part.
@@ -5978,22 +5993,35 @@ export type MaterialFileRead = { info: MaterialFileInfo; part: MaterialFilePartV
 /**
  * What a merge reads and what it writes into the target's `Info`.
  */
-export type MergeSources = { base: DatabaseHandle; sources: DatabaseHandle[]; title: string; description: string | null; catalog_sources: Partial<{ [key in string]: string }> | null }
+export type MergeSources = {
+/**
+ * Copied first; its games and players keep their rows where copies meet.
+ */
+base: DatabaseHandle;
+/**
+ * Added in order; then every copy of one game is merged into one and unusable games are
+ * dropped (the same-game rule).
+ */
+sources: DatabaseHandle[]; title: string; description: string | null;
+/**
+ * Catalog title → release, written as `Info.CatalogSources` when given.
+ */
+catalog_sources: Partial<{ [key in string]: string }> | null }
 export type MigrationChoice = "pgn" | "database" | "decline"
 export type MistakeCategory = { id: string; name: string; sortOrder: number }
-export type MistakeTally = { window: MistakeTallyWindow; 
+export type MistakeTally = { window: MistakeTallyWindow;
 /**
  * The time classes the player has game notes for, whatever the filter.
  */
 timeClasses: ReviewTimeClass[]; totalNotesInWindow: number; categories: MistakeCategory[]; categoryTotals: number[]; uncategorizedTotal: number; rows: MistakeTallyRow[] }
 export type MistakeTallyRow = { analysisKey: string; white: string; black: string; date: string; categoryCounts: number[]; uncategorizedCount: number }
 export type MistakeTallyWindow = "last10" | "last30" | "all"
-export type ModelInfo = { id: string; name: string; 
+export type ModelInfo = { id: string; name: string;
 /**
  * The effort levels the provider reports for this model; empty when it reports none.
  */
 effortLevels: string[]; defaultEffort: string | null }
-export type ModelList = { models: ModelInfo[]; 
+export type ModelList = { models: ModelInfo[];
 /**
  * The provider listed more than [`MAX_MODELS`] models and the rest was dropped.
  */
@@ -6005,16 +6033,16 @@ export type MoveCounts = { move: string; white: number; draw: number; black: num
 /**
  * Sent to the main window when native database files are dropped on it.
  */
-export type NativeDatabaseSelected = 
+export type NativeDatabaseSelected =
 /**
  * The first importable file of the drop, granted for an import; `skipped` counts the
  * drop's other importable database files, which are not granted.
  */
-{ kind: "import"; file: FileWorkspaceDescriptor; skipped: number } | 
+{ kind: "import"; file: FileWorkspaceDescriptor; skipped: number } |
 /**
  * The drop holds only ChessBase formats Studio cannot read (`.cbone`, `.cbf`).
  */
-{ kind: "unsupported" } | 
+{ kind: "unsupported" } |
 /**
  * The importable file could not be granted (it vanished, it is a folder, the app is closing).
  */
@@ -6024,20 +6052,20 @@ export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos
  * Recovery options inspected when the notebook store is in the `Damaged` state (N5).
  */
 export type NotebookDamagedStatus = { restorableBackupDate: string | null }
-export type NotebookEntry = { id: string; kind: NotebookEntryKind; writer: NotebookEntryWriter; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; createdAt: number; updatedAt: number; 
+export type NotebookEntry = { id: string; kind: NotebookEntryKind; writer: NotebookEntryWriter; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; createdAt: number; updatedAt: number;
 /**
  * A lesson's board picture: the id of a photo in the content-addressed photo store.
  */
-pictureId: string | null; 
+pictureId: string | null;
 /**
  * The Coach changed this entry the player wrote, and the player has not touched it since
  * (step 21: `CoachChangeId` set on a `user` entry).
  */
-coachChanged: boolean; 
+coachChanged: boolean;
 /**
  * When to use a procedure (required on that kind; `None` on every other kind).
  */
-whenToUse: string | null; 
+whenToUse: string | null;
 /**
  * Stored game origin of a lesson (the game-note triple plus a label snapshot and White).
  */
@@ -6051,52 +6079,52 @@ export type NotebookEntryWriter = "user" | "coach"
 /**
  * Closed, path-free error vocabulary for notebook commands (N1).
  */
-export type NotebookError = 
+export type NotebookError =
 /**
  * No app-data instance lock, or the store closed for the rest of the run.
  */
-"unavailable" | 
+"unavailable" |
 /**
  * `notebook.db3` could not be opened or failed its integrity check; left untouched.
  */
-"damaged" | 
+"damaged" |
 /**
  * `notebook.db3` has a newer schema version than this build supports; left untouched.
  */
-"tooNew" | 
+"tooNew" |
 /**
  * An argument failed validation (bounds, empty title, focus on non-principle/archived).
  */
-"invalidInput" | 
+"invalidInput" |
 /**
  * The referenced entry, game note, mistake category, training material, session note, or review id does not exist, or no puzzle to note is stored there.
  */
-"notFound" | 
+"notFound" |
 /**
  * A notebook capacity limit was reached (5,000 entries, 5,000 game notes, 16 mistake categories, 500 materials, 20,000 session notes, 1,000 reviews, or 5,000 notes on puzzles).
  */
-"full" | 
+"full" |
 /**
  * At most five principles may be in focus at the same time.
  */
-"focusLimit" | 
+"focusLimit" |
 /**
  * A run-time SQLite or filesystem failure occurred (details logged natively only).
  */
-"storage" | 
+"storage" |
 /**
  * An export write or its durability check failed (N5).
  */
-"writeFailed" | 
+"writeFailed" |
 /**
  * The operation was cancelled.
  */
-"cancelled" | 
+"cancelled" |
 /**
  * A game the Coach wrote could not be restored (its database or file failed); the notebook
  * itself is fine.
  */
-"gameNotRestored" | 
+"gameNotRestored" |
 /**
  * A player's save was refused because the item changed after the editor loaded it (the Coach,
  * an import or another window wrote it meanwhile); nothing was written.
@@ -6115,15 +6143,15 @@ export type OpeningBookConfig = { book: OpeningBookHandle; maxPly?: bigint }
 /**
  * Why a ChessBase opening book cannot be used. The renderer translates each kind.
  */
-export type OpeningBookFailure = 
+export type OpeningBookFailure =
 /**
  * The files contradict the book layout, or are cut off.
  */
-"unreadable" | 
+"unreadable" |
 /**
  * The `.cto` or `.ctb` file is not beside the `.ctg` file.
  */
-"missingFile" | 
+"missingFile" |
 /**
  * The index files are there but do not belong to this state of the book.
  */
@@ -6138,7 +6166,7 @@ export type OpeningBookFigures = { white: number; draw: number; black: number; a
  */
 export type OpeningBookHandle = { id: PathRef; kind: OpeningBookHandleKind }
 export type OpeningBookHandleKind = "openingBook"
-export type OpeningBookMove = { san: string; figures: OpeningBookFigures; 
+export type OpeningBookMove = { san: string; figures: OpeningBookFigures;
 /**
  * The move's annotation as a NAG number.
  */
@@ -6155,11 +6183,11 @@ export type OpeningStatsData = { time_control: string; is_player_white: boolean;
 /**
  * A variation of an opening the website has opening blunder puzzles for.
  */
-export type OpeningVariation = { key: string; 
+export type OpeningVariation = { key: string;
 /**
  * English, without the opening's name: "Najdorf Variation, English Attack".
  */
-name: string; count: number; 
+name: string; count: number;
 /**
  * Other spellings of the name, some with the opening's name before them.
  */
@@ -6180,7 +6208,7 @@ export type Outcome = "1-0" | "0-1" | "1/2-1/2" | "*"
  * Why the renderer could not build the overview. A practice deck that cannot be read is named
  * inside the overview's text instead, beside its file.
  */
-export type OverviewUnavailable = 
+export type OverviewUnavailable =
 /**
  * The repertoire files could not be listed or read.
  */
@@ -6204,20 +6232,20 @@ export type PatternIndexOutcome = { indexed: number; status: PatternIndexStatus 
 /**
  * What a pattern backfill did.
  */
-export type PatternIndexStatus = 
+export type PatternIndexStatus =
 /**
  * Every game without a current value was stored.
  */
-"done" | 
+"done" |
 /**
  * Every game already had a current value; no progress was started.
  */
-"nothing" | 
+"nothing" |
 /**
  * The database can be read but not written (a read-only file, a read-only grant, a
  * linked collection); the game list computes the patterns on the fly instead.
  */
-"notWritable" | 
+"notWritable" |
 /**
  * Another backfill of this database is running in this process.
  */
@@ -6225,7 +6253,7 @@ export type PatternIndexStatus =
 /**
  * A move of a chapter as [`MoveRef`](crate::db::game_comment_edit::MoveRef) names it.
  */
-export type PauseMove = { moveNumber: number; side: PersonalColor; move: string; line: string[]; 
+export type PauseMove = { moveNumber: number; side: PersonalColor; move: string; line: string[];
 /**
  * `false` takes the move's own pause off.
  */
@@ -6233,11 +6261,11 @@ paused: boolean }
 /**
  * Squares that may hold no pawn of one colour, or that must hold one.
  */
-export type PawnConstraint = { 
+export type PawnConstraint = {
 /**
  * Square names ("e4") on which a pawn of this colour stands.
  */
-required?: string[]; 
+required?: string[];
 /**
  * Square names on which no pawn of this colour stands.
  */
@@ -6252,24 +6280,24 @@ export type PendingGame = { contentId: string; priorFailedAttempts: number; reas
  * Why a listed game is due. `Side`, `Sheet` and `Moved` are first tried without the engine, from the
  * stored analysis and whatever the game's age.
  */
-export type PendingReason = 
+export type PendingReason =
 /**
  * It has no current review.
  */
-"review" | 
+"review" |
 /**
  * It is reviewed, and only its sheet is missing or old.
  */
-"sheet" | 
+"sheet" |
 /**
  * It is reviewed for the other player's side, and hidden until it is written again.
  */
-"side" | 
+"side" |
 /**
  * It may be a reviewed game whose text was edited: it is at the row, or of the day, of a
  * hidden one. Only a stored analysis of its moves proves it.
  */
-"moved" | 
+"moved" |
 /**
  * Its review is current, but compared the game with another repertoire than today's. Only the
  * stored analysis serves it, never the engine.
@@ -6278,87 +6306,87 @@ export type PendingReason =
 /**
  * Source of an activity update during a running personal Coach turn (Carried item 5).
  */
-export type PersonalActivitySource = "lookingUp" | "noting" | 
+export type PersonalActivitySource = "lookingUp" | "noting" |
 /**
  * The engine checks the position or a line (board part only).
  */
-"engine" | 
+"engine" |
 /**
  * The reference database is asked about the position or a line (board part only).
  */
-"database" | 
+"database" |
 /**
  * The Coach writes game notes with `write_game_notes` (area 1).
  */
-"gameNote" | 
+"gameNote" |
 /**
  * The Coach writes its comments and variations into stored games (area 2).
  */
-"gameComment" | 
+"gameComment" |
 /**
  * The Coach corrects a stored game's details or creates a game.
  */
-"gameDetails" | 
+"gameDetails" |
 /**
  * The Coach adds lines or chapters to the player's repertoire files, or creates one.
  */
-"writingRepertoire" | 
+"writingRepertoire" |
 /**
  * The Coach opens something in Studio or reads or changes its settings.
  */
-"studio" | 
+"studio" |
 /**
  * The Coach looks through the player's reviewed games (`find_games`, step 4b).
  */
-"findingGames" | 
+"findingGames" |
 /**
  * The Coach reads one of the player's games (`read_game`); the text names its players.
  */
-"readingGame" | 
+"readingGame" |
 /**
  * The Coach looks through the files attached to materials (`search_materials`, step 6); the
  * text is the material's title when the search is limited to one.
  */
-"searchingMaterials" | 
+"searchingMaterials" |
 /**
  * The Coach reads a material's file (`material_contents`, `read_material`); the text is the
  * material's title, when known.
  */
-"readingMaterial" | 
+"readingMaterial" |
 /**
  * The Coach reads the boards of pictures (`read_picture_positions`); the text is how many of
  * them are read, such as "3 / 20".
  */
-"readingPictures" | 
+"readingPictures" |
 /**
  * The Coach looks something up in one of the player's databases (step 18, F); the text is
  * the database's title when the look-up reads one database.
  */
-"searchingDatabase" | 
+"searchingDatabase" |
 /**
  * The Coach looks a position up in the repertoire files (`repertoire_lookup`, step 18, G).
  */
-"readingRepertoire" | 
+"readingRepertoire" |
 /**
  * The Coach prepares for an opponent (`opponent_preparation`); the text is the opponent.
  */
-"preparingOpponent" | 
+"preparingOpponent" |
 /**
  * The Coach reads the practice results (`practice_results`).
  */
-"readingPractice" | 
+"readingPractice" |
 /**
  * The Coach looks a position up in the player's ChessBase opening books (`opening_books`).
  */
-"readingOpeningBooks" | 
+"readingOpeningBooks" |
 /**
  * The Coach reads what the player can train with (`training_options`).
  */
-"readingTrainingOptions" | 
+"readingTrainingOptions" |
 /**
  * The Coach reads Studio's help topics or its list of settings (`studio_help`).
  */
-"readingHelp" | 
+"readingHelp" |
 /**
  * Studio asks for the answer again because a line in it is not legal; the
  * answer shown so far stays until the checked one replaces it.
@@ -6367,7 +6395,7 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
 /**
  * The game a move or a line of an answer belongs to when it is not the board's.
  */
-export type PersonalAnswerGame = { game: PersonalGameLink; 
+export type PersonalAnswerGame = { game: PersonalGameLink;
 /**
  * The side the player sees the game from: the one saved with it, else their own in a reviewed
  * game, else the one a database game opens with.
@@ -6377,7 +6405,7 @@ orientation: BoardOrientation }
  * What the check of a turn with a board part adds to its answer: how many bracketed lines were
  * not legal (K1). Its prose and legal lines are in the answer's segments (step 9, D8).
  */
-export type PersonalBoardAnswer = { failedLines: number; 
+export type PersonalBoardAnswer = { failedLines: number;
 /**
  * The stored game of the board, when the answer names moves or lines of it: they open it
  * again once the board shows another game. `None` for a game that is not stored in a listed database.
@@ -6387,46 +6415,46 @@ game?: PersonalAnswerGame | null }
  * The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
  * Coach's engine, the reference database, the game's analysis key and the review packet.
  */
-export type PersonalBoardInput = { tab: string; 
+export type PersonalBoardInput = { tab: string;
 /**
  * The FEN of the game's root.
  */
-startFen: string; 
+startFen: string;
 /**
  * The UCI moves from the root to the position on the board.
  */
-moves: string[]; 
+moves: string[];
 /**
  * The UCI moves of the game's main line from the root (step 11b, T1), so a tool call can
  * start from a move of the game; empty when there is none to start from. Used on this
  * computer only: the provider receives the game as PGN.
  */
-mainline: string[]; 
+mainline: string[];
 /**
  * The game as PGN with the player's comments.
  */
-game: string; engine: EngineHandle; engineId: string; uciOptions: EngineOption[]; referenceDb?: DatabaseHandle | null; repertoire?: string | null; repertoirePartial: boolean; 
+game: string; engine: EngineHandle; engineId: string; uciOptions: EngineOption[]; referenceDb?: DatabaseHandle | null; repertoire?: string | null; repertoirePartial: boolean;
 /**
  * The analysis key of the game's moves, when it could be computed.
  */
-analysisKey?: string | null; 
+analysisKey?: string | null;
 /**
  * The time left and spent per move of the game's main line, when it has clock readings.
  */
-clockTimes?: string | null; 
+clockTimes?: string | null;
 /**
  * The review packet (K2), only while the review is current for the moves.
  */
-reviewPacket?: string | null; 
+reviewPacket?: string | null;
 /**
  * The turn is a debrief of the game (K3): only the debrief's first message is one.
  */
-debrief: boolean; 
+debrief: boolean;
 /**
  * The board's game as its tree holds it, for a game note the Coach writes with game
  * `board` (area 1).
  */
-noteGame?: BoardNoteGameInput | null; 
+noteGame?: BoardNoteGameInput | null;
 /**
  * The stored game behind the board, only while its tab has no unsaved changes (area 2).
  */
@@ -6444,11 +6472,11 @@ export type PersonalFeedbackAnswer = "open" | "sent" | "declined"
  * A message to Studio's developer the Coach prepared, shown as a card under its answer. Stored
  * nowhere natively; the player sends it, changes it in the feedback form or declines it.
  */
-export type PersonalFeedbackProposal = { feedbackType: FeedbackType; 
+export type PersonalFeedbackProposal = { feedbackType: FeedbackType;
 /**
  * What the card says, in the language of the conversation.
  */
-text: string; 
+text: string;
 /**
  * All of what is sent, with `text` in it; only the app version and the system are added.
  */
@@ -6458,19 +6486,19 @@ message: string }
  * turn listed or read in a look-up database. Nothing is formatted here: the renderer labels it
  * from `players` and `date_key`.
  */
-export type PersonalGameLink = { sourceId: string; 
+export type PersonalGameLink = { sourceId: string;
 /**
  * The game's full content identifier.
  */
-contentId: string; rowNumberHint: number; 
+contentId: string; rowNumberHint: number;
 /**
  * The names as the review cache stores them; empty when none are stored.
  */
-players: string; 
+players: string;
 /**
  * `YYYYMMDD` as stored, `00` for an unknown month or day; null when the game has no date.
  */
-dateKey: string | null; 
+dateKey: string | null;
 /**
  * The game's analysis key (start position and main line), which editing its comments does not
  * change, unlike `content_id`; null when its moves could not be read.
@@ -6480,7 +6508,7 @@ analysisKey: string | null }
  * A game note a model read out of the player's text for one game; the import stores it after the
  * player's review.
  */
-export type PersonalGameNoteProposal = { conclusion: string; takeaways: ProposedTakeaway[]; 
+export type PersonalGameNoteProposal = { conclusion: string; takeaways: ProposedTakeaway[];
 /**
  * Some of the answered text is missing: a text was cut at its bound, or a takeaway for a move
  * beyond the bound was left out.
@@ -6492,21 +6520,21 @@ shortened: boolean }
  * the window and filters of "My games".
  */
 export type PersonalGamesDigest = { kind: "text"; text: string } | { kind: "none" } | { kind: "unavailable" } | { kind: "packet"; text: string }
-export type PersonalHistoryMessage = { role: PersonalHistoryRole; 
+export type PersonalHistoryMessage = { role: PersonalHistoryRole;
 /**
  * The player's words of a question, or an answer's text.
  */
-text: string; 
+text: string;
 /**
  * How many pictures came with the question: the native side notes them in its text
  * ([`super::with_picture_note`]), the pictures themselves are not sent again.
  */
-pictures?: number | null; 
+pictures?: number | null;
 /**
  * The player stopped this answer: `text` is what was written until then, and the native side
  * notes the stop in it ([`super::with_stopped_note`]).
  */
-stopped?: boolean | null; 
+stopped?: boolean | null;
 /**
  * This answer ended with an error: `text` is what was written until then, and the native
  * side notes the failure in it ([`super::with_failed_note`]).
@@ -6516,11 +6544,11 @@ export type PersonalHistoryRole = "user" | "assistant"
 /**
  * The look-up databases as the renderer sends them (step 18, E).
  */
-export type PersonalLookupInput = 
+export type PersonalLookupInput =
 /**
  * The databases the Coach may read, in the order the player sees them.
  */
-{ kind: "list"; databases: LookupDatabaseInput[] } | 
+{ kind: "list"; databases: LookupDatabaseInput[] } |
 /**
  * The database list could not be read: the Coach says so instead of "no databases".
  */
@@ -6528,12 +6556,12 @@ export type PersonalLookupInput =
 /**
  * The overview as the renderer sends it.
  */
-export type PersonalOverviewInput = 
+export type PersonalOverviewInput =
 /**
  * The overview; `partial` when the repertoire index was cut or a file was read only in part,
  * `cut` when it was shortened to fit [`MAX_OVERVIEW_BYTES`] (the text counts what is missing).
  */
-{ kind: "text"; text: string; partial: boolean; cut: boolean } | 
+{ kind: "text"; text: string; partial: boolean; cut: boolean } |
 /**
  * The player has no repertoire files.
  */
@@ -6550,11 +6578,11 @@ export type PersonalPlanProposal = { goal: string; note: string; areas: Proposed
 /**
  * A recorded puzzle an answer links to.
  */
-export type PersonalPuzzleLink = { session: string; 
+export type PersonalPuzzleLink = { session: string;
 /**
  * The attempt's number in its session, from 1.
  */
-attempt: number; 
+attempt: number;
 /**
  * ChessRiddle's number of the puzzle.
  */
@@ -6562,11 +6590,11 @@ puzzleId: number }
 /**
  * A place of the player's repertoire an answer links to, as it was when the answer was given.
  */
-export type PersonalRepertoireLink = { 
+export type PersonalRepertoireLink = {
 /**
  * The file's workspace key, which a rename or a move in Studio keeps.
  */
-fileKey: string; fileName: string; 
+fileKey: string; fileName: string;
 /**
  * The place in the file; null for the file itself.
  */
@@ -6574,23 +6602,23 @@ chapter: PersonalRepertoirePlace | null }
 /**
  * A position of one chapter.
  */
-export type PersonalRepertoirePlace = { 
+export type PersonalRepertoirePlace = {
 /**
  * The chapter's number in the file, from 1.
  */
-number: number; title: string; 
+number: number; title: string;
 /**
  * The SAN moves from the chapter's start to the position; empty for the chapter itself.
  */
-line: string[]; 
+line: string[];
 /**
  * The node's index path then: it tells two places with the same moves apart.
  */
-path: number[]; 
+path: number[];
 /**
  * The position's absolute half-move count, as a tree node's `halfMoves`.
  */
-halfMoves: number; fen: string; 
+halfMoves: number; fen: string;
 /**
  * The side the chapter is played with.
  */
@@ -6600,23 +6628,23 @@ orientation: PersonalColor }
  * with a board part, unless it starts in a game it names), a link to one of the player's games
  * (D8), recorded puzzles, repertoire places or places of Studio, or a checked move of the board's game or of a game it names.
  */
-export type PersonalSegment = { type: "text"; text: string } | 
+export type PersonalSegment = { type: "text"; text: string } |
 /**
  * A line that is legal from where it starts, in the library's SAN with its engine moves.
  */
-{ type: "line"; san: string[]; uci: string[]; startFen: string | null; game?: PersonalAnswerGame | null; atFen?: string | null } | { type: "game"; game: PersonalGameLink } | 
+{ type: "line"; san: string[]; uci: string[]; startFen: string | null; game?: PersonalAnswerGame | null; atFen?: string | null } | { type: "game"; game: PersonalGameLink } |
 /**
  * A recorded ChessRiddle puzzle (`puzzle_records.rs`).
  */
-{ type: "puzzle"; puzzle: PersonalPuzzleLink } | 
+{ type: "puzzle"; puzzle: PersonalPuzzleLink } |
 /**
  * A file, chapter or position of the player's repertoire (`repertoire_links.rs`).
  */
-{ type: "repertoire"; link: PersonalRepertoireLink } | 
+{ type: "repertoire"; link: PersonalRepertoireLink } |
 /**
  * A page, a setting or the feedback form of Studio (`studio_help.rs`).
  */
-{ type: "studio"; link: PersonalStudioLink } | 
+{ type: "studio"; link: PersonalStudioLink } |
 /**
  * A move of a game that its main line confirms (`personal_game_moves.rs`).
  */
@@ -6624,7 +6652,7 @@ export type PersonalSegment = { type: "text"; text: string } |
 /**
  * A page, a setting or the feedback form an answer links to.
  */
-export type PersonalStudioLink = { target: string; 
+export type PersonalStudioLink = { target: string;
 /**
  * The target's name when the answer was given.
  */
@@ -6633,7 +6661,7 @@ label: string }
  * Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
  * [`PersonalTurnUpdate::Completed`], where the player adds the tasks they keep from a card.
  */
-export type PersonalTasksProposal = { 
+export type PersonalTasksProposal = {
 /**
  * One line on why these tasks, in the language of the conversation.
  */
@@ -6642,96 +6670,96 @@ reason: string; tasks: ProposedTask[] }
  * One renderer-served tool call, with its arguments validated natively and a database alias
  * already resolved to its handle.
  */
-export type PersonalToolCall = 
+export type PersonalToolCall =
 /**
  * What the player's repertoire holds at a position: its FEN and, optionally, only files
  * for one colour.
  */
-{ kind: "repertoireLookup"; fen: string; color?: PersonalColor | null } | 
+{ kind: "repertoireLookup"; fen: string; color?: PersonalColor | null } |
 /**
  * The opponent preparation of the Preparation tab for one player of a look-up database.
  */
-{ kind: "opponentPreparation"; database: DatabaseHandle; player: string; opponentColor: PersonalColor; periodYears?: number | null; minGames?: number | null } | 
+{ kind: "opponentPreparation"; database: DatabaseHandle; player: string; opponentColor: PersonalColor; periodYears?: number | null; minGames?: number | null } |
 /**
  * The practice state and results per repertoire file over the last `days`.
  */
-{ kind: "practiceResults"; days: number; file?: string | null } | 
+{ kind: "practiceResults"; days: number; file?: string | null } |
 /**
  * What the ChessBase opening books in the explorer's list hold at a position: every book, or
  * only the ones called `book`.
  */
-{ kind: "openingBooks"; fen: string; book?: string | null } | 
+{ kind: "openingBooks"; fen: string; book?: string | null } |
 /**
  * The player's own games that have no review, and why. Dates are keys (`YYYYMMDD`), the
  * opponent's name is folded to lower case.
  */
-{ kind: "unreviewedGames"; startDateKey?: string | null; endDateKey?: string | null; opponentLower?: string | null; limit: number } | 
+{ kind: "unreviewedGames"; startDateKey?: string | null; endDateKey?: string | null; opponentLower?: string | null; limit: number } |
 /**
  * Puts own games, by their 12-character identifiers, at the front of the background review.
  */
-{ kind: "requestReviews"; games: string[] } | 
+{ kind: "requestReviews"; games: string[] } |
 /**
  * What the repertoire codes of a finished answer name (`repertoire_links.rs`). Asked by the
  * turn itself, never by the model.
  */
-{ kind: "repertoireLinks"; codes: string[] } | 
+{ kind: "repertoireLinks"; codes: string[] } |
 /**
  * The setup facts with `build` (version and system; the window puts it into its text, so that
  * an error stays an error), the help topics and, with `settings`, the list of settings and
  * pages (`studio_help.rs`);
  * answered with [`PersonalToolOutcome::StudioHelp`].
  */
-{ kind: "studioHelp"; build: string; topics: string[]; settings: boolean } | 
+{ kind: "studioHelp"; build: string; topics: string[]; settings: boolean } |
 /**
  * What the Studio targets of an answer are called (`studio_help.rs`). Asked by the
  * turn itself, never by the model.
  */
-{ kind: "studioLinks"; targets: string[] } | 
+{ kind: "studioLinks"; targets: string[] } |
 /**
  * Shows something in Studio (`d-20261220-20`).
  */
-{ kind: "openInStudio"; target: StudioTarget } | 
+{ kind: "openInStudio"; target: StudioTarget } |
 /**
  * Reads Studio's settings, or changes one (`d-20261220-20`).
  */
-{ kind: "studioSettings"; request: StudioSettingsRequest } | 
+{ kind: "studioSettings"; request: StudioSettingsRequest } |
 /**
  * Reads or changes what counts as the player's own games: own names and sources.
  */
-{ kind: "ownGames"; request: OwnGamesRequest } | 
+{ kind: "ownGames"; request: OwnGamesRequest } |
 /**
  * Creates a repertoire file in the Library's root (`d-20261220-20`). Native code built and
  * checked its chapters; `pgn` is the whole file.
  */
-{ kind: "createRepertoire"; name: string; color: PersonalColor; pgn: string } | 
+{ kind: "createRepertoire"; name: string; color: PersonalColor; pgn: string } |
 /**
  * Which own move each position of a repertoire file keeps in training (`train_one_move`).
  * The window decides on the file as it is and writes nothing.
  */
-{ kind: "trainOneMove"; file: FileWorkspaceHandle; request: TrainOneMoveRequest } | 
+{ kind: "trainOneMove"; file: FileWorkspaceHandle; request: TrainOneMoveRequest } |
 /**
  * Starts, pauses, resumes or stops the ChessDB check, or tells how far it is
  * (`d-20261229-06`). The window shows the notice without which nothing is sent.
  */
-{ kind: "checkRepertoire"; request: RepertoireCheckAction } | 
+{ kind: "checkRepertoire"; request: RepertoireCheckAction } |
 /**
  * What ChessDB's stored answers say about the repertoire.
  */
-{ kind: "repertoireCheckResults"; query: RepertoireCheckQuery } | 
+{ kind: "repertoireCheckResults"; query: RepertoireCheckQuery } |
 /**
  * What repertoire moves lose by ChessDB's stored answers. Asked by `keep_repertoire_moves`
  * itself; answered with [`PersonalToolOutcome::RepertoireMoveLosses`].
  */
-{ kind: "repertoireMoveLosses"; moves: RepertoireMove[] } | 
+{ kind: "repertoireMoveLosses"; moves: RepertoireMove[] } |
 /**
  * Has the player's engine look at a few repertoire moves within the call.
  */
-{ kind: "confirmRepertoireMoves"; moves: RepertoireMove[] } | 
+{ kind: "confirmRepertoireMoves"; moves: RepertoireMove[] } |
 /**
  * The folders of the player's PGN workspace. Asked by `rename_folder` itself; answered with
  * [`PersonalToolOutcome::LibraryFolders`].
  */
-{ kind: "libraryFolders" } | 
+{ kind: "libraryFolders" } |
 /**
  * Which stored games the Coach must not write now. Asked right before each write of a game,
  * never by the model; answered with [`PersonalToolOutcome::BusyGames`].
@@ -6744,51 +6772,51 @@ export type PersonalToolCancel = { turn: string; call: string }
 /**
  * Why the renderer could not answer, as the model reads it.
  */
-export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire" | "repertoirePaused" | 
+export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire" | "repertoirePaused" |
 /**
  * The explorer's list holds no ChessBase opening book.
  */
-"noOpeningBooks" | 
+"noOpeningBooks" |
 /**
  * No book of the explorer's list has that name; nothing was read.
  */
-"unknownOpeningBook" | "reviewsUnavailable" | 
+"unknownOpeningBook" | "reviewsUnavailable" |
 /**
  * A file of that name is there already; nothing was created.
  */
-"nameTaken" | 
+"nameTaken" |
 /**
  * The window started the work but could not confirm it.
  */
-"unconfirmed" | 
+"unconfirmed" |
 /**
  * What `open_in_studio` names is not there.
  */
-"unknownTarget" | 
+"unknownTarget" |
 /**
  * The reviewed game was not found for certain in its source; nothing was opened.
  */
-"gameNotFound" | 
+"gameNotFound" |
 /**
  * The game has no move of that number and side; nothing was opened.
  */
-"unknownMove" | 
+"unknownMove" |
 /**
  * The setting cannot be read or changed here.
  */
-"settingUnavailable" | 
+"settingUnavailable" |
 /**
  * The value is not one of the setting's allowed values.
  */
-"invalidValue" | 
+"invalidValue" |
 /**
  * The setting could not be stored.
  */
-"notStored" | 
+"notStored" |
 /**
  * The store of ChessDB's answers cannot be read: nothing is known about any move.
  */
-"checkAnswersUnavailable" | 
+"checkAnswersUnavailable" |
 /**
  * The notebook cannot tell which repertoire moves are kept on purpose.
  */
@@ -6796,34 +6824,34 @@ export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | 
 /**
  * The renderer's answer to one call.
  */
-export type PersonalToolOutcome = { kind: "ok"; text: string } | 
+export type PersonalToolOutcome = { kind: "ok"; text: string } |
 /**
  * The answer to [`PersonalToolCall::RepertoireLinks`]; a code that names nothing is left out.
  */
-{ kind: "repertoireLinks"; links: ResolvedRepertoireLink[] } | 
+{ kind: "repertoireLinks"; links: ResolvedRepertoireLink[] } |
 /**
  * The answer to [`PersonalToolCall::StudioHelp`]: whole topics, within
  * [`MAX_HELP_ANSWER_BYTES`].
  */
-{ kind: "studioHelp"; text: string } | 
+{ kind: "studioHelp"; text: string } |
 /**
  * The answer to [`PersonalToolCall::StudioLinks`]; an unknown target is left out.
  */
-{ kind: "studioLinks"; links: ResolvedStudioLink[] } | 
+{ kind: "studioLinks"; links: ResolvedStudioLink[] } |
 /**
  * The answer to [`TrainOneMoveRequest::Apply`]: what was decided, for the model, and the
  * marks per chapter in the order to write them. Nothing is written yet.
  */
-{ kind: "trainingPauses"; text: string; chapters: ChapterPauses[] } | 
+{ kind: "trainingPauses"; text: string; chapters: ChapterPauses[] } |
 /**
  * The answer to [`PersonalToolCall::RepertoireMoveLosses`], one entry per move, in order.
  */
-{ kind: "repertoireMoveLosses"; moves: RepertoireMoveLoss[] } | 
+{ kind: "repertoireMoveLosses"; moves: RepertoireMoveLoss[] } |
 /**
  * The answer to [`PersonalToolCall::BusyGames`]; more than [`MAX_BUSY_GAMES`] are answered as
  * `unavailable`.
  */
-{ kind: "busyGames"; games: BusyGameInput[] } | 
+{ kind: "busyGames"; games: BusyGameInput[] } |
 /**
  * The answer to [`PersonalToolCall::LibraryFolders`].
  */
@@ -6835,7 +6863,7 @@ export type PersonalToolRequest = { turn: string; call: string; request: Persona
 /**
  * Broadcast to every window; the receiver keeps only the turn it is waiting for.
  */
-export type PersonalTurnEvent = { 
+export type PersonalTurnEvent = {
 /**
  * The turn's id, supplied by the renderer.
  */
@@ -6843,91 +6871,91 @@ turn: string; update: PersonalTurnUpdate }
 /**
  * Everything the renderer supplies for one personal Coach turn (C5, Carried item 6).
  */
-export type PersonalTurnInput = { connection: CoachConnectionHandle; 
+export type PersonalTurnInput = { connection: CoachConnectionHandle;
 /**
  * The identifier of the window's conversation (a UUID), which the native side keys the
  * conversation's transcript and the provider's cache key by (step 7, S2).
  */
-conversation: string; model: string; effort?: string | null; 
+conversation: string; model: string; effort?: string | null;
 /**
  * Earlier exchanges of this window's conversation, answered, stopped or failed, oldest first.
  */
-history: PersonalHistoryMessage[]; question: string; 
+history: PersonalHistoryMessage[]; question: string;
 /**
  * The question's pictures: at most three JPEG data URLs from the picture intake. They are
  * sent with this question only.
  */
-pictures?: string[] | null; language: string; digest: PersonalGamesDigest; page: PersonalPageKind; 
+pictures?: string[] | null; language: string; digest: PersonalGamesDigest; page: PersonalPageKind;
 /**
  * Optional bounded plain-text summary of what the player has open on the current page (C3b).
  */
-pageText?: string | null; 
+pageText?: string | null;
 /**
  * What the analysis board shows, only when the question is sent from the Coach in a board
  * panel (step 4, K1). Its presence makes the turn's ticket the tab's analysis reservation.
  */
-board?: PersonalBoardInput | null; 
+board?: PersonalBoardInput | null;
 /**
  * The Coach's engine for a question without a board part, which brings its own. Absent when
  * the player has no engine the Coach can run.
  */
-engine?: PersonalEngineInput | null; 
+engine?: PersonalEngineInput | null;
 /**
  * The piece of work this turn's first message begins (step 4, K5). A pattern review carries
  * the games packet in place of the digest, and only a pattern review does.
  */
-work?: PersonalTurnWork | null; 
+work?: PersonalTurnWork | null;
 /**
  * The renderer's review rules version (`REVIEW_RULES_VERSION`, at least 1): the games the
  * look-ups see are reviewed under it (step 4b L5, D11).
  */
-rulesVersion: number; 
+rulesVersion: number;
 /**
  * The databases the Coach may look up (step 18, E). An older renderer sends none, and then
  * no database can be read.
  */
-lookup?: PersonalLookupInput | null; 
+lookup?: PersonalLookupInput | null;
 /**
  * The player's repertoire and practice, as Studio computes them (step 18, C). An older
  * renderer sends none.
  */
-overview?: PersonalOverviewInput | null; 
+overview?: PersonalOverviewInput | null;
 /**
  * Whether the player lets the Coach write game notes (area 1). An older renderer sends
  * none, and then the Coach writes none.
  */
-writesGameNotes?: boolean | null; 
+writesGameNotes?: boolean | null;
 /**
  * The review sources Studio found ready (area 1): where a reviewed game the Coach writes a
  * note for is read from.
  */
-reviewSources?: ReviewSourceInput[] | null; 
+reviewSources?: ReviewSourceInput[] | null;
 /**
  * Whether the player lets the Coach write its comments and variations into stored games
  * (area 2). An older renderer sends none, and then the Coach writes none.
  */
-writesGameComments?: boolean | null; 
+writesGameComments?: boolean | null;
 /**
  * Whether the player lets the Coach write the training side: the plan, the calendar, the
  * training log, reviews and material details (area 3). An older renderer sends none, and
  * then the Coach writes none.
  */
-writesTraining?: boolean | null; 
+writesTraining?: boolean | null;
 /**
  * The player's repertoire files in the Library (`d-20261220-20`); an older renderer sends
  * none.
  */
-repertoireFiles?: RepertoireFileInput[] | null; 
+repertoireFiles?: RepertoireFileInput[] | null;
 /**
  * The stored practice session a feedback turn is about (f-20261212-03): present exactly when
  * the work is `practiceFeedback`.
  */
-practiceSession?: string | null; 
+practiceSession?: string | null;
 /**
  * The messages to Studio's developer the Coach prepared earlier in the conversation, with
  * what the player did with each.
  */
-feedback?: EarlierFeedback[] | null; 
+feedback?: EarlierFeedback[] | null;
 /**
  * The Library folder open now, which a job started in this turn belongs to.
  */
@@ -6935,21 +6963,21 @@ workspace?: string | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */
-export type PersonalTurnUpdate = { type: "text"; delta: string } | 
+export type PersonalTurnUpdate = { type: "text"; delta: string } |
 /**
  * The text streamed so far is superseded by what follows.
  */
-{ type: "reset" } | 
+{ type: "reset" } |
 /**
  * Marks of the text streamed so far, or about to be, with what each becomes. A mark may come
  * before its text, or while a later round is written.
  */
-{ type: "marks"; marks: ResolvedMark[] } | 
+{ type: "marks"; marks: ResolvedMark[] } |
 /**
  * The stored game of the board the question was asked at, once the running answer names a
  * line or move of it.
  */
-{ type: "boardGame"; game: PersonalAnswerGame } | 
+{ type: "boardGame"; game: PersonalAnswerGame } |
 /**
  * The Coach is looking up or noting something in the notebook, or asks the engine or the
  * reference database at the board.
@@ -6959,15 +6987,15 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  * A piece of work a turn begins with its fixed first message (step 4, K5), away from the board,
  * or at the board for feedback on a practice session. The debrief is the board part's own flag.
  */
-export type PersonalTurnWork = 
+export type PersonalTurnWork =
 /**
  * What repeats across the games of the packet that replaces the digest.
  */
-"patternReview" | 
+"patternReview" |
 /**
  * Talking one of the player's newest reviews through.
  */
-"reviewTalk" | 
+"reviewTalk" |
 /**
  * Feedback on one stored practice session, which the turn carries (f-20261212-03).
  */
@@ -6998,7 +7026,7 @@ export type PgnFileDrag = { kind: "enter"; carriesPgn: boolean; carriesPictures:
 export type PgnFileDragPosition = { window: DropWindow; x: number; y: number }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
-export type PlaybackControl = "pause" | "resume" | "stop" | "skipParagraph" | 
+export type PlaybackControl = "pause" | "resume" | "stop" | "skipParagraph" |
 /**
  * Reads on at this speed, from the start of the chunk being spoken.
  */
@@ -7007,12 +7035,12 @@ export type PlaybackEndReason = "finished" | "stopped" | "replaced" | "failed"
 /**
  * One finished online game of the player.
  */
-export type PlayedGameInput = { 
+export type PlayedGameInput = {
 /**
  * The game's content id, a SHA-256 in hexadecimal: changes with every comment, so it only finds
  * the entry an earlier version wrote.
  */
-contentId: string; startedAt: number; 
+contentId: string; startedAt: number;
 /**
  * The time both sides spent, by the game's clocks.
  */
@@ -7022,36 +7050,36 @@ export type PlayerConfig = { type: "human"; name: string } | { type: "engine"; n
 /**
  * One side of one game the requested player played.
  */
-export type PlayerEloGame = { game_id: number; side: EloSide; 
+export type PlayerEloGame = { game_id: number; side: EloSide;
 /**
  * The player's rating as stored now; absent when it is empty.
  */
-elo: number | null; 
+elo: number | null;
 /**
  * Whether the game was played online (`db::online_game`).
  */
-online: boolean; 
+online: boolean;
 /**
  * The game's date in canonical PGN form (`2026.03.??`), as far as it is known.
  */
-date: string | null; time_control: string | null; 
+date: string | null; time_control: string | null;
 /**
  * The speeds the event's name names (`db::time_class`); empty when it names none. They place
  * a game whose `time_control` says nothing.
  */
 event_classes: ReviewTimeClass[] }
-export type PlayerEloPage = { entries: PlayerEloGame[]; 
+export type PlayerEloPage = { entries: PlayerEloGame[];
 /**
  * Pass as `after_game_id` for the next page; absent when no later game is left.
  */
-next_after: number | null; 
+next_after: number | null;
 /**
  * The database's game numbering (`Info.GameNumbering`). Every page of one read must carry
  * the same value, and `fill_player_elos` refuses a different one: a renumber in between gave
  * the read game IDs to other games.
  */
 numbering: string }
-export type PlayerGameInfo = { 
+export type PlayerGameInfo = {
 /**
  * The FIDE ID the player's counted games name, when every game that names one names the
  * same. Absent without one, and when they differ: the name then covers several players.
@@ -7065,19 +7093,19 @@ export type PlayerNameMatch = "contains" | "exact"
 export type PlayerProfile = { fields: ProfileFieldValue[] }
 export type PlayerQuery = { options: QueryOptions<PlayerSort>; name?: string | null; nameMatch?: PlayerNameMatch | null; range?: [number, number] | null }
 export type PlayerSort = "id" | "name" | "elo" | "games"
-export type PlayerTournament = { id: number; name: string; start_date: string | null; end_date: string | null; site: string | null; 
+export type PlayerTournament = { id: number; name: string; start_date: string | null; end_date: string | null; site: string | null;
 /**
  * Every game of the player in the event, unknown results included.
  */
-games: number; won: number; drawn: number; lost: number; 
+games: number; won: number; drawn: number; lost: number;
 /**
  * Results against an opponent with a positive rating; absent and 0 are unrated.
  */
-rated_won: number; rated_drawn: number; rated_lost: number; 
+rated_won: number; rated_drawn: number; rated_lost: number;
 /**
  * The player's first positive rating in the event, by date, round and game id.
  */
-player_elo: number | null; 
+player_elo: number | null;
 /**
  * One opponent rating per game counted in `rated_won`, `rated_drawn` or `rated_lost`.
  */
@@ -7091,15 +7119,15 @@ export type PositionQueryJs = { fen: string; type_: string }
 /**
  * What the reading of one picture is asked with. Unknown fields are refused.
  */
-export type PositionReadInput = { connection: CoachConnectionHandle; model: string; 
+export type PositionReadInput = { connection: CoachConnectionHandle; model: string;
 /**
  * Absent sends no effort level: the provider's default applies.
  */
-effort?: string | null; 
+effort?: string | null;
 /**
  * The picture as the intake commands gave it: a re-encoded JPEG data URL.
  */
-picture: string; 
+picture: string;
 /**
  * The side to move the player chose before the reading. Absent lets the model decide from
  * the picture (the notes import sends none).
@@ -7113,21 +7141,21 @@ export type PositionReading = { status: "position"; fen: string; orientation: Bo
  * Only these filters are accepted by position search, which has no pagination
  * and returns at most 500 sample games (`MAX_SAMPLES`).
  */
-export type PositionSearchQuery = { player1?: number | null; player2?: number | null; startDate?: string | null; endDate?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; position?: PositionQueryJs | null; wantedResult?: string | null; 
+export type PositionSearchQuery = { player1?: number | null; player2?: number | null; startDate?: string | null; endDate?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; position?: PositionQueryJs | null; wantedResult?: string | null;
 /**
  * The time classes a game must count as; see `GameQuery::time_classes`.
  */
-timeClasses?: ReviewTimeClass[] | null; includeUnknownResults?: boolean | null; sampleOrder?: SampleOrder | null; 
+timeClasses?: ReviewTimeClass[] | null; includeUnknownResults?: boolean | null; sampleOrder?: SampleOrder | null;
 /**
  * The time controls a game must carry, by the site it was played on.
  */
-siteTimeControls?: SiteTimeControls | null; 
+siteTimeControls?: SiteTimeControls | null;
 /**
  * Never build a search index: an unindexed database is refused with `not-indexed` (the
  * Coach's opponent preparation). Not part of the query a result is cached under.
  */
 readOnly?: boolean | null }
-export type PositionStats = { move: string; white: number; draw: number; black: number; unknown: number; last_played: string | null; year_counts: YearCount[]; recent: RecentGame[]; 
+export type PositionStats = { move: string; white: number; draw: number; black: number; unknown: number; last_played: string | null; year_counts: YearCount[]; recent: RecentGame[];
 /**
  * Rated games with a known result by rating band, ascending, empty bands left out.
  */
@@ -7141,11 +7169,11 @@ export type PositionStatsForFen = { fen: string; openings: PositionStats[] }
  * The moves a pre-moves puzzle announced, which lead from the position the board showed to the
  * attempt's position.
  */
-export type PracticeAnnounced = { 
+export type PracticeAnnounced = {
 /**
  * The position the board showed, as a FEN.
  */
-from: string; 
+from: string;
 /**
  * SAN.
  */
@@ -7153,15 +7181,15 @@ moves: string[] }
 /**
  * What an append stored.
  */
-export type PracticeAppendResult = { 
+export type PracticeAppendResult = {
 /**
  * Attempts of this append that were stored.
  */
-stored: number; 
+stored: number;
 /**
  * The session reached its attempt bound; attempts past it were not stored.
  */
-cut: boolean; 
+cut: boolean;
 /**
  * The number of the last attempt this append stored; null when it stored none.
  */
@@ -7169,44 +7197,44 @@ lastNumber: number | null }
 /**
  * One exercise as the player met it.
  */
-export type PracticeAttemptInput = { 
+export type PracticeAttemptInput = {
 /**
  * The exercise's identity on its surface (a card of a deck, a puzzle of a source).
  */
-exercise: string; 
+exercise: string;
 /**
  * The position the exercise asked from, as a FEN.
  */
-fen: string; result: PracticeAttemptResult; 
+fen: string; result: PracticeAttemptResult;
 /**
  * The answer the exercise expected, in SAN, when the surface knows it.
  */
-expected?: string | null; 
+expected?: string | null;
 /**
  * The moves the player played, in SAN, first one first.
  */
-moves: string[]; 
+moves: string[];
 /**
  * Wrong moves after the first one; in the endgame trainer every wrong move.
  */
-retries: number; hint: boolean; solutionShown: boolean; 
+retries: number; hint: boolean; solutionShown: boolean;
 /**
  * From the exercise being shown to the first move, in milliseconds.
  */
-responseMs: number; 
+responseMs: number;
 /**
  * When the attempt ended, in milliseconds since the epoch.
  */
-at: number; verdict?: PracticeVerdict | null; 
+at: number; verdict?: PracticeVerdict | null;
 /**
  * Everything a ChessRiddle attempt submitted and got back; only on that surface.
  */
-puzzle?: PracticePuzzle | null; 
+puzzle?: PracticePuzzle | null;
 /**
  * The round of the coordinates trainer: always there on that surface, and on no other one but
  * in a training session.
  */
-round?: PracticeCoordinatesRound | null; 
+round?: PracticeCoordinatesRound | null;
 /**
  * What `moves` leaves out, from the endgame trainer and the offline puzzles.
  */
@@ -7214,7 +7242,7 @@ line?: PracticePlayedLine | null }
 /**
  * What the player says about a puzzle they were judged on.
  */
-export type PracticeAttemptNote = { 
+export type PracticeAttemptNote = {
 /**
  * The kind of mistake by the name it had in the notebook when the note was written.
  */
@@ -7222,23 +7250,23 @@ category: string | null; text: string }
 /**
  * How one attempt went.
  */
-export type PracticeAttemptResult = 
+export type PracticeAttemptResult =
 /**
  * Answered right at the first move.
  */
-"right" | 
+"right" |
 /**
  * The first move was wrong, or the solution was shown.
  */
-"wrong" | 
+"wrong" |
 /**
  * A new card was shown before it was asked.
  */
-"introduced" | 
+"introduced" |
 /**
  * A ChessRiddle submission that was correct but too short: the puzzle stayed open.
  */
-"tooShort" | 
+"tooShort" |
 /**
  * A coordinates round played to its end; only its record says how it went.
  */
@@ -7246,23 +7274,23 @@ export type PracticeAttemptResult =
 /**
  * One round played to its end.
  */
-export type PracticeCoordinatesRound = { mode: CoordinatesMode; 
+export type PracticeCoordinatesRound = { mode: CoordinatesMode;
 /**
  * The side the board was seen from.
  */
-side: TrainingSide; 
+side: TrainingSide;
 /**
  * The round's fixed length; null for a round without a time limit, which the player stopped.
  */
-seconds: number | null; showCoordinates: boolean; showPieces: boolean; 
+seconds: number | null; showCoordinates: boolean; showPieces: boolean;
 /**
  * Squares answered right.
  */
-score: number; 
+score: number;
 /**
  * Wrong answers; a square can take more than one.
  */
-mistakes: number; 
+mistakes: number;
 /**
  * The different squares with a wrong answer, in the order they were missed.
  */
@@ -7273,11 +7301,11 @@ missed: string[] }
  */
 export type PracticeDeckAddress = { kind: "game"; ordinal: number } | { kind: "file" }
 export type PracticeDeckIdentity = { fileId: string; game: number }
-export type PracticeDeckInventory = { 
+export type PracticeDeckInventory = {
 /**
  * Per-game decks, by game ordinal.
  */
-decks: PracticeDeckIdentity[]; 
+decks: PracticeDeckIdentity[];
 /**
  * Files that have their own deck.
  */
@@ -7285,16 +7313,16 @@ fileDecks: PracticeFileDeckIdentity[]; anomalies: PracticeStoreAnomaly[] }
 export type PracticeDeckLoad = { epoch: string; deck: PracticeDeckSnapshot | null }
 export type PracticeDeckSnapshot = { positionsDocument: string; revision: number; generation: number; migrated: boolean; unappliedReviews: number; orphansAcknowledged: boolean }
 export type PracticeEpoch = { epoch: string; legacySuperseded: boolean }
-export type PracticeFileDeckCreation = { status: PracticeFileDeckCreationStatus; 
+export type PracticeFileDeckCreation = { status: PracticeFileDeckCreationStatus;
 /**
  * The file deck's epoch after the call.
  */
 epoch: string }
-export type PracticeFileDeckCreationStatus = 
+export type PracticeFileDeckCreationStatus =
 /**
  * This call wrote the file deck.
  */
-"created" | 
+"created" |
 /**
  * A healthy file deck already existed; nothing was written.
  */
@@ -7307,15 +7335,15 @@ export type PracticeFileDeckSource = { ordinal: number; generation: number; revi
 /**
  * A move of an endgame exercise that threw its result away.
  */
-export type PracticeMistake = { 
+export type PracticeMistake = {
 /**
  * The position the move was played in.
  */
-fen: string; 
+fen: string;
 /**
  * The move, in SAN.
  */
-played: string; 
+played: string;
 /**
  * A move that keeps the result, in SAN, when the trainer named one.
  */
@@ -7324,7 +7352,7 @@ correct?: string | null; reason: EndgameThrownReason }
  * An opening blunder's opening. The attempt's position is the one after `selected_ply`, or after the
  * blunder (`game.ply`) when no move was named.
  */
-export type PracticeOpening = { game: TrainingGame; 
+export type PracticeOpening = { game: TrainingGame;
 /**
  * The half-move the player named as the blunder, from 1.
  */
@@ -7332,7 +7360,7 @@ selectedPly: number | null }
 /**
  * What the bounded moves of an attempt played over many moves leave out.
  */
-export type PracticePlayedLine = { 
+export type PracticePlayedLine = {
 /**
  * Every own move of the line, the ones past the attempt's bound included.
  */
@@ -7340,35 +7368,35 @@ ownMoves: number; mistakes?: PracticeMistake[] }
 /**
  * A ChessRiddle puzzle as it was submitted and judged.
  */
-export type PracticePuzzle = { kind: TrainingPuzzleType; 
+export type PracticePuzzle = { kind: TrainingPuzzleType;
 /**
  * The type guess of a mixed puzzle.
  */
-classifiedAs: TrainingPuzzleType | null; 
+classifiedAs: TrainingPuzzleType | null;
 /**
  * The requested difficulty as a rating offset; null where none is requested (mistakes).
  */
-difficulty: number | null; 
+difficulty: number | null;
 /**
  * The player's rating for this type of puzzle before the attempt; null when unknown.
  */
-playerRatingBefore: number | null; 
+playerRatingBefore: number | null;
 /**
  * Everything that was submitted, from the solver's first move.
  */
-tree: TrainingTreeNode; verdict: TrainingVerdict; 
+tree: TrainingTreeNode; verdict: TrainingVerdict;
 /**
  * How many half-moves were announced before a pre-moves puzzle.
  */
-preMoves?: number | null; 
+preMoves?: number | null;
 /**
  * Those half-moves; absent in records from before they were kept.
  */
-announced?: PracticeAnnounced | null; 
+announced?: PracticeAnnounced | null;
 /**
  * The pieces of a pieceless puzzle, or the opening's positions, were shown while solving.
  */
-revealed?: boolean; 
+revealed?: boolean;
 /**
  * The opening an opening blunder was looked for in, and the answer to it.
  */
@@ -7376,7 +7404,7 @@ opening?: PracticeOpening | null }
 /**
  * A recorded puzzle, as the board opens it.
  */
-export type PracticePuzzleRecord = { puzzleId: number; 
+export type PracticePuzzleRecord = { puzzleId: number;
 /**
  * The position the puzzle asked from.
  */
@@ -7386,27 +7414,27 @@ export type PracticeReviewPage = { entries: PracticeReviewEntry[]; nextCursor: s
 /**
  * One rating's optimistic snapshot and review entry, authorized by the command's epoch.
  */
-export type PracticeReviewWrite = { 
+export type PracticeReviewWrite = {
 /**
  * Reset generation of the deck used to compute this rating.
  */
-generation: number; 
+generation: number;
 /**
  * Latest committed revision the write expects to replace.
  */
-revision: number; 
+revision: number;
 /**
  * Revision from which the original rating was computed, retained across conflict retries.
  */
-baseRevision: number; 
+baseRevision: number;
 /**
  * Positions document containing the rating's updated scheduling state.
  */
-positionsDocument: string; 
+positionsDocument: string;
 /**
  * Serialized review log entry paired with the positions document.
  */
-entry: string; 
+entry: string;
 /**
  * Stable id used to recognize retries of the same review entry.
  */
@@ -7414,11 +7442,11 @@ entryId: string }
 /**
  * A training session that is over, as its summary shows it.
  */
-export type PracticeRun = { 
+export type PracticeRun = {
 /**
  * False when the player ended it early.
  */
-completed: boolean; plannedMinutes: number; 
+completed: boolean; plannedMinutes: number;
 /**
  * The time spent on exercises.
  */
@@ -7430,16 +7458,16 @@ export type PracticeRunTally = { phase: RunPhase; correct: number; total: number
 /**
  * The session an append belongs to; the first append creates it.
  */
-export type PracticeSessionStart = { 
+export type PracticeSessionStart = {
 /**
  * Minted by the renderer: 1 to 64 characters of `A-Z a-z 0-9 _ -`.
  */
-id: string; surface: PracticeSurface; 
+id: string; surface: PracticeSurface;
 /**
  * What was practised, as the player reads it.
  */
 subject: string }
-export type PracticeStoreAnomaly = { kind: PracticeStoreAnomalyKind; leaf: string; fileId: string | null; game: number | null; epoch?: string | null; 
+export type PracticeStoreAnomaly = { kind: PracticeStoreAnomalyKind; leaf: string; fileId: string | null; game: number | null; epoch?: string | null;
 /**
  * The anomaly belongs to the file's own deck (`game` and `epoch` are then null). A null
  * `game` without this flag is an anomaly of the file's deck map.
@@ -7449,23 +7477,23 @@ export type PracticeStoreAnomalyKind = "OrphanShard" | "DamagedDeck" | "Identity
 /**
  * Where the player practised.
  */
-export type PracticeSurface = 
+export type PracticeSurface =
 /**
  * Repertoire Practice on an analysis board.
  */
-"practice" | 
+"practice" |
 /**
  * ChessRiddle Training.
  */
-"chessriddle" | 
+"chessriddle" |
 /**
  * The coordinates trainer.
  */
-"coordinates" | 
+"coordinates" |
 /**
  * The offline puzzle databases of the Puzzles tab (d-20261220-20).
  */
-"offlinePuzzles" | 
+"offlinePuzzles" |
 /**
  * The endgame trainer (d-20261220-20).
  */
@@ -7473,7 +7501,7 @@ export type PracticeSurface =
 /**
  * What a ChessRiddle verdict returned, its moves in SAN.
  */
-export type PracticeVerdict = { correct: boolean; ratingChange?: number | null; 
+export type PracticeVerdict = { correct: boolean; ratingChange?: number | null;
 /**
  * The solution the server showed, at most 40 plies.
  */
@@ -7482,7 +7510,7 @@ export type PrincipleFocusCount = { principleId: string; kept: number; rated: nu
 /**
  * One field of the player's profile. Goal and weekly time live in the training plan.
  */
-export type ProfileField = "style" | "mentalGame" | "timeManagement" | "strengths" | "weaknesses" | "other" | 
+export type ProfileField = "style" | "mentalGame" | "timeManagement" | "strengths" | "weaknesses" | "other" |
 /**
  * The player's chess background (step 19, E): long, saved by `save_background`.
  */
@@ -7497,11 +7525,11 @@ export type ProgressState = "running" | "succeeded" | "failed" | "cancelled"
 /**
  * One proposed notebook entry, within the notebook's bounds.
  */
-export type ProposedEntry = { kind: ImportEntryKind; title: string; body: string; group: string | null; 
+export type ProposedEntry = { kind: ImportEntryKind; title: string; body: string; group: string | null;
 /**
  * The body was cut at the notebook's bound.
  */
-shortened: boolean; 
+shortened: boolean;
 /**
  * The picture the entry speaks about (plan 5c, V2): kept only when the marker
  * `[picture N]` with that number stands in the part it was asked about.
@@ -7520,11 +7548,11 @@ export type ProposedTakeaway = { moveNumber: number; side: ProposedSide; categor
  * One task of a Coach proposal (step 20, D): a day, a title, minutes, and the plan's area and a
  * material when the Coach named them (both checked against the notebook when proposed).
  */
-export type ProposedTask = { date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; 
+export type ProposedTask = { date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null;
 /**
  * The activity whose sessions count toward the task (#21).
  */
-activity: TrainingActivity | null; 
+activity: TrainingActivity | null;
 /**
  * How many online games complete the task.
  */
@@ -7532,19 +7560,19 @@ games: number | null }
 /**
  * One area of a training plan proposed by the personal Coach (C4).
  */
-export type ProposedTrainingArea = { name: string; weeklyTargetMinutes: number | null; 
+export type ProposedTrainingArea = { name: string; weeklyTargetMinutes: number | null;
 /**
  * What Studio logs by itself into the area; empty says nothing about it.
  */
 activities: TrainingActivity[] }
 export type PublicChessComRequest = { kind: "account"; player: string } | { kind: "profile"; player: string } | { kind: "game"; game_type: string; game_id: string }
 export type PublicLichessRequest = { kind: "account"; username: string } | { kind: "cloud_eval"; fen: string; multi_pv: number } | { kind: "game"; game_id: string } | { kind: "tablebase"; fen: string } | { kind: "fide"; query: string } | { kind: "fide_ratings"; player_id: string }
-export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform; 
+export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform;
 /**
  * Which repertoire the review compared the game with (a SHA-256), only for a reviewed summary;
  * `None` when the repertoire could not be read in full.
  */
-repertoireKey: string | null; 
+repertoireKey: string | null;
 /**
  * For a reviewed summary, and only for one: its game sheet, or the mark that the sheet could
  * not be built (step 4b L2). Absent for every other state.
@@ -7560,19 +7588,19 @@ export type PuzzleDatabaseProblem = "not-puzzle-database" | "damaged" | "busy" |
 /**
  * Which puzzle of the rating range a request asks for.
  */
-export type PuzzlePick = 
+export type PuzzlePick =
 /**
  * A random one, with more of the same range kept for the next requests.
  */
-"pooled" | 
+"pooled" |
 /**
  * A random one for a range that is asked once.
  */
-"single" | 
+"single" |
 /**
  * The one with the lowest rating.
  */
-"easiest" | 
+"easiest" |
 /**
  * The one with the highest rating.
  */
@@ -7594,11 +7622,11 @@ export type Quickstart = { minutes: number; focus: RunFocus; difficulty: RunDiff
 /**
  * The games of one rating band in which both players are rated and the result is known.
  */
-export type RatingBandScore = { 
+export type RatingBandScore = {
 /**
  * The band's lowest average rating, 0 for the lowest band.
  */
-min_elo: number; white: number; draw: number; black: number; 
+min_elo: number; white: number; draw: number; black: number;
 /**
  * White's expected points over these games from the players' ratings.
  */
@@ -7614,16 +7642,16 @@ export type RecordLessonReviewInput = { entryId: string; due: number; stability:
  */
 export type RegionReading = { status: "diagram"; diagram: BookDiagram } | { status: "noDiagram" }
 export type RemoteHttpRejection = { status: number; authorizationSent: boolean }
-export type RemovedFileVersions = { bucket: string; kind: VersionKind; displayName: string; 
+export type RemovedFileVersions = { bucket: string; kind: VersionKind; displayName: string;
 /**
  * Type and tags for a copy of a PGN file; none for a database.
  */
 metadata: WorkspaceMetadata | null; bytes: number; versions: FileVersion[] }
-export type RenumberResult = { 
+export type RenumberResult = {
 /**
  * How many games the database holds, now numbered 1 to `games`.
  */
-games: number; 
+games: number;
 /**
  * The tracked games that still exist, with their new numbers.
  */
@@ -7636,15 +7664,15 @@ export type RepertoireCheckAction = { action: "start"; part: RepertoireCheckPart
 /**
  * Closed, path-free error vocabulary of the repertoire check's commands.
  */
-export type RepertoireCheckError = 
+export type RepertoireCheckError =
 /**
  * No app-data lock, a newer schema, or the store closed until Studio starts again.
  */
-"unavailable" | 
+"unavailable" |
 /**
  * An argument failed validation.
  */
-"invalidInput" | 
+"invalidInput" |
 /**
  * A statement failed (details logged natively only).
  */
@@ -7652,24 +7680,24 @@ export type RepertoireCheckError =
 /**
  * How often the positions occur in one of the player's databases.
  */
-export type RepertoireCheckGames = { database: DatabaseHandle; 
+export type RepertoireCheckGames = { database: DatabaseHandle;
 /**
  * Only games from this date on, as databases store it (`YYYY.MM.DD`).
  */
 startDate: string | null; minGames: number }
-export type RepertoireCheckList = 
+export type RepertoireCheckList =
 /**
  * Moves ChessDB scores lower than its best one.
  */
-"worse" | 
+"worse" |
 /**
  * Positions ChessDB does not know.
  */
-"unknownPosition" | 
+"unknownPosition" |
 /**
  * Moves without an evaluation in a position it knows.
  */
-"unknownMove" | 
+"unknownMove" |
 /**
  * Moves the player keeps on purpose.
  */
@@ -7677,18 +7705,18 @@ export type RepertoireCheckList =
 /**
  * What part of the repertoire a call is about; without a file every repertoire file.
  */
-export type RepertoireCheckPart = { file: FileWorkspaceHandle | null; 
+export type RepertoireCheckPart = { file: FileWorkspaceHandle | null;
 /**
  * Chapter numbers from 1; every chapter when absent.
  */
 chapters: number[] | null; color: PersonalColor | null }
-export type RepertoireCheckQuery = { part: RepertoireCheckPart; list: RepertoireCheckList; 
+export type RepertoireCheckQuery = { part: RepertoireCheckPart; list: RepertoireCheckList;
 /**
  * The smallest loss listed. Absent for `worse`: the window answers the sizes of the losses.
  */
 minLossCp: number | null; games: RepertoireCheckGames | null; sort: RepertoireCheckSort; limit: number; offset: number }
 export type RepertoireCheckSort = "loss" | "games"
-export type RepertoireFileInput = { handle: FileWorkspaceHandle; name: string; 
+export type RepertoireFileInput = { handle: FileWorkspaceHandle; name: string;
 /**
  * The side the file is played from; absent when its chapters do not agree.
  */
@@ -7700,7 +7728,7 @@ export type RepertoireMove = { fen: string; san: string }
 /**
  * What a repertoire move loses by ChessDB's stored answer, with the keys its window names it by.
  */
-export type RepertoireMoveLoss = { position: string; after: string; san: string; 
+export type RepertoireMoveLoss = { position: string; after: string; san: string;
 /**
  * `None` when ChessDB was not asked about the position or does not know the move.
  */
@@ -7719,7 +7747,7 @@ export type ReportTerminal = "checkmate" | "draw"
 /**
  * A mark of the running answer and what it becomes.
  */
-export type ResolvedMark = { 
+export type ResolvedMark = {
 /**
  * The text between the brackets, exactly as the model wrote it.
  */
@@ -7732,7 +7760,7 @@ export type ResolvedRepertoireLink = { code: string; link: PersonalRepertoireLin
  * What one target is called in the window that started the turn.
  */
 export type ResolvedStudioLink = { target: string; label: string }
-export type RestoreOutcome = "restored" | 
+export type RestoreOutcome = "restored" |
 /**
  * The current state could not be saved as a version first; nothing changed. The renderer
  * asks the user and may retry with `skipSafetyVersion`.
@@ -7743,23 +7771,23 @@ export type ReviewCacheCounts = { reviewed: number; failed: number }
 /**
  * Closed, path-free error vocabulary for review cache commands (O2).
  */
-export type ReviewCacheError = 
+export type ReviewCacheError =
 /**
  * No app-data instance lock, or the cache closed for the rest of the run.
  */
-"unavailable" | 
+"unavailable" |
 /**
  * An argument failed validation (bad key, content id, source id, date key, or enum value).
  */
-"invalidInput" | 
+"invalidInput" |
 /**
  * A JSON document or batch exceeded its size bound.
  */
-"tooLarge" | 
+"tooLarge" |
 /**
  * A run-time SQLite or filesystem failure occurred (details logged natively only).
  */
-"storage" | 
+"storage" |
 /**
  * The operation was cancelled.
  */
@@ -7768,7 +7796,7 @@ export type ReviewCacheError =
  * Where a game was played, derived by the renderer from the game's `Site` header. The raw `Site`
  * text is never stored or sent; these three values are its only spelling on both sides.
  */
-export type ReviewPlatform = "lichess" | "chesscom" | 
+export type ReviewPlatform = "lichess" | "chesscom" |
 /**
  * Over the board or another site.
  */
@@ -7779,29 +7807,29 @@ export type ReviewPlatform = "lichess" | "chesscom" |
 export type ReviewSourceInput = { sourceId: string; database: DatabaseHandle }
 export type ReviewTimeClass = "bullet" | "blitz" | "rapid" | "classical"
 export type ReviewUserSide = "white" | "black"
-export type ReviewedSummaryRow = { sourceId: string; contentId: string; rowNumberHint: number; document: string; 
+export type ReviewedSummaryRow = { sourceId: string; contentId: string; rowNumberHint: number; document: string;
 /**
  * The player's rating; an optional key, absent when unknown or stored out of range.
  */
-userRating?: number | null; 
+userRating?: number | null;
 /**
  * The opponent's rating; an optional key, absent when unknown or stored out of range.
  */
-opponentRating?: number | null; 
+opponentRating?: number | null;
 /**
  * The platform; an optional key, absent when not yet known or stored as an unknown text.
  */
 platform?: ReviewPlatform | null }
-export type ReviewedWindowMode = 
+export type ReviewedWindowMode =
 /**
  * Newest `2 * count` matching reviewed rows (capped at `MAX_WINDOW_QUERY_ROWS`).
  */
-{ kind: "count"; count: number } | 
+{ kind: "count"; count: number } |
 /**
  * Matching reviewed rows with `start_date_key <= DateKey <= end_date_key` (dated rows only).
  */
 { kind: "dateRange"; startDateKey: string; endDateKey: string }
-export type ReviewedWindowQuery = { rulesVersion: number; mode: ReviewedWindowMode; 
+export type ReviewedWindowQuery = { rulesVersion: number; mode: ReviewedWindowMode;
 /**
  * Time classes a row must have one of; empty matches every row, including rows without a
  * time class. Repeated entries are harmless.
@@ -7813,7 +7841,7 @@ export type RunDifficulty = "easy" | "normal" | "difficult"
 /**
  * One puzzle of a run, with its own filters. What is absent follows the account's settings.
  */
-export type RunExercise = { source: TrainingSource; mode: TrainingMode; difficulty: number; motif: string | null; 
+export type RunExercise = { source: TrainingSource; mode: TrainingMode; difficulty: number; motif: string | null;
 /**
  * The longest solution in the server's count, for the modes that take one.
  */
@@ -7822,17 +7850,17 @@ export type RunFeedback = { difficulty: RunFeel; variety: RunFeel; warmupLength:
 /**
  * One answer of the feedback form: below, at or above what the player would like.
  */
-export type RunFeel = 
+export type RunFeel =
 /**
  * Too easy, too repetitive, too short.
  */
-"low" | "right" | 
+"low" | "right" |
 /**
  * Too hard, too varied, too long.
  */
 "high"
 export type RunFocus = "tactics" | "visualization"
-export type RunItem = { kind: "puzzle"; source: TrainingSource; mode: TrainingMode; correct: boolean } | 
+export type RunItem = { kind: "puzzle"; source: TrainingSource; mode: TrainingMode; correct: boolean } |
 /**
  * There was no puzzle to solve.
  */
@@ -7849,11 +7877,11 @@ export type RunPhase = "warmup" | "main" | "cooldown"
 /**
  * A saved plan as the list shows it. Plans are made and changed on the website.
  */
-export type RunPlan = { id: string; name: string; minimumMinutes: number; 
+export type RunPlan = { id: string; name: string; minimumMinutes: number;
 /**
  * The plan has everything a start needs.
  */
-isComplete: boolean; lastUsedAt: string | null; 
+isComplete: boolean; lastUsedAt: string | null;
 /**
  * The share of right answers in percent, over the plan's finished sessions.
  */
@@ -7863,17 +7891,17 @@ accuracy: number | null }
  */
 export type RunPosition = { sectionIndex: number; exerciseIndex: number; results: number; completed: boolean }
 export type RunRatings = { tactic: number | null; positional: number | null; visualization: number | null; evaluation: number | null }
-export type RunResult = { sectionIndex: number | null; phase: RunPhase | null; 
+export type RunResult = { sectionIndex: number | null; phase: RunPhase | null;
 /**
  * Null for a coordinates round and a skipped exercise.
  */
 correct: boolean | null; skipped: boolean; seconds: number }
 export type RunSection = { phase: RunPhase; content: RunSectionContent }
-export type RunSectionContent = 
+export type RunSectionContent =
 /**
  * Every exercise once.
  */
-{ kind: "fixed"; exercises: RunExercise[] } | 
+{ kind: "fixed"; exercises: RunExercise[] } |
 /**
  * As many exercises as the section's share of the time allows; the last one repeats.
  */
@@ -7883,18 +7911,18 @@ export type RunStatus = "inProgress" | "completed" | "aborted"
 /**
  * The result of one exercise. The same request, with the same key, is stored once.
  */
-export type RunSubmission = { runId: number; sectionIndex: number; exerciseIndex: number; 
+export type RunSubmission = { runId: number; sectionIndex: number; exerciseIndex: number;
 /**
  * How many results the run had before this one; the server refuses any other number.
  */
 expectedResults: number; item: RunItem; seconds: number; sectionComplete: boolean; jump: RunJump | null; idempotencyKey: string }
 export type SampleOrder = "elo" | "date"
-export type SaveGameNoteInput = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: SaveGameNoteTakeawayInput[]; 
+export type SaveGameNoteInput = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: SaveGameNoteTakeawayInput[];
 /**
  * Optional origin of the stored Library or database game. All three or none; a partial
  * triple is `InvalidInput`. Omitted on IPC by serde default.
  */
-sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | null; 
+sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | null;
 /**
  * The class of the game's time control; `None` when it states none, which keeps a stored one.
  */
@@ -7909,23 +7937,23 @@ export type SavedConversationEntry = { id: string; title: string; name: string |
 /**
  * Closed, path-free error vocabulary of the saved-conversation commands.
  */
-export type SavedConversationError = 
+export type SavedConversationError =
 /**
  * No app-data lock, a newer schema, or the store closed for the run.
  */
-"unavailable" | 
+"unavailable" |
 /**
  * An argument failed validation.
  */
-"invalidInput" | 
+"invalidInput" |
 /**
  * A body larger than [`MAX_BODY_BYTES`].
  */
-"tooLarge" | 
+"tooLarge" |
 /**
  * No conversation has that id.
  */
-"notFound" | 
+"notFound" |
 /**
  * A statement failed (details logged natively only).
  */
@@ -7935,27 +7963,27 @@ export type SavedConversationError =
  * since the epoch (`f64` over IPC, so the renderer gets a plain number).
  */
 export type SavedConversationSummary = { id: string; title: string; createdAt: number; updatedAt: number; messages: number }
-export type Score = { value: ScoreValue; 
+export type Score = { value: ScoreValue;
 /**
  * The probability of each result (win, draw, loss).
  */
 wdl: [number, number, number] | null }
-export type ScoreValue = 
+export type ScoreValue =
 /**
  * The score in centipawns.
  */
-{ type: "cp"; value: number } | 
+{ type: "cp"; value: number } |
 /**
  * Mate coming up in this many moves. Negative value means the engine is getting mated.
  */
 { type: "mate"; value: number }
-export type ScoresheetGame = { headers: ScoresheetHeaders; moves: ScoresheetMove[]; stopped: ScoresheetStop | null; 
+export type ScoresheetGame = { headers: ScoresheetHeaders; moves: ScoresheetMove[]; stopped: ScoresheetStop | null;
 /**
  * Where the move table sits on the photos, from the initial reply; absent when the model gave
  * none or any part of it was implausible.
  */
 layout?: ScoresheetLayoutBlock[] | null }
-export type ScoresheetHeaders = { white: string; black: string; event: string; site: string; date: string; round: string; result: string; whiteElo: string; blackElo: string; 
+export type ScoresheetHeaders = { white: string; black: string; event: string; site: string; date: string; round: string; result: string; whiteElo: string; blackElo: string;
 /**
  * The time control written on the sheet, as the model gave it (asked for PGN TimeControl
  * form). Only a missing, empty, wrong-typed or over-long value is `None` here; the renderer
@@ -7968,11 +7996,11 @@ timeControl?: string | null }
  * (left half) and Black (right half) columns from the top of its first row to the bottom of its
  * last row.
  */
-export type ScoresheetLayoutBlock = { 
+export type ScoresheetLayoutBlock = {
 /**
  * 0-based index into the submitted photos.
  */
-page: number; 
+page: number;
 /**
  * Move number printed on the block's first row (1-based).
  */
@@ -7989,11 +8017,11 @@ export type ScoresheetPhotoBatch = { photos: ScoresheetPhoto[]; skipped: number;
 export type ScoresheetPhotosDropped = { drop: string; position: PgnFileDragPosition }
 export type ScoresheetReadInput = { connection: CoachConnectionHandle; model: string; effort?: string | null; photos: string[] }
 export type ScoresheetStop = { ply: number; tokens: string[]; clocks?: (number | null)[] | null }
-export type SecondWindowChange = 
+export type SecondWindowChange =
 /**
  * The user closed it. The app's own closing is never reported.
  */
-{ kind: "closed" } | 
+{ kind: "closed" } |
 /**
  * It is on this screen now.
  */
@@ -8005,17 +8033,17 @@ export type SecondWindowChanged = { change: SecondWindowChange }
 /**
  * Where the second window was, in a form that survives a restart.
  */
-export type SecondWindowScreen = { 
+export type SecondWindowScreen = {
 /**
  * The system's name for the screen. Some systems have none.
  */
-name: string | null; 
+name: string | null;
 /**
  * How many connected screens had that name: two screens of one model share it. Without a
  * name, how many screens were connected.
  */
 count: number }
-export type SeenGameInput = { contentId: string; rowNumber: number; 
+export type SeenGameInput = { contentId: string; rowNumber: number;
 /**
  * The player's side as the names of today have it.
  */
@@ -8028,15 +8056,15 @@ export type SettledGame = { contentId: string; state: SettledGameState }
 /**
  * How automatic review is done with a listed game. A request tries only a `Failed` one again.
  */
-export type SettledGameState = 
+export type SettledGameState =
 /**
  * `read_game` can read its review.
  */
-"reviewed" | 
+"reviewed" |
 /**
  * Too short or too long to review.
  */
-"skipped" | 
+"skipped" |
 /**
  * Given up after [`MAX_FAILED_ATTEMPTS`] failed tries.
  */
@@ -8048,7 +8076,7 @@ export type SheetResult = "win" | "draw" | "loss"
 /**
  * The result of a game from the player's side, as a game sheet stores it (step 4b L1).
  */
-export type SheetUserResult = "win" | "draw" | "loss" | 
+export type SheetUserResult = "win" | "draw" | "loss" |
 /**
  * Any other result token.
  */
@@ -8084,15 +8112,15 @@ export type SpeechArtefactKind = "helper" | "recognizer" | "voice"
 /**
  * One piece of an answer to speak.
  */
-export type SpeechChunk = { text: string; 
+export type SpeechChunk = { text: string;
 /**
  * Silence after the chunk, in milliseconds.
  */
-pauseAfterMs: number; 
+pauseAfterMs: number;
 /**
  * The paragraph the chunk belongs to; skipping goes to the next paragraph.
  */
-paragraph: number; 
+paragraph: number;
 /**
  * What the renderer marks while the chunk is spoken (a move of a line), if anything.
  */
@@ -8105,15 +8133,15 @@ export type SpeechInstallRequest = { id: string; kind: SpeechArtefactKind; downl
 /**
  * A reading job as the renderer starts it.
  */
-export type SpeechPlayJob = { jobId: string; helper: SpeechArtefact; 
+export type SpeechPlayJob = { jobId: string; helper: SpeechArtefact;
 /**
  * The helper version the verified catalog names; the helper must report exactly this.
  */
-helperVersion: string; voice: SpeechArtefact; chunks: SpeechChunk[]; 
+helperVersion: string; voice: SpeechArtefact; chunks: SpeechChunk[];
 /**
  * 1.0 is the voice's own rate, 0.5 to 3.0.
  */
-speed: number; 
+speed: number;
 /**
  * 0.0 to 1.0.
  */
@@ -8122,16 +8150,16 @@ volume: number }
  * What a reading job reports; the renderer drops events of other job ids.
  */
 export type SpeechPlayback = { jobId: string; kind: SpeechPlaybackKind }
-export type SpeechPlaybackKind = 
+export type SpeechPlaybackKind =
 /**
  * Chunk `index` started; an unmarked chunk clears the renderer's spoken-move mark.
  */
-{ type: "chunkStarted"; index: number; marker?: string | null } | 
+{ type: "chunkStarted"; index: number; marker?: string | null } |
 /**
  * The job ended; `error` only with `failed`.
  */
 { type: "ended"; reason: PlaybackEndReason; error?: ErrorPayload | null }
-export type SpellCheckOutcome = "applied" | 
+export type SpellCheckOutcome = "applied" |
 /**
  * Spell checking is wanted, but the system has no dictionary for any of the languages.
  */
@@ -8145,7 +8173,7 @@ export type StoredPhotoRead = { status: "ok"; dataUrl: string } | { status: "mis
 /**
  * The stored note about a puzzle, as the trainer's dialog opens it.
  */
-export type StoredPuzzleNote = { note: PracticeAttemptNote; 
+export type StoredPuzzleNote = { note: PracticeAttemptNote;
 /**
  * What a save names as the version it was based on ([`EditBase`]).
  */
@@ -8158,59 +8186,59 @@ export type StudioPage = "library" | "databases" | "coachGames" | "coachProfile"
  * The settings the Coach reads and changes, the same closed list as the window's
  * `studioSettingsRegistry.ts`; `docs/coach.md` names the others with the reason.
  */
-export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardImage" | "boardWoodTexture" | "boardBorder" | "boardBorderColor" | "showCoordinates" | "boardAnimationSpeed" | 
+export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardImage" | "boardWoodTexture" | "boardBorder" | "boardBorderColor" | "showCoordinates" | "boardAnimationSpeed" |
 /**
  * Auto, Light, Dark or Dim.
  */
-"theme" | 
+"theme" |
 /**
  * The app's language.
  */
-"language" | 
+"language" |
 /**
  * The system's title bar instead of Studio's; only where Settings offers the choice.
  */
-"nativeTitleBar" | "restoreOpenTabs" | "spellCheck" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "lastMoveHighlightColor" | "lastMoveHighlightOpacity" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "defaultRepertoirePanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | 
+"nativeTitleBar" | "restoreOpenTabs" | "spellCheck" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "lastMoveHighlightColor" | "lastMoveHighlightOpacity" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "defaultRepertoirePanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" |
 /**
  * Whether the Coach starts its feedback by itself after a repertoire Practice session.
  */
-"practiceCoachFeedback" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | 
+"practiceCoachFeedback" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" |
 /**
  * The offline puzzles' lowest and highest rating.
  */
-"puzzleRatingRange" | 
+"puzzleRatingRange" |
 /**
  * The pause before the opponent's reply in the offline puzzles and the endgames.
  */
-"replyPace" | "jumpToNextPuzzle" | "trackPuzzleTime" | 
+"replyPace" | "jumpToNextPuzzle" | "trackPuzzleTime" |
 /**
  * Whether Next opens the note after a wrong ChessRiddle puzzle.
  */
-"askPuzzleNote" | 
+"askPuzzleNote" |
 /**
  * When the Coach reads its answers aloud by itself.
  */
-"coachReadAloud" | 
+"coachReadAloud" |
 /**
  * The Coach voice's speed in percent.
  */
-"coachVoiceSpeed" | 
+"coachVoiceSpeed" |
 /**
  * Whether games are reviewed by themselves.
  */
-"automaticReview" | 
+"automaticReview" |
 /**
  * Whether automatic review takes games older than 12 months.
  */
-"automaticReviewOlderGames" | 
+"automaticReviewOlderGames" |
 /**
  * How long the background review searches each position.
  */
-"automaticReviewStrength" | 
+"automaticReviewStrength" |
 /**
  * Whether game reports show the engine's better lines.
  */
-"betterLines" | 
+"betterLines" |
 /**
  * Which moves a game report marks.
  */
@@ -8218,7 +8246,7 @@ export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardIma
 /**
  * What `studio_settings` asks the window.
  */
-export type StudioSettingsRequest = { action: "read" } | 
+export type StudioSettingsRequest = { action: "read" } |
 /**
  * `value` as text; the window checks it against the setting's allowed values.
  */
@@ -8226,25 +8254,25 @@ export type StudioSettingsRequest = { action: "read" } |
 /**
  * What `open_in_studio` shows.
  */
-export type StudioTarget = { kind: "page"; page: StudioPage } | 
+export type StudioTarget = { kind: "page"; page: StudioPage } |
 /**
  * A database game; `fen`, when given, is the position of its main line to land on.
  */
-{ kind: "game"; database: DatabaseHandle; gameId: number; fen?: string | null } | 
+{ kind: "game"; database: DatabaseHandle; gameId: number; fen?: string | null } |
 /**
  * A reviewed game, which the window finds in `database` as it is stored now: the row of its
  * review may hold another game since. `before_half_moves`, when given, is the move of its
  * main line to land before, as the half-moves played until then counted from move 1.
  */
-{ kind: "reviewedGame"; database: DatabaseHandle; game: PersonalGameLink; beforeHalfMoves?: number | null } | 
+{ kind: "reviewedGame"; database: DatabaseHandle; game: PersonalGameLink; beforeHalfMoves?: number | null } |
 /**
  * A repertoire file's tree.
  */
-{ kind: "repertoireFile"; file: FileWorkspaceHandle } | 
+{ kind: "repertoireFile"; file: FileWorkspaceHandle } |
 /**
  * One chapter of a repertoire file, counted from 0.
  */
-{ kind: "chapter"; file: FileWorkspaceHandle; gameNumber: number } | 
+{ kind: "chapter"; file: FileWorkspaceHandle; gameNumber: number } |
 /**
  * The file's tree with its practice started.
  */
@@ -8256,11 +8284,11 @@ export type StudioTrainer = "puzzles" | "offlinePuzzles" | "lessons" | "endgames
 /**
  * Which tasks a delete removes.
  */
-export type TaskDeleteScope = 
+export type TaskDeleteScope =
 /**
  * Only this task.
  */
-"one" | 
+"one" |
 /**
  * This task and the later tasks of its repeat (only this task when it has none).
  */
@@ -8271,7 +8299,7 @@ export type TaskDeleteScope =
 export type TaskRepeat = { weekdays: number[]; until: string }
 export type TimeControl = { initialTime: bigint; increment: bigint }
 export type Token = { type: "ParenOpen" } | { type: "ParenClose" } | { type: "Comment"; value: string } | { type: "Unparsed"; value: string } | { type: "San"; value: string } | { type: "Header"; value: { tag: string; value: string } } | { type: "Nag"; value: string } | { type: "Outcome"; value: string }
-export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: string | null; 
+export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: string | null;
 /**
  * Restricts the result to this one event, e.g. to show the label of a stored filter.
  */
@@ -8284,39 +8312,39 @@ export type TrackedGame = { id: number; stamp?: string | null }
 /**
  * One game as the sheet describes it, with the player's own words about it.
  */
-export type TrackingSheetEntry = { 
+export type TrackingSheetEntry = {
 /**
  * The day the sheet names, `YYYY-MM-DD`, or `None` when it names no readable day.
  */
-day: string | null; 
+day: string | null;
 /**
  * The date as the sheet writes it, for the review.
  */
-dateText: string; 
+dateText: string;
 /**
  * The opponent's name as written.
  */
-opponent: string; 
+opponent: string;
 /**
  * The player's colour when the sheet states it.
  */
-color: ProposedSide | null; 
+color: ProposedSide | null;
 /**
  * The player's result when the sheet states it.
  */
-result: SheetResult | null; 
+result: SheetResult | null;
 /**
  * The event as written.
  */
-event: string; 
+event: string;
 /**
  * All of the player's summary text for the game, word for word.
  */
-conclusion: string; 
+conclusion: string;
 /**
  * One takeaway per move the text names; never a kind of mistake.
  */
-takeaways: ProposedTakeaway[]; 
+takeaways: ProposedTakeaway[];
 /**
  * Some of the player's text for the game is in neither the conclusion nor a takeaway: it was
  * cut at a bound, or stood only in a takeaway that could not be used.
@@ -8330,40 +8358,40 @@ export type TrackingSheetPart = { entries: TrackingSheetEntry[]; dropped: number
 /**
  * What one part of a tracking sheet is read with. Unknown fields are refused.
  */
-export type TrackingSheetPartInput = { connection: CoachConnectionHandle; model: string; 
+export type TrackingSheetPartInput = { connection: CoachConnectionHandle; model: string;
 /**
  * Absent sends no effort level: the provider's default applies.
  */
-effort?: string | null; 
+effort?: string | null;
 /**
  * The interface language, a BCP 47 tag such as `de-DE`.
  */
-language: string; 
+language: string;
 /**
  * The part's text, at most [`MAX_IMPORT_PART_BYTES`].
  */
-part: string; 
+part: string;
 /**
  * The last heading before the part, at most [`MAX_IMPORT_PART_HEADING_CHARS`].
  */
-heading?: string | null; 
+heading?: string | null;
 /**
  * The first row of the table the part goes on with, at most [`MAX_SHEET_COLUMNS_CHARS`].
  */
-columns?: string | null; 
+columns?: string | null;
 /**
  * The part's number, from 1.
  */
-number: number; 
+number: number;
 /**
  * How many parts the sheet has.
  */
 total: number }
-export type TrainOneMoveRequest = 
+export type TrainOneMoveRequest =
 /**
  * The positions with several own moves in training, after the first `offset`.
  */
-{ action: "list"; offset: number } | 
+{ action: "list"; offset: number } |
 /**
  * The pauses that leave one: the moves of `keep`, elsewhere the main move; the positions of
  * `leave` stay as they are.
@@ -8372,11 +8400,11 @@ export type TrainOneMoveRequest =
 /**
  * What was trained on a day in one area, counted as the week's summary counts it.
  */
-export type TrainedMinutes = { date: string; 
+export type TrainedMinutes = { date: string;
 /**
  * `None` is training without an area.
  */
-areaId: string | null; minutes: number; 
+areaId: string | null; minutes: number;
 /**
  * The part of `minutes` that counts toward no task.
  */
@@ -8384,36 +8412,36 @@ additionalMinutes: number }
 /**
  * An activity Studio logs by itself.
  */
-export type TrainingActivity = 
+export type TrainingActivity =
 /**
  * Repertoire Practice on an analysis board.
  */
-"practice" | 
+"practice" |
 /**
  * ChessRiddle Training.
  */
-"chessriddle" | 
+"chessriddle" |
 /**
  * The coordinates trainer.
  */
-"coordinates" | 
+"coordinates" |
 /**
  * The offline puzzle databases of the Puzzles tab.
  */
-"offlinePuzzles" | 
+"offlinePuzzles" |
 /**
  * The endgame trainer.
  */
-"endgames" | 
+"endgames" |
 /**
  * Games the player played on a connected account.
  */
-"onlineGames" | 
+"onlineGames" |
 /**
  * Work on the player's own finished games on an analysis board.
  */
 "gameAnalysis"
-export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null; 
+export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null;
 /**
  * What Studio logs into this area by itself; an activity belongs to at most one area.
  */
@@ -8433,11 +8461,11 @@ export type TrainingDrawKind = "stalemate" | "insufficientMaterial" | "threefold
 /**
  * Why the solution is right, in prose. Moves in `text` have English piece letters.
  */
-export type TrainingExplanation = { text: string; 
+export type TrainingExplanation = { text: string;
 /**
  * The website language `text` is written in.
  */
-language: string; 
+language: string;
 /**
  * The move the text explains, in UCI; none for an evaluation puzzle.
  */
@@ -8445,16 +8473,16 @@ referenceMove: string | null }
 /**
  * Why the server judged a submission as it did, as the website words it. Moves are English SAN.
  */
-export type TrainingFeedback = { code: "correct" } | { code: "noMistakes" } | { code: "incorrect" } | { code: "playerMoveNotBest"; san: string } | { code: "illegalMove"; san: string } | { code: "playerMated" } | { code: "draw"; detail: TrainingDrawDetail | null } | { code: "opponentDefenseWeak"; sans: string[] } | { code: "opponentResponseMissing" } | 
+export type TrainingFeedback = { code: "correct" } | { code: "noMistakes" } | { code: "incorrect" } | { code: "playerMoveNotBest"; san: string } | { code: "illegalMove"; san: string } | { code: "playerMated" } | { code: "draw"; detail: TrainingDrawDetail | null } | { code: "opponentDefenseWeak"; sans: string[] } | { code: "opponentResponseMissing" } |
 /**
  * The line was too short. A submission that may continue stays in solving with its own notice,
  * so a verdict carries this only as the final answer.
  */
-{ code: "lineTooShort" } | 
+{ code: "lineTooShort" } |
 /**
  * The moves were right or only too short; the puzzle's type was guessed wrong.
  */
-{ code: "misclassified" } | 
+{ code: "misclassified" } |
 /**
  * Another move of the opening was the blunder; `actual` and `selected` are full moves.
  * `san` is the refutation, played as `move_number`, by Black when `black`.
@@ -8465,11 +8493,11 @@ export type TrainingFeedback = { code: "correct" } | { code: "noMistakes" } | { 
  * to and including the opponent's entrance move, around an opening blunder the opening, which runs
  * on past the blunder so that its end gives nothing away.
  */
-export type TrainingGame = { 
+export type TrainingGame = {
 /**
  * SAN.
  */
-moves: string[]; 
+moves: string[];
 /**
  * The half-move the puzzle's decision position stands after, from 1: the entrance move or the
  * blunder.
@@ -8482,36 +8510,36 @@ export type TrainingHintRequest = { puzzleId: number; decisionFen: string; moves
 /**
  * What a pass that the renderer asked for did.
  */
-export type TrainingLogged = { 
+export type TrainingLogged = {
 /**
  * How many training log entries were written or updated; the page reads again when it is more
  * than 0.
  */
-written: number; 
+written: number;
 /**
  * `false` when a source of the pass could not be read, so the log may lack training until a
  * later pass.
  */
 complete: boolean }
-export type TrainingMaterial = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; 
+export type TrainingMaterial = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string;
 /**
  * Where the material comes from, such as a course platform, a publisher or an author.
  */
-source: string | null; 
+source: string | null;
 /**
  * The series within the source (or on its own) the material belongs to.
  */
-series: string | null; 
+series: string | null;
 /**
  * `None` until the player or the Coach gives one.
  */
 status: TrainingMaterialStatus | null; createdAt: number; updatedAt: number }
 export type TrainingMaterialListQuery = { includeCompleted: boolean; limit: number; offset: number }
-export type TrainingMaterialListResult = { materials: TrainingMaterial[]; total: number; kinds: string[]; areas: TrainingArea[]; 
+export type TrainingMaterialListResult = { materials: TrainingMaterial[]; total: number; kinds: string[]; areas: TrainingArea[];
 /**
  * The attached files of the returned materials (Coach step 6), filled by the command.
  */
-files: MaterialFileInfo[]; 
+files: MaterialFileInfo[];
 /**
  * Whether the store for attached files could not be read; `files` is then empty.
  */
@@ -8520,21 +8548,21 @@ filesUnavailable: boolean }
  * What a training material is to the player right now (schema 17). Nothing changes it by itself:
  * the player or, for the player, the Coach sets it.
  */
-export type TrainingMaterialStatus = 
+export type TrainingMaterialStatus =
 /**
  * The player works through it now.
  */
-"active" | 
+"active" |
 /**
  * The player has it and is not working through it.
  */
 "library" | "completed"
-export type TrainingMinutesSummary = { byArea: TrainingAreaMinutes[]; withoutAreaMinutes: number; totalMinutes: number; 
+export type TrainingMinutesSummary = { byArea: TrainingAreaMinutes[]; withoutAreaMinutes: number; totalMinutes: number;
 /**
  * Session notes in the range; ticked tasks are counted apart, so a week with only a
  * ticked task never reads as "1 session" beside an empty session list.
  */
-sessionCount: number; 
+sessionCount: number;
 /**
  * Ticked tasks with minutes in the range and no session note attached, which count toward
  * the minutes like a session (a task with an attached session counts through the session).
@@ -8548,31 +8576,31 @@ export type TrainingMode = "tactic" | "positional" | "mixed" | "preMoves" | "pie
 /**
  * A request for the next puzzle.
  */
-export type TrainingNextRequest = { source: TrainingSource; mode: TrainingMode; 
+export type TrainingNextRequest = { source: TrainingSource; mode: TrainingMode;
 /**
  * Puzzles the mistake queue skips.
  */
-excludeIds: number[]; difficulty: number | null; 
+excludeIds: number[]; difficulty: number | null;
 /**
  * Tactic mode only.
  */
-motif: string | null; 
+motif: string | null;
 /**
  * Mixed mode only, where it is required.
  */
-positionalPercentage: number | null; 
+positionalPercentage: number | null;
 /**
  * Pieceless mode only, where it is required.
  */
-pieces: number | null; 
+pieces: number | null;
 /**
  * Opening blunder mode only, where it is required: the opening's length in full moves.
  */
-openingMoves: number | null; 
+openingMoves: number | null;
 /**
  * Opening blunder mode only: the opening its puzzles come from; none for all openings.
  */
-opening: OpeningFilter | null; 
+opening: OpeningFilter | null;
 /**
  * The longest solution a training session asks for, in the server's count, which for every
  * mode but the opening blunder includes the move into the puzzle.
@@ -8582,7 +8610,7 @@ maxSolution: number | null }
  * An opening the website has opening blunder puzzles for. The catalogue's spellings of it are left
  * out: they also hold the names of its variations, which would find the opening instead.
  */
-export type TrainingOpening = { key: string; 
+export type TrainingOpening = { key: string;
 /**
  * English, as Studio names openings everywhere.
  */
@@ -8591,11 +8619,11 @@ name: string; count: number; popular: boolean; variations: OpeningVariation[] }
  * Which move of an opening was named as the blunder. `TrainingSubmission::decision_fen` is then the
  * position after that move, where the submitted line starts.
  */
-export type TrainingOpeningAnswer = { 
+export type TrainingOpeningAnswer = {
 /**
  * The half-move named, from 1; none only when the solution was asked for before any answer.
  */
-selectedPly: number | null; 
+selectedPly: number | null;
 /**
  * The position after the real blunder, which the verdict's solution is read from.
  */
@@ -8609,7 +8637,7 @@ export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFe
  */
 export type TrainingPuzzleType = "tactic" | "positional" | "preMoves" | "pieceless" | "openingBlunder" | "evaluation" | "conversion" | "resistance"
 export type TrainingReview = { id: string; periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null; createdAt: number; updatedAt: number }
-export type TrainingReviewAnswer = { question: string; answer: string; 
+export type TrainingReviewAnswer = { question: string; answer: string;
 /**
  * Who wrote the answer (area 3): the Coach's saved answer stays marked until the player
  * edits it. Absent in every review stored before, which reads as the player's.
@@ -8621,41 +8649,41 @@ export type TrainingReviewOfferFacts = { planExists: boolean; firstWeekday: numb
 export type TrainingReviewOfferFactsQuery = { weekStartDate: string; weekEndDate: string; monthStartDate: string; monthEndDate: string }
 export type TrainingReviewPeriodKind = "week" | "month"
 export type TrainingReviewQuestion = { id: string; text: string; sortOrder: number }
-export type TrainingReviewRatingLine = { label: string; value: number; 
+export type TrainingReviewRatingLine = { label: string; value: number;
 /**
  * Who entered the value (area 3); absent reads as the player's.
  */
 writer?: NotebookEntryWriter }
-export type TrainingRun = { id: number; status: RunStatus; origin: RunOrigin; sections: RunSection[]; totalMinutes: number; 
+export type TrainingRun = { id: number; status: RunStatus; origin: RunOrigin; sections: RunSection[]; totalMinutes: number;
 /**
  * Set for a run whose warm-up and cool-down end by time; null for one that plays every item.
  */
-warmupMinutes: number | null; cooldownMinutes: number; sectionIndex: number; 
+warmupMinutes: number | null; cooldownMinutes: number; sectionIndex: number;
 /**
  * The server does not count the exercises of a timer section; it stays 0 there.
  */
 exerciseIndex: number; results: RunResult[]; ratingsBefore: RunRatings | null; ratingsAfter: RunRatings | null; hasFeedback: boolean }
-export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; 
+export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string;
 /**
  * The activity of an entry Studio wrote by itself (#21); `None` for one logged by hand.
  */
-source: TrainingActivity | null; 
+source: TrainingActivity | null;
 /**
  * What an automatic entry was about: the two players of a game.
  */
-subject: string | null; 
+subject: string | null;
 /**
  * An automatic entry of ChessRiddle puzzles solved on the website or in the app.
  */
-solvedElsewhere: boolean; 
+solvedElsewhere: boolean;
 /**
  * How many exercises an automatic entry's session asked; a game has none.
  */
-exercises: number | null; 
+exercises: number | null;
 /**
  * The task of the same day this entry counts toward.
  */
-taskId: string | null; taskTitle: string | null; 
+taskId: string | null; taskTitle: string | null;
 /**
  * The Coach logged this session and the player has not changed it since (area 3).
  */
@@ -8674,19 +8702,19 @@ export type TrainingSettings = { difficulty: number; motif: string | null; showT
 export type TrainingSettingsChange = { settings: TrainingSettings; fields: TrainingSettingField[] }
 export type TrainingSide = "white" | "black"
 export type TrainingSource = "tactics" | "mistakes"
-export type TrainingSubmission = { puzzleId: number; source: TrainingSource; decisionFen: string; tree: TrainingTreeNode; elapsedMs: number; solutionShown: boolean; rated: boolean; idempotencyKey: string; motif: string | null; 
+export type TrainingSubmission = { puzzleId: number; source: TrainingSource; decisionFen: string; tree: TrainingTreeNode; elapsedMs: number; solutionShown: boolean; rated: boolean; idempotencyKey: string; motif: string | null;
 /**
  * The puzzle's type; a mixed puzzle is submitted only once it is classified.
  */
-kind: TrainingPuzzleType; 
+kind: TrainingPuzzleType;
 /**
  * The committed type guess of a mixed puzzle.
  */
-classifiedAs: TrainingPuzzleType | null; 
+classifiedAs: TrainingPuzzleType | null;
 /**
  * The answer's place in the opening; only an opening blunder has one, and always.
  */
-opening: TrainingOpeningAnswer | null; evaluationGuess: number | null; 
+opening: TrainingOpeningAnswer | null; evaluationGuess: number | null;
 /**
  * The interface language, such as `de-DE`: the verdict's explanation is asked for in it.
  */
@@ -8694,31 +8722,31 @@ language: string }
 /**
  * One task on one day.
  */
-export type TrainingTask = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; done: boolean; comment: string; 
+export type TrainingTask = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; done: boolean; comment: string;
 /**
  * The trainer whose sessions count toward this task (#21).
  */
-activity: TrainingActivity | null; 
+activity: TrainingActivity | null;
 /**
  * How many online games complete the task, however long they take; `None` goes by `minutes`.
  */
-games: number | null; 
+games: number | null;
 /**
  * The online games Studio logged toward this task.
  */
-loggedGames: number; 
+loggedGames: number;
 /**
  * The minutes of the log entries attached to this task; `None` without one.
  */
-loggedMinutes: number | null; 
+loggedMinutes: number | null;
 /**
  * The minutes the player says the ticked task took; `None` counts its planned ones.
  */
-doneMinutes: number | null; 
+doneMinutes: number | null;
 /**
  * The id the tasks of one repeat share; `None` for a single task.
  */
-seriesId: string | null; 
+seriesId: string | null;
 /**
  * The Coach wrote this task and the player has not changed it since (area 3).
  */
@@ -8730,94 +8758,98 @@ export type TrashItemId = string
 /**
  * Represents a UCI option definition.
  */
-export type UciOptionConfig = 
+export type UciOptionConfig =
 /**
  * The option of type `check` (a boolean).
  */
-{ type: "check"; value: { 
+{ type: "check"; value: {
 /**
  * The name of the option.
  */
-name: string; 
+name: string;
 /**
  * The default value of this `bool` property.
  */
-default: boolean | null } } | 
+default: boolean | null } } |
 /**
  * The option of type `spin` (a signed integer).
  */
-{ type: "spin"; value: { 
+{ type: "spin"; value: {
 /**
  * The name of the option.
  */
-name: string; 
+name: string;
 /**
  * The default value of this integer property.
  */
-default: bigint | null; 
+default: bigint | null;
 /**
  * The minimal value of this integer property.
  */
-min: bigint | null; 
+min: bigint | null;
 /**
  * The maximal value of this integer property.
  */
-max: bigint | null } } | 
+max: bigint | null } } |
 /**
  * The option of type `combo` (a list of strings).
  */
-{ type: "combo"; value: { 
+{ type: "combo"; value: {
 /**
  * The name of the option.
  */
-name: string; 
+name: string;
 /**
  * The default value for this list of strings.
  */
-default: string | null; 
+default: string | null;
 /**
  * The list of acceptable strings.
  */
-var: string[] } } | 
+var: string[] } } |
 /**
  * The option of type `button` (an action).
  */
-{ type: "button"; value: { 
+{ type: "button"; value: {
 /**
  * The name of the option.
  */
-name: string } } | 
+name: string } } |
 /**
  * The option of type `string` (a string, unsurprisingly).
  */
-{ type: "string"; value: { 
+{ type: "string"; value: {
 /**
  * The name of the option.
  */
-name: string; 
+name: string;
 /**
  * The default value of this string option.
  */
 default: string | null } }
-export type UnsavedGameInventory = { records: UnsavedGameRecord[]; skipped: UnsavedGameSkip[]; omitted: number }
+export type UnsavedGameInventory = { records: UnsavedGameRecord[]; skipped: UnsavedGameSkip[];
+/**
+ * Valid-named leaves beyond UNSAVED_GAME_LIST_MAX_ENTRIES, neither read nor returned.
+ */
+omitted: number }
 export type UnsavedGameRecord = { id: string; document: string }
 export type UnsavedGameSkip = { id: string; reason: string }
 /**
  * A file the player sees with its problem. It carries no capability, so nothing can select it.
  */
 export type UnusablePuzzleDatabase = { title: string; problem: PuzzleDatabaseProblem }
-export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; 
+export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[];
 /**
  * The lesson's board picture as it should be stored: `None` removes it. Required on the wire
  * (`deserialize_with` keeps serde from defaulting an absent `Option` to `None`), so an absent
  * field can never be read as "remove".
  */
-pictureId: string | null; 
+pictureId: string | null;
 /**
  * When to use a procedure as it should be stored: `None` on every other kind. Required on
  * the wire (`deserialize_with` keeps serde from defaulting an absent `Option` to `None`).
  */
-whenToUse: string | null; 
+whenToUse: string | null;
 /**
  * Lesson game origin as it should be stored. Required on the wire so a full-replace update
  * cannot silently drop an origin.
@@ -8825,18 +8857,18 @@ whenToUse: string | null;
 sourceId: string | null; contentId: string | null; rowNumberHint: number | null; originLabel: string | null; originWhite: string | null }
 export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; source: string | null; series: string | null; status: TrainingMaterialStatus | null }
 export type UpdateTrainingReviewInput = { id: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[] }
-export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string; 
+export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string;
 /**
  * A task of the same date (#21); `None` counts toward no task. Required: an edit sends the
  * task it keeps, so an omitted field never detaches the session.
  */
 taskId: string | null }
-export type UpdateTrainingTaskInput = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; 
+export type UpdateTrainingTaskInput = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null;
 /**
  * The trainer whose sessions count toward the task (#21). Required: an edit sends
  * the trainer it keeps, so an omitted field never clears it.
  */
-activity: TrainingActivity | null; 
+activity: TrainingActivity | null;
 /**
  * How many online games complete the task; only with the activity `OnlineGames`. Required, as
  * the activity is.
@@ -8844,7 +8876,7 @@ activity: TrainingActivity | null;
 games: number | null }
 export type VersionHistoryOverview = { pgnBytes: number; databaseBytes: number; removed: RemovedFileVersions[] }
 export type VersionKind = "pgn" | "database"
-export type VersionList = { 
+export type VersionList = {
 /**
  * Whether new versions are taken: always for PGN files, the per-database switch otherwise.
  */
@@ -8852,11 +8884,11 @@ enabled: boolean; versions: FileVersion[] }
 /**
  * Why a version was taken.
  */
-export type VersionReason = 
+export type VersionReason =
 /**
  * Taken automatically before Studio changed the file.
  */
-"edit" | 
+"edit" |
 /**
  * Taken before a restore replaced the file, so the restore can be undone.
  */
@@ -8864,7 +8896,7 @@ export type VersionReason =
 /**
  * Whose versions a command means.
  */
-export type VersionSource = { kind: "file"; file: FileWorkspaceHandle } | { kind: "database"; file: DatabaseHandle } | 
+export type VersionSource = { kind: "file"; file: FileWorkspaceHandle } | { kind: "database"; file: DatabaseHandle } |
 /**
  * A file that no longer exists, named by the bucket id Settings listed.
  */
@@ -8877,29 +8909,29 @@ export type VoiceClip = { file: string; gapAfterMs: number }
  * What a voice input session reports; the renderer drops events of other session ids.
  */
 export type VoiceInput = { sessionId: string; kind: VoiceInputKind }
-export type VoiceInputError = 
+export type VoiceInputError =
 /**
  * Only silence was recorded, or nothing could be made of it.
  */
-"nothingHeard" | "noMicrophone" | 
+"nothingHeard" | "noMicrophone" |
 /**
  * The system does not let Studio use the microphone.
  */
 "permissionDenied" | "recognizerMissing" | "helperFailed"
-export type VoiceInputKind = 
+export type VoiceInputKind =
 /**
  * How loud the last tenth of a second was, 0.0 to 1.0, while recording.
  */
-{ type: "level"; level: number } | 
+{ type: "level"; level: number } |
 /**
  * The recording ended and is being written down.
  */
-{ type: "recognizing" } | 
+{ type: "recognizing" } |
 /**
  * The session ended; every session ends exactly once.
  */
 { type: "ended"; outcome: VoiceInputOutcome }
-export type VoiceInputOutcome = 
+export type VoiceInputOutcome =
 /**
  * What was said; never empty.
  */
@@ -8907,7 +8939,7 @@ export type VoiceInputOutcome =
 /**
  * A voice input session as the renderer starts it.
  */
-export type VoiceInputStart = { sessionId: string; helper: SpeechArtefact; 
+export type VoiceInputStart = { sessionId: string; helper: SpeechArtefact;
 /**
  * The helper version the verified catalog names; the helper must report exactly this.
  */
@@ -8915,7 +8947,7 @@ helperVersion: string; recognizer: SpeechArtefact }
 /**
  * An attempt that runs now, for a view that was opened after it had started.
  */
-export type WaitingSignIn = { attempt: string; 
+export type WaitingSignIn = { attempt: string;
 /**
  * The link for the browser; `None` until the sign-in has made it.
  */
@@ -8924,7 +8956,26 @@ url: string | null }
  * The website's pages Studio opens in the browser.
  */
 export type WebsitePage = { page: "home" } | { page: "upgrade" } | { page: "trainingPlans" } | { page: "trainingPlan"; planId: string }
-export type WorkPhase = "searchIndex" | "preparing" | "cleaning"
+/**
+ * What a running job is doing when that differs from its usual work, so the renderer can say
+ * why it waits (f-20261209-05). Shared by the progress store and `ConvertProgress`.
+ */
+export type WorkPhase =
+/**
+ * Building a database's search index: a search waits for it before it scans, a conversion
+ * builds it after its games are committed.
+ */
+"searchIndex" |
+/**
+ * Copying or unpacking a native database into a private staging folder before its games are
+ * read. Ends at the next frame without a phase.
+ */
+"preparing" |
+/**
+ * Removing duplicates: from a merged database after its games are in (with its unusable
+ * games), or from an existing one.
+ */
+"cleaning"
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }
 export type WorkspaceEntryKind = "file" | "directory"
@@ -8941,7 +8992,7 @@ export type WorkspaceSessionReadEntry = { key: string; state: WorkspaceSessionLe
 export type WorkspaceTrashItem = { item: TrashItemId; kind: WorkspaceEntryKind | null; name: string; originalFolder: string; trashedSeconds: bigint; category: ErrorCategory | null }
 export type WorkspaceTrashPage = { items: WorkspaceTrashItem[]; olderCount: bigint; cursor: TrashCursor | null }
 export type WorkspaceUnread = { name: string; kind: WorkspaceEntryKind | null; category: ErrorCategory; parent: FileWorkspaceHandle | null }
-export type WriteExpectation = { kind: "game"; stamp: string } | 
+export type WriteExpectation = { kind: "game"; stamp: string } |
 /**
  * The game's text alone cannot tell byte-identical games apart, so this also pins the file.
  */

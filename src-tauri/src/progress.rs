@@ -97,20 +97,19 @@ pub enum ProgressState {
     Cancelled,
 }
 
-// What a running job is doing when that differs from its usual work, so the renderer can say
-// why it waits (f-20261209-05). Shared by the progress store and `ConvertProgress`. Plain
-// comments: Specta copies doc comments into the bindings with trailing spaces.
+/// What a running job is doing when that differs from its usual work, so the renderer can say
+/// why it waits (f-20261209-05). Shared by the progress store and `ConvertProgress`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkPhase {
-    // Building a database's search index: a search waits for it before it scans, a conversion
-    // builds it after its games are committed.
+    /// Building a database's search index: a search waits for it before it scans, a conversion
+    /// builds it after its games are committed.
     SearchIndex,
-    // Copying or unpacking a native database into a private staging folder before its games are
-    // read. Ends at the next frame without a phase.
+    /// Copying or unpacking a native database into a private staging folder before its games are
+    /// read. Ends at the next frame without a phase.
     Preparing,
-    // Removing duplicates: from a merged database after its games are in (with its unusable
-    // games), or from an existing one.
+    /// Removing duplicates: from a merged database after its games are in (with its unusable
+    /// games), or from an existing one.
     Cleaning,
 }
 

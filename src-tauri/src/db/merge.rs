@@ -39,15 +39,14 @@ pub(super) fn merge_outdated(recorded: Option<&str>) -> bool {
 /// What a merge reads and what it writes into the target's `Info`.
 #[derive(Debug, Deserialize, Type)]
 pub struct MergeSources {
-    // Plain comments: Specta copies doc comments into the bindings with trailing spaces.
-    // Copied first; its games and players keep their rows where copies meet.
+    /// Copied first; its games and players keep their rows where copies meet.
     pub base: DatabaseHandle,
-    // Added in order; then every copy of one game is merged into one and unusable games are
-    // dropped (the same-game rule).
+    /// Added in order; then every copy of one game is merged into one and unusable games are
+    /// dropped (the same-game rule).
     pub sources: Vec<DatabaseHandle>,
     pub title: String,
     pub description: Option<String>,
-    // Catalog title → release, written as `Info.CatalogSources` when given.
+    /// Catalog title → release, written as `Info.CatalogSources` when given.
     pub catalog_sources: Option<BTreeMap<String, String>>,
 }
 

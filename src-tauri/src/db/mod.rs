@@ -1997,19 +1997,18 @@ pub struct DatabaseInfo {
     storage_size: String,
     filename: String,
     indexed: bool,
-    // The catalog release a downloaded catalog database was converted from (`Info` row
-    // `CatalogRelease`, `YYYY-MM`); absent for every other database and for older catalog files.
-    // A plain comment: Specta would copy a doc comment into the bindings with trailing spaces.
+    /// The catalog release a downloaded catalog database was converted from (`Info` row
+    /// `CatalogRelease`, `YYYY-MM`); absent for every other database and for older catalog files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     catalog_release: Option<String>,
-    // The catalog databases a merged database was built from, catalog title → release (`Info`
-    // row `CatalogSources`, JSON); absent for every other database and when the row is malformed.
+    /// The catalog databases a merged database was built from, catalog title → release (`Info`
+    /// row `CatalogSources`, JSON); absent for every other database and when the row is malformed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     catalog_sources: Option<std::collections::BTreeMap<String, String>>,
-    // Whether an older merge rule built this merged database (`Info` row `MergeRule`), so that a
-    // rebuild from the same sources comes out better; absent whenever `catalog_sources` is.
+    /// Whether an older merge rule built this merged database (`Info` row `MergeRule`), so that a
+    /// rebuild from the same sources comes out better; absent whenever `catalog_sources` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     merge_outdated: Option<bool>,

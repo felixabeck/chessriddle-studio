@@ -1298,6 +1298,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let rendered = specta_builder
             .export_str(Typescript::default().bigint(BigIntExportBehavior::BigInt))
             .map_err(|error| format!("failed to render TypeScript bindings: {error}"))?;
+        // Specta leaves spaces at line ends around doc comments, which `git diff --check` refuses.
+        let rendered: String = rendered
+            .lines()
+            .flat_map(|line| [line.trim_end(), "\n"])
+            .collect();
         // `atomic_replace` refuses a parent path with `..`, so resolve the repository root here.
         let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
