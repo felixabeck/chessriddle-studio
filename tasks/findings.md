@@ -47077,7 +47077,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### Studio opens no window at the next start while the network folder of an interrupted move hangs
 
-* **ID:** f-20270102-58 · **Status:** open · **Area:** app-startup · **Root:** folder-switch-journal-recovery · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270102-58 · **Status:** handled · **Area:** app-startup · **Root:** folder-switch-journal-recovery · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/main.rs:1587` (`setup`), `src-tauri/src/infra/path_authority/folder_switch.rs:2246` (`recover_folder_switch_journals`)
@@ -47088,6 +47088,9 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Proof:** In `src-tauri/src/infra/path_authority/folder_switch_tests.rs` with a hanging check as in `src-tauri/src/infra/path_authority/section_tests.rs`: recovery of a copy journal returns within the (shortened) limit, the active folder resolves and the journal is gone; a rename journal returns and is unresolved. Today it does not ask at all, so the test is red.
 * **Root evidence:** `recover_folder_switch_journals` in `src-tauri/src/infra/path_authority/folder_switch.rs` settles an interrupted move at the next start and is the function all three entries change.
 * **Repair order:** After the rules for deleting.
+* **Done (2027-01-02):** Recovery asks the folders of all journals at once, for at most 10 s, before it opens any of them. A folder that does not answer counts as one that cannot be opened: a copy or a committed move drops its journal, an uncommitted rename stays blocked, and the window opens.
+* **Proof:** `recovery_does_not_wait_for_a_folder_that_does_not_answer`, four cases. Not tried with a real hanging mount.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"aa74c30419458c3fc9e259ca5e8e1def9bdb11f2cea73d0571ea1da21d9b1128","header_sha256":"f59863a42d338b67393cc252603fa8ae85d1defcde29ec86f26698e3f30d748c","header_status":"handled","input_sha256":"69e1130d81f4acb30e31f88ec7ec1bd17df153fde969fcb5afef96f28c2f5a36","kind":"mutation-receipt","operation":"14cd8b231f2441abbde637d7f550a90f81af936e5c3a703681416464388a750d","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-58"],"target":"f-20270102-58","v":1} -->
 
 ### Finishing a folder move freezes all files of Studio if any remembered file lies on a dead network drive
 
