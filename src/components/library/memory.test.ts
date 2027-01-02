@@ -2,7 +2,10 @@ import { createStore } from "jotai";
 import { beforeEach, expect, test, vi } from "vitest";
 
 // An invalid stored value is logged, which needs the native side.
-vi.mock("@tauri-apps/plugin-log", () => ({ warn: vi.fn(), error: vi.fn() }));
+vi.mock("@/platform/native", async (original) => ({
+    ...(await original<typeof import("@/platform/native")>()),
+    warn: vi.fn(),
+}));
 
 beforeEach(() => {
     vi.resetModules();
