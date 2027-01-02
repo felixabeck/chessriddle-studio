@@ -47381,7 +47381,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### The daily mutation run finds 14 changes to the tab storage and workspace code that no test notices
 
-* **ID:** f-20270102-76 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270102-76 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 1683b49f-937b-4926-873f-4fe1e01c2fe4
 * **Impact class:** tooling
 * **CI run:** 53277398590
@@ -47392,3 +47392,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Failure scenario:** The job stays red and every code push from every session is refused until a handled finding cites the run.
 * **Fix direction:** A test for each survivor that changes behaviour; simpler code where the changed part has no effect.
 * **Proof:** `pnpm mutation:frontend` for the package, or Stryker limited to the named lines, leaves no survivor.
+* **Closed:** 2027-01-02, commit c062136e2. Tests for the flush deadline of a copied tree and of a repeated write, for another tab's flush after a compression, for a flush that comes due for the tree being compressed, and for a state that is no record. Simpler code where a check had no effect (`failureKind`, `discardUnreadable`, `validateForFlush`, `parseStoredWorkspaceStrict`). One text that is never compared is excluded with a reason (`treeChange`).
+* **Proven:** Stryker limited to the changed functions, with the 452 tests of `tabStorage*.test.ts` and `workspace.test.ts`: 133 mutants killed, two survived, and none of the 14 is left. The two, both on line 948, are not among the 14: the full daily run, which has more tests, reported none there. The whole package was not run again; the next daily run does that.
+* **Review:** correctness, root-cause, persisted-state and tests as read-only Claude Opus reviewers without family separation, because agy's quota was used up.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"af50374c317d718024a26d0984ac49d566a6928965c187a649c10e43da1ce9e4","header_sha256":"006e7c8a7be9ca1dbb0c329e168c2ddb511288be2ef1c163e21b15b40e3c3ac1","header_status":"handled","input_sha256":"cdaa6bb4506b80d9edefe68b710da89ddaaf801e82c4cb85abe36de51c9e8d8e","kind":"mutation-receipt","operation":"e537b5a42c87dcf00c3864f4ecbf8ebc8e19d4fab838756c44838f9e611d80c7","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-76"],"target":"f-20270102-76","v":1} -->
