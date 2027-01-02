@@ -18,6 +18,7 @@ import { reportPersistError } from "../persistError";
 import { removeFileFreshness } from "../fileFreshness";
 import { initializeRendererState } from "./rendererState";
 import { disposeTabAtoms } from "./tabFamilies";
+import { afterTabPanelGone } from "../shownTabPanels";
 
 let initialWorkspace: Workspace | undefined;
 let startedFresh = false;
@@ -158,8 +159,15 @@ export const activeTabAtom = atom(
 /** Transient close intent shared with async listeners; never persisted. */
 export const closingTabsAtom = atom<Set<string>>(new Set<string>());
 
-/** Reclaims per-tab state after workspace metadata stops owning it. */
+/**
+ * Reclaims per-tab state after workspace metadata stops owning it, once the tab's panel has left
+ * the screen. A reload before that loses nothing: the commit recorded the tree's pending removal.
+ */
 export function reclaimTabLocalState(tabId: string, treeKey = tabId) {
+    afterTabPanelGone(tabId, () => reclaimNow(tabId, treeKey));
+}
+
+function reclaimNow(tabId: string, treeKey: string) {
     removeFileFreshness(tabId);
     let cleanupError: unknown;
     try {
@@ -177,7 +185,7 @@ export function reclaimTabLocalState(tabId: string, treeKey = tabId) {
     }
 }
 
-/** Commits tab metadata, then attempts every tab-local cleanup category. */
+/** Commits tab metadata, then has every tab-local cleanup category attempted. */
 export const closeWorkspaceTabAtom = atom(null, (get, set, tabId: string) => {
     const workspace = get(workspaceAtom);
     const index = workspace.tabs.findIndex((tab) => tab.value === tabId);

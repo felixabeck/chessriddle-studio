@@ -1,10 +1,11 @@
 import { CatchBoundary, type ErrorComponentProps } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
-import { useContext } from "react";
+import { useContext, useLayoutEffect, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { mistakePracticeFamily } from "@/state/atoms";
 import { useTabAtom, WorkspaceTabScope } from "@/state/tabScope";
 import { useAnalysisTabLayoutKind } from "@/state/boardLayoutKind";
+import { holdTabPanel } from "@/state/shownTabPanels";
 import BoardTabLayout from "./BoardTabLayout";
 import { getTabTreeKey, isRepertoireTab, type Tab } from "@/utils/tabs";
 import { isTreelessTrainer } from "@/state/workspaceTypes";
@@ -38,13 +39,7 @@ export default function BoardsPage() {
     <div className={classes.tabsContainer}>
       <TimedRunOwner />
       {tab && (
-        <div
-          key={tab.value}
-          role="tabpanel"
-          id={boardTabPanelId(tab.value)}
-          aria-labelledby={boardTabId(tab.value)}
-          className={classes.panel}
-        >
+        <TabPanel key={tab.value} tabId={tab.value}>
           {/* A crash stays in its tab: the others stay usable, and their running work goes on. */}
           <CatchBoundary
             getResetKey={() => tab.type}
@@ -53,8 +48,23 @@ export default function BoardsPage() {
           >
             <TabSwitch tab={tab} closeTab={(tabId) => void closeTab(tabId)} />
           </CatchBoundary>
-        </div>
+        </TabPanel>
       )}
+    </div>
+  );
+}
+
+/** The shown tab's panel. A closed tab's state is given back only once its panel is gone. */
+function TabPanel({ tabId, children }: { tabId: string; children: ReactNode }) {
+  useLayoutEffect(() => holdTabPanel(tabId), [tabId]);
+  return (
+    <div
+      role="tabpanel"
+      id={boardTabPanelId(tabId)}
+      aria-labelledby={boardTabId(tabId)}
+      className={classes.panel}
+    >
+      {children}
     </div>
   );
 }

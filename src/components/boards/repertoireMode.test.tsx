@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import i18n from "@/i18n";
-import { setFileFreshness } from "@/state/fileFreshness";
+import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import { tabStorage } from "@/state/store/tabStorage";
 import type { Tab } from "@/state/workspaceTypes";
@@ -70,6 +70,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   closeTreeStore(TAB);
+  removeFileFreshness(TAB);
   tabStorage.remove(TAB);
   vi.restoreAllMocks();
 });

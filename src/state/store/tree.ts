@@ -55,7 +55,6 @@ import {
     replayScoresheetMoves,
     settleScoresheetUserMove,
 } from "@/utils/scoresheet";
-import { removeFileFreshness } from "@/state/fileFreshness";
 import { shownNode, shownTrialNode } from "./shownTree";
 import { nextOpenVariation, type OpenVariationCheck } from "@/state/openVariations";
 import {
@@ -669,6 +668,10 @@ const CLOSED_TREE_STORAGE: PersistStorage<PersistedTreeStoreState> = {
     removeItem: () => {},
 };
 
+/**
+ * Ends a closed tab's tree store and its report owners. What the tab's panel reads (file freshness,
+ * scoresheet photos, the stored tree) is given back by `reclaimTabLocalState`.
+ */
 export function closeTreeStore(tab: string): void {
     const closing = closingReportOwners.get(tab);
     const activeOwner = reportOwners.get(tab);
@@ -682,8 +685,6 @@ export function closeTreeStore(tab: string): void {
     });
     treeStores.delete(tab);
     reportOwners.delete(tab);
-    removeFileFreshness(tab);
-    notifyScoresheetReviewEnded(tab);
     const ownersToNotify = new Set<object>();
     if (activeOwner) ownersToNotify.add(activeOwner);
     if (closing?.previous) ownersToNotify.add(closing.previous);

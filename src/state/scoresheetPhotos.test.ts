@@ -112,7 +112,7 @@ test("notifies subscribers on set and clear, and removes unsaved photos and stor
     unsubscribe();
 });
 
-test("removes unsaved photos and store error when another game is installed, start FEN changes, or store closes", () => {
+test("removes unsaved photos and store error when another game is installed, start FEN changes, or tab closes", () => {
     const id = crypto.randomUUID();
     const store = createTreeStore(id, { ...defaultTree(), scoresheetReview: {} });
 
@@ -138,6 +138,7 @@ test("removes unsaved photos and store error when another game is installed, sta
 
     setUnsavedScoresheetPhotos(id, [PHOTO_A], "photoStorage");
     closeTreeStore(id);
+    disposeTabAtoms(id);
     expect(getUnsavedScoresheetPhotos(id)).toEqual([]);
 });
 
