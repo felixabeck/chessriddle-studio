@@ -4314,6 +4314,7 @@
     "Tab.Storage.OpenTooLarge": "この対局は大きすぎてタブで開けません。1 つのタブに入るのは変化を含めて最大 {{positions}} 局面です。",
     "Tab.Storage.OpenTooLong": "この対局は長すぎてタブで開けません。1 つのタブに入るのは最大 {{moves}} 手（{{halfMoves}} 半手）です。",
     "Tab.Storage.Rejected": "この対局を保存できませんでした。セッション保存領域が書き込みを拒否しました。",
+    "Tab.Storage.SaveFull": "この対局への最後の変更はまだ保存されていません。開いているタブの保存領域がいっぱいです。対局を保存するか、ほかのタブを閉じてください。",
     "Tab.Storage.SaveTooLarge": "この対局を保存できませんでした。1 つのタブの上限である {{positions}} 局面（変化を含む）を超えています。",
     "Tab.Storage.SaveTooLong": "この対局を保存できませんでした。1 つのタブの上限である {{moves}} 手（{{halfMoves}} 半手）を超えています。",
     "Tab.Storage.Unfit": "この対局を保存できませんでした。タブの保存領域に収まらなくなりました。",

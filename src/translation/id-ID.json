@@ -4314,6 +4314,7 @@
     "Tab.Storage.OpenTooLarge": "Partai ini terlalu besar untuk dibuka di tab: satu tab memuat paling banyak {{positions}} posisi termasuk variasi.",
     "Tab.Storage.OpenTooLong": "Partai ini terlalu panjang untuk dibuka di tab: satu tab memuat paling banyak {{moves}} langkah ({{halfMoves}} setengah langkah).",
     "Tab.Storage.Rejected": "Partai ini tidak dapat disimpan. Penyimpanan sesi menolak penulisan.",
+    "Tab.Storage.SaveFull": "Perubahan terakhir Anda pada partai ini belum tersimpan: penyimpanan untuk tab yang terbuka penuh. Simpan partai atau tutup tab lain.",
     "Tab.Storage.SaveTooLarge": "Partai ini tidak dapat disimpan: isinya lebih dari {{positions}} posisi termasuk variasi, batas maksimum satu tab.",
     "Tab.Storage.SaveTooLong": "Partai ini tidak dapat disimpan: panjangnya lebih dari {{moves}} langkah ({{halfMoves}} setengah langkah), batas maksimum satu tab.",
     "Tab.Storage.Unfit": "Partai ini tidak dapat disimpan: partai tidak lagi muat dalam penyimpanan tab.",

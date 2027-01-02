@@ -4648,6 +4648,7 @@
     "Tab.Storage.OpenTooLarge": "Esta partida é demasiado grande para abrir num separador: um separador comporta no máximo {{positions}} posições, incluindo variantes.",
     "Tab.Storage.OpenTooLong": "Esta partida é demasiado longa para abrir num separador: um separador comporta no máximo {{moves}} lances ({{halfMoves}} meios-lances).",
     "Tab.Storage.Rejected": "Não foi possível guardar esta partida. O armazenamento de sessão rejeitou a escrita.",
+    "Tab.Storage.SaveFull": "As suas últimas alterações a esta partida ainda não estão guardadas: o armazenamento dos separadores abertos está cheio. Guarde a partida ou feche outros separadores.",
     "Tab.Storage.SaveTooLarge": "Não foi possível guardar esta partida: tem mais de {{positions}} posições, incluindo variantes, o máximo que um separador comporta.",
     "Tab.Storage.SaveTooLong": "Não foi possível guardar esta partida: tem mais de {{moves}} lances ({{halfMoves}} meios-lances), o máximo que um separador comporta.",
     "Tab.Storage.Unfit": "Não foi possível guardar esta partida: já não cabe no armazenamento do separador.",

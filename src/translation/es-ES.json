@@ -4648,6 +4648,7 @@
     "Tab.Storage.OpenTooLarge": "Esta partida es demasiado grande para abrirla en una pestaña: una pestaña admite como máximo {{positions}} posiciones, variantes incluidas.",
     "Tab.Storage.OpenTooLong": "Esta partida es demasiado larga para abrirla en una pestaña: una pestaña admite como máximo {{moves}} jugadas ({{halfMoves}} medias jugadas).",
     "Tab.Storage.Rejected": "No se pudo guardar esta partida. El almacenamiento de sesión rechazó la escritura.",
+    "Tab.Storage.SaveFull": "Tus últimos cambios en esta partida aún no están guardados: el almacenamiento de las pestañas abiertas está lleno. Guarda la partida o cierra otras pestañas.",
     "Tab.Storage.SaveTooLarge": "No se pudo guardar esta partida: supera las {{positions}} posiciones, variantes incluidas, el máximo que admite una pestaña.",
     "Tab.Storage.SaveTooLong": "No se pudo guardar esta partida: supera las {{moves}} jugadas ({{halfMoves}} medias jugadas), el máximo que admite una pestaña.",
     "Tab.Storage.Unfit": "No se pudo guardar esta partida: ya no cabe en el almacenamiento de la pestaña.",

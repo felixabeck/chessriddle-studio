@@ -474,7 +474,12 @@ type FailedWrite = {
     category: string;
     attempts: number;
     timer: ReturnType<typeof setTimeout> | null;
+    /** When `timer` fires. */
+    dueAt: number;
 };
+
+/** A native write waiting for its delay. */
+type WaitingWrite = { timer: ReturnType<typeof setTimeout>; dueAt: number };
 
 type TreeSubscription = {
     treeKey: string;
@@ -497,7 +502,7 @@ export type WorkspaceSessionMirrorDeps = {
 
 export class WorkspaceSessionMirror {
     private readonly lanes = new Map<string, Lane>();
-    private readonly writeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    private readonly writeTimers = new Map<string, WaitingWrite>();
     private readonly writeQueued = new Map<string, number>();
     private readonly durableValues = new Map<string, string>();
     private readonly presentDiskLeafNames = new Set<string>();
@@ -577,7 +582,9 @@ export class WorkspaceSessionMirror {
             this.knownOwnedTreeKeys.add(treeKey);
             const sub = this.treeSubs.get(tab.value);
             const immediate = !this.durableValues.has(treeKey) || !!sub?.commitImmediately;
-            if (sub) sub.commitImmediately = false;
+            // A committed tree can be older than the edit that set the flag: keep it until the
+            // newest one is stored.
+            if (sub && !tabStorage.hasPendingOrFailedWrite(treeKey)) sub.commitImmediately = false;
             this.scheduleWrite(treeKey, immediate);
         });
         this.unsubscribeTreeStoreCreated = this.onTreeStoreCreated((tabId, store) => {
@@ -702,11 +709,7 @@ export class WorkspaceSessionMirror {
             ) {
                 this.enqueueWrite(PAGE_TABS_LEAF_KEY);
             }
-            for (const [key, timer] of [...this.writeTimers]) {
-                clearTimeout(timer);
-                this.writeTimers.delete(key);
-                this.enqueueWrite(key);
-            }
+            this.enqueueWaitingWrites();
             this.startEligibleRemovals(true);
         }
 
@@ -723,11 +726,7 @@ export class WorkspaceSessionMirror {
             if (!completed) return { finished: false };
 
             if (!this.paused && !this.storeUnavailable && this.writeTimers.size > 0) {
-                for (const [key, t] of [...this.writeTimers]) {
-                    clearTimeout(t);
-                    this.writeTimers.delete(key);
-                    this.enqueueWrite(key);
-                }
+                this.enqueueWaitingWrites();
                 continue;
             }
             const anyOutstanding = [...this.lanes.values()].some((lane) => lane.outstanding > 0);
@@ -897,13 +896,20 @@ export class WorkspaceSessionMirror {
     }
 
     private clearWriteTimer(key: string): void {
-        const timer = this.writeTimers.get(key);
-        if (timer) clearTimeout(timer);
+        const waiting = this.writeTimers.get(key);
+        if (waiting) clearTimeout(waiting.timer);
         this.writeTimers.delete(key);
     }
 
+    private enqueueWaitingWrites(): void {
+        for (const key of [...this.writeTimers.keys()]) {
+            this.clearWriteTimer(key);
+            this.enqueueWrite(key);
+        }
+    }
+
     private cancelWrites(): void {
-        for (const timer of this.writeTimers.values()) clearTimeout(timer);
+        for (const { timer } of this.writeTimers.values()) clearTimeout(timer);
         this.writeTimers.clear();
         for (const key of [...this.failedWrites.keys()]) this.forgetFailedWrite(key);
     }
@@ -920,17 +926,29 @@ export class WorkspaceSessionMirror {
         this.failedWrites.delete(key);
     }
 
+    /**
+     * A key's waiting write or retry keeps the earlier of its due times: a further change never
+     * postpones it, so changes in quick succession cannot keep the disk copy behind.
+     */
     private scheduleWrite(key: string, immediate: boolean): void {
         if (!this.started || this.storeUnavailable || this.paused) return;
-        this.clearWriteTimer(key);
+        const now = performance.now();
+        const failed = this.failedWrites.get(key);
+        const retryAt = failed?.timer ? failed.dueAt : Infinity;
+        const dueAt = Math.min(now + (immediate ? 0 : WORKSPACE_SESSION_WRITE_DELAY_MS), retryAt);
         this.clearWriteRetry(key);
-        const delay = immediate ? 0 : WORKSPACE_SESSION_WRITE_DELAY_MS;
-        const timer = setTimeout(() => {
-            this.writeTimers.delete(key);
-            if (!this.started) return;
-            this.enqueueWrite(key);
-        }, delay);
-        this.writeTimers.set(key, timer);
+        const waiting = this.writeTimers.get(key);
+        if (waiting && waiting.dueAt <= dueAt) return;
+        this.clearWriteTimer(key);
+        const timer = setTimeout(
+            () => {
+                this.writeTimers.delete(key);
+                if (!this.started) return;
+                this.enqueueWrite(key);
+            },
+            Math.max(0, dueAt - now),
+        );
+        this.writeTimers.set(key, { timer, dueAt });
     }
 
     private enqueueWrite(key: string): void {
@@ -1108,6 +1126,7 @@ export class WorkspaceSessionMirror {
             category,
             attempts: (previous?.attempts ?? 0) + 1,
             timer: null,
+            dueAt: 0,
         };
         this.failedWrites.set(key, failed);
         if (!alreadyTold) this.deps.notify(i18n.t("WorkspaceSession.WriteFailed", { category }));
@@ -1116,10 +1135,12 @@ export class WorkspaceSessionMirror {
         // While paused nothing is written; `resume` rewrites every key.
         if (category === "resource-limit" || this.paused || this.storeUnavailable) return;
         if (this.writeTimers.has(key) || this.writeQueued.has(key)) return;
+        const delay = retryDelay(failed.attempts);
+        failed.dueAt = performance.now() + delay;
         failed.timer = setTimeout(() => {
             failed.timer = null;
             this.enqueueWrite(key);
-        }, retryDelay(failed.attempts));
+        }, delay);
     }
 
     private cancelRemoval(key: string): void {

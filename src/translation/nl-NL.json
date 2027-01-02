@@ -4481,6 +4481,7 @@
     "Tab.Storage.OpenTooLarge": "Deze partij is te groot om in een tabblad te openen: een tabblad bevat maximaal {{positions}} stellingen, inclusief varianten.",
     "Tab.Storage.OpenTooLong": "Deze partij is te lang om in een tabblad te openen: een tabblad bevat maximaal {{moves}} zetten ({{halfMoves}} halve zetten).",
     "Tab.Storage.Rejected": "Kan deze partij niet opslaan. De sessieopslag weigerde de schrijfbewerking.",
+    "Tab.Storage.SaveFull": "Je laatste wijzigingen in deze partij zijn nog niet opgeslagen: de opslag voor open tabbladen is vol. Sla de partij op of sluit andere tabbladen.",
     "Tab.Storage.SaveTooLarge": "Kan deze partij niet opslaan: ze heeft meer dan {{positions}} stellingen, inclusief varianten, het maximum voor een tabblad.",
     "Tab.Storage.SaveTooLong": "Kan deze partij niet opslaan: ze is langer dan {{moves}} zetten ({{halfMoves}} halve zetten), het maximum voor een tabblad.",
     "Tab.Storage.Unfit": "Kan deze partij niet opslaan: ze past niet meer in de opslag van het tabblad.",

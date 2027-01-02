@@ -4481,6 +4481,7 @@
     "Tab.Storage.OpenTooLarge": "Bu oyun bir sekmede açılamayacak kadar büyük: bir sekme varyantlar dahil en fazla {{positions}} konum alır.",
     "Tab.Storage.OpenTooLong": "Bu oyun bir sekmede açılamayacak kadar uzun: bir sekme en fazla {{moves}} hamle ({{halfMoves}} yarı hamle) alır.",
     "Tab.Storage.Rejected": "Bu oyun kaydedilemedi. Oturum depolaması yazma işlemini reddetti.",
+    "Tab.Storage.SaveFull": "Bu oyundaki son değişiklikleriniz henüz saklanmadı: açık sekmelerin depolama alanı dolu. Oyunu kaydedin veya diğer sekmeleri kapatın.",
     "Tab.Storage.SaveTooLarge": "Bu oyun kaydedilemedi: bir sekmenin varyantlar dahil alabileceği en fazla {{positions}} konumdan daha fazlasını içeriyor.",
     "Tab.Storage.SaveTooLong": "Bu oyun kaydedilemedi: bir sekmenin alabileceği en fazla {{moves}} hamleden ({{halfMoves}} yarı hamle) daha uzun.",
     "Tab.Storage.Unfit": "Bu oyun kaydedilemedi: artık sekme depolamasına sığmıyor.",

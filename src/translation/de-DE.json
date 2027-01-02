@@ -4481,6 +4481,7 @@
     "Tab.Storage.OpenTooLarge": "Diese Partie ist zu groß für einen Tab: Ein Tab fasst höchstens {{positions}} Stellungen einschließlich Varianten.",
     "Tab.Storage.OpenTooLong": "Diese Partie ist zu lang für einen Tab: Ein Tab fasst höchstens {{moves}} Züge ({{halfMoves}} Halbzüge).",
     "Tab.Storage.Rejected": "Diese Partie konnte nicht gespeichert werden. Der Sitzungsspeicher hat das Schreiben abgelehnt.",
+    "Tab.Storage.SaveFull": "Deine letzten Änderungen an dieser Partie sind noch nicht gesichert: Der Speicher für offene Tabs ist voll. Speichere die Partie oder schließe andere Tabs.",
     "Tab.Storage.SaveTooLarge": "Diese Partie konnte nicht gespeichert werden: Sie hat mehr als {{positions}} Stellungen einschließlich Varianten. Mehr fasst ein Tab nicht.",
     "Tab.Storage.SaveTooLong": "Diese Partie konnte nicht gespeichert werden: Sie ist länger als {{moves}} Züge ({{halfMoves}} Halbzüge). Mehr fasst ein Tab nicht.",
     "Tab.Storage.Unfit": "Diese Partie konnte nicht gespeichert werden: Sie passt nicht mehr in den Speicher des Tabs.",

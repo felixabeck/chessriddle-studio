@@ -4815,6 +4815,7 @@
     "Tab.Storage.OpenTooLarge": "Ta partia jest zbyt duża, aby otworzyć ją w karcie. Limit karty: {{positions}} pozycji łącznie z wariantami.",
     "Tab.Storage.OpenTooLong": "Ta partia jest zbyt długa, aby otworzyć ją w karcie. Limit karty: {{moves}} ruchów ({{halfMoves}} półruchów).",
     "Tab.Storage.Rejected": "Nie udało się zapisać tej partii. Pamięć sesji odrzuciła zapis.",
+    "Tab.Storage.SaveFull": "Ostatnie zmiany w tej partii nie są jeszcze zapisane: pamięć otwartych kart jest pełna. Zapisz partię lub zamknij inne karty.",
     "Tab.Storage.SaveTooLarge": "Nie udało się zapisać tej partii: jest za duża. Limit karty: {{positions}} pozycji łącznie z wariantami.",
     "Tab.Storage.SaveTooLong": "Nie udało się zapisać tej partii: jest za długa. Limit karty: {{moves}} ruchów ({{halfMoves}} półruchów).",
     "Tab.Storage.Unfit": "Nie udało się zapisać tej partii: nie mieści się już w pamięci karty.",

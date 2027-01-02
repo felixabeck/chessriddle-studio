@@ -4481,6 +4481,7 @@
     "Tab.Storage.OpenTooLarge": "This game is too large to open in a tab: a tab holds at most {{positions}} positions including variations.",
     "Tab.Storage.OpenTooLong": "This game is too long to open in a tab: a tab holds at most {{moves}} moves ({{halfMoves}} half-moves).",
     "Tab.Storage.Rejected": "Could not save this game. Session storage rejected the write.",
+    "Tab.Storage.SaveFull": "Your last changes to this game are not stored yet: the storage for open tabs is full. Save the game or close other tabs.",
     "Tab.Storage.SaveTooLarge": "Could not save this game: it has more than {{positions}} positions including variations, the most a tab can hold.",
     "Tab.Storage.SaveTooLong": "Could not save this game: it is longer than {{moves}} moves ({{halfMoves}} half-moves), the most a tab can hold.",
     "Tab.Storage.Unfit": "Could not save this game: it no longer fits tab storage.",

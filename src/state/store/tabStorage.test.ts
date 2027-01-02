@@ -359,7 +359,20 @@ test.each([
     },
 );
 
-test("legacy NAG migration preserves order, duplicates and children and writes back", () => {
+test("reading a tree the store wrote leaves the stored bytes and writes nothing", () => {
+    // The store writes its fields in another order than the schema's.
+    const { root, position, ...rest } = defaultTree();
+    storage.write("own-order", { state: { position, ...rest, root } });
+    storage.flush();
+    const raw = sessionStorage.getItem("own-order");
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    expect(new TabStorageRepository().read("own-order")?.state).toMatchObject({ root });
+    expect(setItem).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("own-order")).toBe(raw);
+    setItem.mockRestore();
+});
+
+test("legacy NAG migration preserves order, duplicates and children on every read", () => {
     const tree = defaultTree();
     const { nags: _rootNags, ...root } = tree.root;
     const legacy = {
@@ -382,10 +395,6 @@ test("legacy NAG migration preserves order, duplicates and children and writes b
     expect(storage.readTree("legacy-nags")).toEqual({
         kind: "available",
         value: { version: TREE_STORAGE_VERSION, state: expected },
-    });
-    expect(deserializeStorageValue(sessionStorage.getItem("legacy-nags")!)).toEqual({
-        version: TREE_STORAGE_VERSION,
-        state: expected,
     });
     expect(storage.read("legacy-nags")?.state).toEqual(expected);
     expect(migrateTreeForStorage(expected)).toEqual(expected);
@@ -484,10 +493,6 @@ test("legacy NAG migration accepts the annotations length boundary", () => {
         kind: "available",
         value: { version: TREE_STORAGE_VERSION, state: expected },
     });
-    expect(deserializeStorageValue(sessionStorage.getItem("boundary-legacy-nags")!)).toEqual({
-        version: TREE_STORAGE_VERSION,
-        state: expected,
-    });
 });
 
 test.each([[256], [1.5], [-1]])("stored NAGs reject invalid codes %j", (code) => {
@@ -538,30 +543,6 @@ test.each(["x", null])("legacy annotations never repair corrupt own nags %j", (n
         "Cannot replace a tab tree while its storage is unreadable or unavailable.",
     );
     expect(sessionStorage.getItem("corrupt-own-nags")).toBe(raw);
-});
-
-test("failed legacy NAG write-back returns the migrated tree and retries on the next read", () => {
-    const tree = defaultTree();
-    const { nags: _nags, ...root } = tree.root;
-    persistTree("quota-legacy-nags", { ...tree, root: { ...root, annotations: ["□"] } });
-    const raw = sessionStorage.getItem("quota-legacy-nags")!;
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
-        throw new Error("quota");
-    });
-    expect(storage.readTree("quota-legacy-nags")).toMatchObject({
-        kind: "available",
-        value: { state: { root: { nags: [7] } } },
-    });
-    expect(sessionStorage.getItem("quota-legacy-nags")).toBe(raw);
-    expect(native.warn).toHaveBeenCalledWith(
-        expect.stringContaining("Could not migrate tree storage"),
-    );
-    setItem.mockRestore();
-    expect(storage.readTree("quota-legacy-nags")).toMatchObject({
-        kind: "available",
-        value: { state: { root: { nags: [7] } } },
-    });
-    expect(sessionStorage.getItem("quota-legacy-nags")).not.toBe(raw);
 });
 
 test("preserves every supported tree schema field and enum boundary", () => {
@@ -883,7 +864,7 @@ test("hydrates legacy child comments by separating unmodeled PGN commands", () =
 });
 
 test.each(["legacy", "current"])(
-    "hydrates %s six-color drawings once and writes them back without touching current prose",
+    "hydrates %s six-color drawings the same on every read without touching current prose",
     (format) => {
         const tree = structuredClone(defaultTree());
         const drawings = "[%cal Re2e4,Oe2e4,Oe2e4,Cg1f3,Xa1a2] [%csl Oa1,Cb2] [%opaque keep $&]";
@@ -925,9 +906,6 @@ test.each(["legacy", "current"])(
             expect(read.state.root.commands).toContain("[%opaque keep $&]");
             expect(read.state.root.commands).not.toContain("Oe2e4");
             expect(migrateTreeForStorage(read.state)).toEqual(read.state);
-            expect(deserializeStorageValue(sessionStorage.getItem("six-color-hydration")!)).toEqual(
-                read,
-            );
         }
     },
 );
@@ -972,13 +950,6 @@ test.each(["legacy", "current"])(
             expect(restored.state.root.comment).toBe("Prose");
             expect(restored.state.root.commands ?? "").toBe("");
             expect(migrateTreeForStorage(restored.state)).toEqual(restored.state);
-
-            const persisted = deserializeStorageValue<{ state: StoredTreeForTest }>(
-                sessionStorage.getItem("matching-drawings")!,
-            )!;
-            expect(persisted.state.root.shapes).toHaveLength(2);
-            expect(persisted.state.root.commands ?? "").toBe("");
-            expect(persisted).toEqual(restored);
         }
     },
 );
@@ -1166,18 +1137,14 @@ test("rejects every persisted tree type, scalar, and structural boundary", () =>
     expect(isBoundedTreeForStorage(tooManyNodes)).toBe(false);
 });
 
-test("hydrates legacy uncompressed trees and rewrites the compressed current envelope", () => {
+test("hydrates legacy uncompressed trees", () => {
     const tree = defaultTree();
     sessionStorage.setItem("legacy", JSON.stringify(tree));
 
     expect(storage.read("legacy")?.state).toMatchObject({ root: tree.root, position: [] });
-    expect(deserializeStorageValue(sessionStorage.getItem("legacy")!)).toMatchObject({
-        version: 1,
-        state: { root: tree.root },
-    });
 });
 
-test("scrubs legacy-only fields and supplies missing versioned tree fields before rewriting", () => {
+test("scrubs legacy-only fields and supplies missing versioned tree fields on a read", () => {
     const legacy = structuredClone(defaultTree()) as unknown as Record<string, unknown>;
     delete legacy.report;
     delete legacy.dirty;
@@ -1186,17 +1153,14 @@ test("scrubs legacy-only fields and supplies missing versioned tree fields befor
     legacy.boardStateMap = { legacy: [] };
     sessionStorage.setItem("legacy-scrub", JSON.stringify(legacy));
 
-    expect(storage.read("legacy-scrub")?.state).toMatchObject({
+    const state = storage.read("legacy-scrub")?.state;
+    expect(state).toMatchObject({
         dirty: false,
         position: [],
         report: { inProgress: false },
     });
-    expect(deserializeStorageValue(sessionStorage.getItem("legacy-scrub")!)).not.toHaveProperty(
-        "state.legacyBoardState",
-    );
-    expect(deserializeStorageValue(sessionStorage.getItem("legacy-scrub")!)).not.toHaveProperty(
-        "state.boardStateMap",
-    );
+    expect(state).not.toHaveProperty("legacyBoardState");
+    expect(state).not.toHaveProperty("boardStateMap");
 });
 
 test("legacy tree read supplies defaults for each omitted field", () => {
@@ -2506,15 +2470,8 @@ test("storage adapter delegates all operations and seed reports invalid/quota wr
     securitySetItem.mockRestore();
 });
 
-test("rewrite and deferred flush retain recoverable state when storage temporarily rejects writes", () => {
+test("a deferred flush retains recoverable state when storage temporarily rejects writes", () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
-    sessionStorage.setItem("rewrite-failure", JSON.stringify(defaultTree()));
-    setItem.mockImplementationOnce(() => {
-        throw new DOMException("quota", "QuotaExceededError");
-    });
-    expect(storage.read("rewrite-failure")?.state).toMatchObject({ root: defaultTree().root });
-    expect(native.warn).toHaveBeenCalledWith(expect.stringContaining("migrate tree storage"));
-
     storage.write("flush-failure", { version: 0, state: defaultTree() });
     setItem.mockImplementationOnce(() => {
         throw new DOMException("quota", "QuotaExceededError");
@@ -2527,39 +2484,6 @@ test("rewrite and deferred flush retain recoverable state when storage temporari
     expect(storage.flush()).toEqual([]);
     expect(storage.pendingCount()).toBe(0);
     expect(storage.read("flush-failure")).not.toBeNull();
-});
-
-test("migration rewrite failures fall back to console when native logging rejects", async () => {
-    const raw = JSON.stringify(defaultTree());
-    sessionStorage.setItem("rewrite-log-failure", raw);
-    const logError = new Error("log IPC failed");
-    native.warn.mockRejectedValueOnce(logError);
-    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
-        throw new DOMException("quota", "QuotaExceededError");
-    });
-
-    try {
-        expect(storage.read("rewrite-log-failure")?.state).toMatchObject({
-            root: defaultTree().root,
-        });
-        expect(sessionStorage.getItem("rewrite-log-failure")).toBe(raw);
-        expect(native.warn).toHaveBeenCalledOnce();
-        expect(native.warn).toHaveBeenCalledWith(expect.stringContaining("migrate tree storage"));
-
-        await Promise.resolve();
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(consoleWarn).toHaveBeenCalledOnce();
-        expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining("migrate tree storage"), {
-            loggerFailure: expect.anything(),
-        });
-        expect(persistError.reportPersistError).not.toHaveBeenCalled();
-    } finally {
-        setItem.mockRestore();
-        consoleWarn.mockRestore();
-    }
 });
 
 test("live debounce reports a non-quota write failure without the session-full message", () => {
@@ -2577,7 +2501,7 @@ test("live debounce reports a non-quota write failure without the session-full m
     setItem.mockRestore();
 });
 
-test("live debounce reports quota failure with the seed error and retains pending state", () => {
+test("live debounce names the unsaved changes on a quota failure and retains pending state", () => {
     const quotaError = new DOMException("quota", "QuotaExceededError");
     const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
         throw quotaError;
@@ -2590,7 +2514,7 @@ test("live debounce reports quota failure with the seed error and retains pendin
     expect(persistError.reportPersistError).toHaveBeenCalledWith(
         expect.objectContaining({
             message:
-                "Could not open the game: the browser's session storage is full. Close some open tabs and try again.",
+                "Your last changes to this game are not stored yet: the storage for open tabs is full. Save the game or close other tabs.",
             cause: quotaError,
         }),
     );
@@ -3084,20 +3008,15 @@ test("a healthy tree with three valid paths is unchanged and is not rewritten", 
     }
 });
 
-test("read persists repaired paths back into the stored envelope", () => {
+test("read repairs stored paths", () => {
     persistTree(
-        "repair-writeback",
+        "stored-repair",
         treeWithPaths({ position: [0, 0, 5], start: [0, 5], practicePath: [1, 3] }),
     );
 
-    storage.read("repair-writeback");
-
-    const raw = sessionStorage.getItem("repair-writeback");
-    expect(raw).not.toBeNull();
-    expect(deserializeStorageValue(raw!)).toMatchObject({
-        state: { position: [0, 0], practicePath: [1] },
-    });
-    expect(deserializeStorageValue(raw!)).not.toHaveProperty("state.headers.start");
+    const state = storage.read("stored-repair")?.state;
+    expect(state).toMatchObject({ position: [0, 0], practicePath: [1] });
+    expect(state).not.toHaveProperty("headers.start");
 });
 
 test("seed and both clone routes store repaired start headers", () => {

@@ -130,7 +130,7 @@ test("the debounced flush compresses in the worker and stores the bytes of a mai
     expect(native.info).toHaveBeenCalledOnce();
 });
 
-test("one compression per tab; a tree that became pending meanwhile starts when it settles", async () => {
+test("one compression per tab; an older result is stored and the newer tree follows", async () => {
     const { repository } = modules;
     repository.write(TAB, { state: tree("a") });
     await vi.advanceTimersByTimeAsync(300);
@@ -140,8 +140,9 @@ test("one compression per tab; a tree that became pending meanwhile starts when 
 
     reply(0);
     await settle();
-    // "a" is superseded and not written; "b" is posted at once.
-    expect(sessionStorage.getItem(TAB)).toBeNull();
+    // "a" is stored; the timer of "b" fired meanwhile, so "b" is posted at once.
+    expect(sessionStorage.getItem(TAB)).toBe(stored("a"));
+    expect(repository.hasPendingOrFailedWrite(TAB)).toBe(true);
     expect(worker().posted).toHaveLength(2);
     reply(1);
     await settle();
@@ -149,11 +150,25 @@ test("one compression per tab; a tree that became pending meanwhile starts when 
     expect(repository.hasPendingOrFailedWrite(TAB)).toBe(false);
 });
 
+test("a tree pending behind a stored older one waits for its own timer", async () => {
+    const { repository } = modules;
+    repository.write(TAB, { state: tree("a") });
+    await vi.advanceTimersByTimeAsync(300);
+    repository.write(TAB, { state: tree("b") });
+    reply(0);
+    await settle();
+    expect(sessionStorage.getItem(TAB)).toBe(stored("a"));
+    expect(worker().posted).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(worker().posted).toHaveLength(2);
+});
+
 test.each([
     ["a synchronous flush", (repository: typeof modules.repository) => repository.flush()],
     ["a removal", (repository: typeof modules.repository) => repository.remove(TAB)],
     ["a seed", (repository: typeof modules.repository) => repository.seed(TAB, tree("seeded"))],
-])("%s supersedes an in-flight compression on the reply path", async (_name, supersede) => {
+    ["a wipe", (repository: typeof modules.repository) => repository.discardPending()],
+])("%s cancels an in-flight compression on the reply path", async (_name, supersede) => {
     const { repository } = modules;
     repository.write(TAB, { state: tree("a") });
     await vi.advanceTimersByTimeAsync(300);
@@ -166,7 +181,7 @@ test.each([
     expect(sessionStorage.getItem(TAB)).toBe(after);
 });
 
-test("a superseded tree is not written on the fallback path either", async () => {
+test("a removed tree is not written on the fallback path either", async () => {
     const { repository } = modules;
     repository.write(TAB, { state: tree("a") });
     await vi.advanceTimersByTimeAsync(300);
@@ -412,11 +427,10 @@ test("a worker failing during a flush with nothing claimed lets the main-thread 
     repository.write("tab-2", { state: tree("two") });
     await vi.advanceTimersByTimeAsync(300);
     await settle();
-    // The main-thread flush reports its failure once; the request refused before it falls back
-    // and reports its own. Nothing is reported for the loop, which claimed nothing.
-    expect(persistError.reportPersistError).toHaveBeenCalledTimes(2);
+    // The main-thread flush takes over the request refused before it and gives its one notice.
+    expect(persistError.reportPersistError).toHaveBeenCalledOnce();
     for (const [error] of persistError.reportPersistError.mock.calls) {
-        expect(String(error)).toContain("session storage is full");
+        expect(String(error)).toContain("the storage for open tabs is full");
     }
 });
 
@@ -431,9 +445,8 @@ test("a worker failing during a flush after a claimed failure gives the main-thr
     repository.write("tab-3", { state: tree("three") });
     await vi.advanceTimersByTimeAsync(300);
     await settle();
-    // The loop's limit failure, then the refused request's fallback; the main-thread flush adds
-    // no notice of its own.
-    expect(persistError.reportPersistError).toHaveBeenCalledTimes(2);
+    // The loop's limit failure; the main-thread flush adds no notice of its own.
+    expect(persistError.reportPersistError).toHaveBeenCalledOnce();
 });
 
 test("a compression superseded by a removal starts no other tab's flush before its debounce", async () => {
@@ -457,4 +470,241 @@ test("a compressed tree written on the reply path reports nothing", async () => 
     await settle();
     expect(sessionStorage.getItem(TAB)).toBe(stored("a"));
     expect(persistError.reportPersistError).not.toHaveBeenCalled();
+});
+
+// f-20270102-04: changes in quick succession may not keep the stored copy behind, and quick
+// stepping alone may not store anything.
+
+type State = ReturnType<typeof defaultTree>;
+
+/** Lists each stored tree of TAB as its time and comment. */
+function recordStores() {
+    const stores: { at: number; comment: string }[] = [];
+    const startedAt = performance.now();
+    modules.repository.subscribeCommittedWrite((tabId) => {
+        const { state } = modules.decodeLegacyOrCompressed(sessionStorage.getItem(tabId)!)!;
+        stores.push({ at: performance.now() - startedAt, comment: state.root.comment });
+    });
+    return stores;
+}
+
+/** Lets the time pass in small steps while the worker answers every request at once. */
+async function pass(ms: number) {
+    for (let step = 0; step < ms; step += 10) {
+        await vi.advanceTimersByTimeAsync(10);
+        const posted = FakeWorker.instances[0]?.posted ?? [];
+        for (; answered < posted.length; answered++) reply(answered);
+        await settle();
+    }
+}
+let answered = 0;
+beforeEach(() => {
+    answered = 0;
+});
+
+/** Writes `change(index)` every `everyMs` for `forMs`. */
+async function keepWriting(everyMs: number, forMs: number, change: (index: number) => State) {
+    for (let index = 0; index * everyMs < forMs; index++) {
+        modules.repository.write(TAB, { state: change(index) });
+        await pass(everyMs);
+    }
+}
+
+const withScore = (state: State, value: number): State => ({
+    ...state,
+    engineScores: { [state.root.fen]: { value: { type: "cp", value }, wdl: null } },
+});
+const withStep = (state: State, index: number): State => ({ ...state, position: [index] });
+
+test.each([150, 250])("edits every %i ms are stored within the limit", async (everyMs) => {
+    const stores = recordStores();
+    await keepWriting(everyMs, 10_000, (index) => tree(String(index)));
+    const times = [0, ...stores.map(({ at }) => at), 10_000];
+    for (let index = 1; index < times.length; index++) {
+        expect(times[index] - times[index - 1]).toBeLessThanOrEqual(
+            modules.MAX_FLUSH_WAIT_MS + everyMs + 10,
+        );
+    }
+    expect(stores.length).toBeLessThanOrEqual(5);
+});
+
+test("edits every 500 ms are each stored after the debounce", async () => {
+    const stores = recordStores();
+    await keepWriting(500, 2_000, (index) => tree(String(index)));
+    expect(stores.map(({ comment }) => comment)).toEqual(["0", "1", "2", "3"]);
+});
+
+test("live scores after an edit do not postpone it, and alone are stored after the limit", async () => {
+    const stores = recordStores();
+    const edited = tree("edited");
+    modules.repository.write(TAB, { state: edited });
+    await pass(200);
+    await keepWriting(200, 1_000, (index) => withScore(edited, index));
+    expect(stores).toHaveLength(1);
+    expect(stores[0]).toMatchObject({ comment: "edited" });
+    expect(stores[0].at).toBeLessThanOrEqual(310);
+
+    await keepWriting(200, 1_600, (index) => withScore(edited, 100 + index));
+    expect(stores).toHaveLength(2);
+});
+
+test("quick steps store nothing until a pause", async () => {
+    const shown = tree("shown");
+    modules.repository.write(TAB, { state: shown });
+    await pass(300);
+    const stores = recordStores();
+    await keepWriting(150, 10_000, (index) => withScore(withStep(shown, index), index));
+    expect(stores).toHaveLength(0);
+    await pass(300);
+    expect(stores).toHaveLength(1);
+});
+
+test("an edit followed by quick steps is stored exactly once, within the limit", async () => {
+    const stores = recordStores();
+    const edited = tree("edited");
+    modules.repository.write(TAB, { state: edited });
+    await pass(100);
+    await keepWriting(150, 10_000, (index) => withStep(edited, index));
+    expect(stores).toHaveLength(1);
+    expect(stores[0].at).toBeLessThanOrEqual(modules.MAX_FLUSH_WAIT_MS + 10);
+});
+
+test("a write after flushSoon does not postpone it", async () => {
+    const { repository } = modules;
+    repository.write(TAB, { state: tree("a") });
+    repository.flushSoon();
+    repository.write(TAB, { state: tree("b") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker().posted).toHaveLength(1);
+});
+
+test("a known root is validated without its moves, and everything beside it still is", async () => {
+    const { repository } = modules;
+    const state = tree("root");
+    let walks = 0;
+    const child = { ...state.root, comment: "child" };
+    state.root.children = [child];
+    // Only the validation reads a move's `nags` as a property of its own.
+    const nags = child.nags;
+    Object.defineProperty(child, "nags", {
+        enumerable: true,
+        get: () => {
+            walks++;
+            return nags;
+        },
+    });
+    repository.write(TAB, { state });
+    await pass(300);
+    const firstFlush = walks;
+    repository.write(TAB, { state: withStep(state, 0) });
+    await pass(300);
+    // The serialization reads it once.
+    expect(walks - firstFlush).toBe(1);
+    expect(firstFlush).toBeGreaterThan(1);
+
+    const invalid = { ...state, headers: { ...state.headers, event: 42 } };
+    repository.write(TAB, { state: invalid as unknown as State });
+    await pass(300);
+    expect(persistError.reportPersistError).toHaveBeenCalledOnce();
+    expect(repository.hasPendingOrFailedWrite(TAB)).toBe(true);
+});
+
+// f-20270102-05: a full storage.
+
+/** Refuses every write of `TAB` until the returned function is called. */
+function fillStorage() {
+    const setItem = Storage.prototype.setItem;
+    let full = true;
+    const spy = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(function (this: Storage, key, value) {
+            if (full && key === TAB) throw new DOMException("full", "QuotaExceededError");
+            setItem.call(this, key, value);
+        });
+    return { free: () => (full = false), spy };
+}
+
+test.each([
+    ["removed", (repository: typeof modules.repository) => repository.remove("other-tab")],
+    [
+        "discarded",
+        (repository: typeof modules.repository) => {
+            sessionStorage.setItem("other-tab", "undecodable");
+            repository.readTree("other-tab");
+            repository.discardUnreadable("other-tab");
+        },
+    ],
+])("a write refused by a full storage is repeated once another tab is %s", async (_name, free) => {
+    const { repository } = modules;
+    if (_name === "removed") repository.seed("other-tab", tree("other"));
+    const storage = fillStorage();
+    repository.write(TAB, { state: tree("edited") });
+    await pass(300);
+    expect(repository.hasPendingOrFailedWrite(TAB)).toBe(true);
+    storage.free();
+    await pass(10_000);
+    expect(sessionStorage.getItem(TAB)).toBeNull();
+
+    free(repository);
+    await pass(300);
+    expect(sessionStorage.getItem(TAB)).toBe(stored("edited"));
+    expect(repository.hasPendingOrFailedWrite(TAB)).toBe(false);
+});
+
+test("removing a key without a value, or another kind of failure, repeats no write", async () => {
+    const { repository } = modules;
+    const storage = fillStorage();
+    repository.write(TAB, { state: tree("edited") });
+    await pass(300);
+    repository.remove("absent-tab");
+    expect(vi.getTimerCount()).toBe(0);
+    storage.free();
+
+    repository.seed("other-tab", tree("other"));
+    repository.write(TAB, { state: tooDeep("deep") });
+    await pass(300);
+    const attempts = native.warn.mock.calls.length;
+    repository.remove("other-tab");
+    await pass(3_000);
+    expect(native.warn).toHaveBeenCalledTimes(attempts);
+});
+
+test("a full storage is reported once per tab until a write succeeds, as unsaved changes", async () => {
+    const { repository } = modules;
+    const storage = fillStorage();
+    const edited = tree("edited");
+    repository.write(TAB, { state: edited });
+    await pass(300);
+    for (let index = 0; index < 20; index++) {
+        repository.write(TAB, { state: withScore(edited, index) });
+        await pass(modules.MAX_FLUSH_WAIT_MS);
+    }
+    expect(storage.spy.mock.calls.filter(([key]) => key === TAB).length).toBeGreaterThan(20);
+    expect(persistError.reportPersistError).toHaveBeenCalledOnce();
+    expect(String(persistError.reportPersistError.mock.calls[0][0])).toContain(
+        "Your last changes to this game are not stored yet",
+    );
+    expect(() => repository.seed(TAB, edited)).toThrow("Could not open the game");
+
+    storage.free();
+    repository.write(TAB, { state: tree("stored") });
+    await pass(300);
+    fillStorage();
+    repository.write(TAB, { state: tree("refused again") });
+    await pass(300);
+    expect(persistError.reportPersistError).toHaveBeenCalledTimes(2);
+});
+
+test("another kind of failure of the same tab is reported although no write succeeded between", async () => {
+    const { repository } = modules;
+    fillStorage();
+    repository.write(TAB, { state: tree("edited") });
+    await pass(300);
+    repository.write(TAB, { state: tooDeep("deep") });
+    await pass(300);
+    const reported = persistError.reportPersistError.mock.calls.map(([error]) => String(error));
+    expect(reported).toEqual([
+        expect.stringContaining("the storage for open tabs is full"),
+        expect.stringContaining("half-moves"),
+    ]);
 });

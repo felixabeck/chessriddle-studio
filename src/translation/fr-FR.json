@@ -4648,6 +4648,7 @@
     "Tab.Storage.OpenTooLarge": "Cette partie est trop volumineuse pour être ouverte dans un onglet : un onglet contient au maximum {{positions}} positions, variantes comprises.",
     "Tab.Storage.OpenTooLong": "Cette partie est trop longue pour être ouverte dans un onglet : un onglet contient au maximum {{moves}} coups ({{halfMoves}} demi-coups).",
     "Tab.Storage.Rejected": "Impossible d’enregistrer cette partie. Le stockage de session a refusé l’écriture.",
+    "Tab.Storage.SaveFull": "Vos dernières modifications de cette partie ne sont pas encore enregistrées : le stockage des onglets ouverts est plein. Enregistrez la partie ou fermez d’autres onglets.",
     "Tab.Storage.SaveTooLarge": "Impossible d’enregistrer cette partie : elle dépasse {{positions}} positions, variantes comprises, le maximum pour un onglet.",
     "Tab.Storage.SaveTooLong": "Impossible d’enregistrer cette partie : elle dépasse {{moves}} coups ({{halfMoves}} demi-coups), le maximum pour un onglet.",
     "Tab.Storage.Unfit": "Impossible d’enregistrer cette partie : elle ne tient plus dans le stockage de l’onglet.",

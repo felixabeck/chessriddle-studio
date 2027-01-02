@@ -3263,7 +3263,7 @@ test("rolls back staged clones when clone flush fails and leaves legacy trees", 
         expect(persistError.reportPersistError).toHaveBeenCalledWith(
             expect.objectContaining({
                 message:
-                    "Could not open the game: the browser's session storage is full. Close some open tabs and try again.",
+                    "Your last changes to this game are not stored yet: the storage for open tabs is full. Save the game or close other tabs.",
                 cause: cloneWriteError,
             }),
         );

@@ -2,7 +2,7 @@ import { createInstance } from "i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import i18n from "@/i18n";
 import { catalogueI18n } from "@/tests/catalogues";
-import { persistStorageWriteError } from "./storageWriteError";
+import { persistStorageWriteError, persistTreeSaveError } from "./storageWriteError";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -26,6 +26,18 @@ test("recognizes a plain quota-shaped failure and retains its cause", () => {
             "Could not open the game: the browser's session storage is full. Close some open tabs and try again.",
         cause,
     });
+});
+
+test("a full storage names the unsaved changes of an open game", () => {
+    const cause = { name: "QuotaExceededError" };
+
+    expect(persistTreeSaveError(cause)).toMatchObject({
+        message:
+            "Your last changes to this game are not stored yet: the storage for open tabs is full. Save the game or close other tabs.",
+        cause,
+    });
+    const other = new Error("disk went away");
+    expect(persistTreeSaveError(other)).toBe(other);
 });
 
 test("returns a non-quota Error as-is", () => {

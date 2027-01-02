@@ -466,6 +466,142 @@ test("a tree that is too large for the store is not written again unchanged", as
     mirror.stop();
 });
 
+test("changes in quick succession do not postpone a tree's disk copy, and a change never delays a retry", async () => {
+    const fake = fakeSessionNative();
+    const tab = analysisTab();
+    const { mirror } = startedMirror(fake, [tab]);
+    await mirror.drain();
+    const edit = (comment: string) =>
+        tabStorage.seed(tab.value, { ...defaultTree(), root: { ...defaultTree().root, comment } });
+    const before = writesOf(fake, tab.value);
+    for (let index = 0; index < 20; index++) {
+        edit(String(index));
+        await vi.advanceTimersByTimeAsync(500);
+    }
+    // One write a second, each with the newest tree.
+    expect(writesOf(fake, tab.value) - before).toBe(10);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mirror.isConfirmed(tab.value)).toBe(true);
+
+    // The retry is due one second after the failure; changes meanwhile leave it there.
+    fake.failWriteKeys.add(tab.value);
+    edit("refused");
+    await vi.advanceTimersByTimeAsync(1000);
+    const failed = writesOf(fake, tab.value);
+    await vi.advanceTimersByTimeAsync(600);
+    edit("later");
+    await vi.advanceTimersByTimeAsync(390);
+    expect(writesOf(fake, tab.value)).toBe(failed);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(writesOf(fake, tab.value)).toBe(failed + 1);
+    mirror.stop();
+});
+
+test("a further change brings a later retry or a waiting write forward", async () => {
+    const fake = fakeSessionNative();
+    const tabs = [analysisTab(), analysisTab()];
+    const [first, second] = tabs as [Tab, Tab];
+    const { mirror, jotai } = startedMirror(fake, tabs);
+    await mirror.drain();
+
+    // The third failure waits four seconds; a change is stored after the usual one.
+    fake.failWriteKeys.add(first.value);
+    sessionStorage.setItem(first.value, encodedTree({ dirty: true, comment: "refused" }));
+    await mirror.drain();
+    await vi.advanceTimersByTimeAsync(3000);
+    fake.failWriteKeys.clear();
+    const edited = { ...defaultTree(), dirty: true };
+    tabStorage.seed(first.value, { ...edited, root: { ...edited.root, comment: "edited" } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mirror.isConfirmed(first.value)).toBe(true);
+
+    // A renamed tab waits for the delay; closing a tab stores the list at once.
+    const publish = (next: Tab[]) => {
+        sessionStorage.setItem(WORKSPACE_STORAGE_KEY, workspacePayload(next));
+        jotai.set(tabsAtom, next);
+    };
+    const renamed = { ...first, name: "Renamed" };
+    const before = writesOf(fake, WORKSPACE_LEAF_KEY);
+    publish([renamed, second]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(writesOf(fake, WORKSPACE_LEAF_KEY)).toBe(before);
+    publish([renamed]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(writesOf(fake, WORKSPACE_LEAF_KEY)).toBe(before + 1);
+    mirror.stop();
+});
+
+test("quick steps in a restored tab store nothing until a pause", async () => {
+    const id = crypto.randomUUID();
+    const tree = defaultTree();
+    let node = tree.root;
+    for (let ply = 1; ply <= 20; ply++) {
+        const child = { ...defaultTree().root, halfMoves: ply, san: `m${ply}`, children: [] };
+        node.children = [child];
+        node = child;
+    }
+    sessionStorage.setItem(
+        id,
+        serializeStorageValue({ version: TREE_STORAGE_VERSION, state: tree }),
+    );
+    const store = getOrCreateTreeStore(id);
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    try {
+        for (let step = 1; step <= 20; step++) {
+            store.getState().goToMove(Array<number>(step).fill(0));
+            await vi.advanceTimersByTimeAsync(150);
+        }
+        expect(store.getState().position).toHaveLength(20);
+        expect(setItem).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(300);
+        expect(setItem).toHaveBeenCalledOnce();
+    } finally {
+        setItem.mockRestore();
+        closeTreeStore(id);
+    }
+});
+
+test("the first edit keeps its immediate disk copy when an older tree is stored before it", async () => {
+    const fake = fakeSessionNative();
+    const tab = analysisTab();
+    sessionStorage.setItem(tab.value, encodedTree());
+    sessionStorage.setItem(WORKSPACE_STORAGE_KEY, workspacePayload([tab]));
+    const jotai = createJotaiStore();
+    jotai.set(tabsAtom, [tab]);
+    const mirror = new WorkspaceSessionMirror({
+        native: fake.native,
+        jotaiStore: jotai,
+        notify: vi.fn(),
+        warn: () => undefined,
+    });
+    mirror.start();
+    try {
+        await mirror.drain();
+        const store = getOrCreateTreeStore(tab.value);
+        // The edit's flush waits behind the compression of an older tree, which is stored first.
+        const flushSoon = vi.spyOn(tabStorage, "flushSoon").mockImplementation(() => undefined);
+        store.getState().setComment("first edit");
+        await Promise.resolve();
+        expect(flushSoon).toHaveBeenCalledOnce();
+        flushSoon.mockRestore();
+        const older = encodedTree({ comment: "older" });
+        sessionStorage.setItem(tab.value, older);
+        const storage = tabStorage as unknown as { notifyCommittedWrite: (key: string) => void };
+        storage.notifyCommittedWrite(tab.value);
+        await vi.advanceTimersByTimeAsync(50);
+        expect(fake.leaves.get(tab.value)).toBe(older);
+
+        tabStorage.flush();
+        await vi.advanceTimersByTimeAsync(50);
+        expect(decodeLegacyOrCompressed(fake.leaves.get(tab.value)!)?.state.root.comment).toBe(
+            "first edit",
+        );
+    } finally {
+        mirror.stop();
+        closeTreeStore(tab.value);
+    }
+});
+
 test("tree leaf is removed only after durable workspace drops it, and failed removes retry with backoff", async () => {
     const fake = fakeSessionNative();
     const jotai = createJotaiStore();

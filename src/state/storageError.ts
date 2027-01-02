@@ -1,14 +1,6 @@
 import i18n from "@/i18n";
 import { normalizeError } from "@/platform/errors";
-
-function hasQuotaExceededName(cause: unknown): boolean {
-    return (
-        typeof cause === "object" &&
-        cause !== null &&
-        "name" in cause &&
-        String((cause as { name: unknown }).name) === "QuotaExceededError"
-    );
-}
+import { isStorageFullError } from "./storageWriteError";
 
 function withMessage(cause: unknown): unknown {
     if (typeof cause !== "object" || cause === null || !("message" in cause)) {
@@ -19,7 +11,7 @@ function withMessage(cause: unknown): unknown {
 
 /** Returns a safe display cause while leaving the original failure for diagnostics. */
 export function storageErrorCause(cause: unknown): string {
-    if (hasQuotaExceededName(cause)) {
+    if (isStorageFullError(cause)) {
         return i18n.t("Common.StorageQuotaExceeded");
     }
 

@@ -4648,6 +4648,7 @@
     "Tab.Storage.OpenTooLarge": "Questa partita è troppo grande per essere aperta in una scheda: una scheda contiene al massimo {{positions}} posizioni, varianti comprese.",
     "Tab.Storage.OpenTooLong": "Questa partita è troppo lunga per essere aperta in una scheda: una scheda contiene al massimo {{moves}} mosse ({{halfMoves}} semimosse).",
     "Tab.Storage.Rejected": "Impossibile salvare questa partita. Lo spazio di archiviazione della sessione ha rifiutato la scrittura.",
+    "Tab.Storage.SaveFull": "Le tue ultime modifiche a questa partita non sono ancora memorizzate: lo spazio per le schede aperte è pieno. Salva la partita o chiudi altre schede.",
     "Tab.Storage.SaveTooLarge": "Impossibile salvare questa partita: supera le {{positions}} posizioni, varianti comprese, il massimo per una scheda.",
     "Tab.Storage.SaveTooLong": "Impossibile salvare questa partita: supera le {{moves}} mosse ({{halfMoves}} semimosse), il massimo per una scheda.",
     "Tab.Storage.Unfit": "Impossibile salvare questa partita: non entra più nello spazio di archiviazione della scheda.",

@@ -4314,6 +4314,7 @@
     "Tab.Storage.OpenTooLarge": "此对局过大，无法在标签页中打开：一个标签页最多容纳 {{positions}} 个局面（含变着）。",
     "Tab.Storage.OpenTooLong": "此对局过长，无法在标签页中打开：一个标签页最多容纳 {{moves}} 回合（{{halfMoves}} 半回合）。",
     "Tab.Storage.Rejected": "无法保存此对局。会话存储拒绝了写入。",
+    "Tab.Storage.SaveFull": "您对此对局的最新更改尚未保存：已打开标签页的存储空间已满。请保存对局或关闭其他标签页。",
     "Tab.Storage.SaveTooLarge": "无法保存此对局：超过了一个标签页最多容纳的 {{positions}} 个局面（含变着）。",
     "Tab.Storage.SaveTooLong": "无法保存此对局：超过了一个标签页最多容纳的 {{moves}} 回合（{{halfMoves}} 半回合）。",
     "Tab.Storage.Unfit": "无法保存此对局：标签页的存储空间已容纳不下。",

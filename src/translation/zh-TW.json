@@ -4314,6 +4314,7 @@
     "Tab.Storage.OpenTooLarge": "此對局過大，無法在分頁中開啟：一個分頁最多容納 {{positions}} 個局面（含變著）。",
     "Tab.Storage.OpenTooLong": "此對局過長，無法在分頁中開啟：一個分頁最多容納 {{moves}} 回合（{{halfMoves}} 半回合）。",
     "Tab.Storage.Rejected": "無法儲存此對局。工作階段儲存空間拒絕了寫入。",
+    "Tab.Storage.SaveFull": "您對此對局的最新變更尚未儲存：已開啟分頁的儲存空間已滿。請儲存對局或關閉其他分頁。",
     "Tab.Storage.SaveTooLarge": "無法儲存此對局：超過了一個分頁最多容納的 {{positions}} 個局面（含變著）。",
     "Tab.Storage.SaveTooLong": "無法儲存此對局：超過了一個分頁最多容納的 {{moves}} 回合（{{halfMoves}} 半回合）。",
     "Tab.Storage.Unfit": "無法儲存此對局：分頁的儲存空間已容納不下。",

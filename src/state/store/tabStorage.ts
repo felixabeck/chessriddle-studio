@@ -50,11 +50,20 @@ import {
     serializeStorageValue,
     storageJson,
 } from "./debouncedStorage";
-import { persistStorageWriteError } from "../storageWriteError";
+import {
+    isStorageFullError,
+    persistStorageWriteError,
+    persistTreeSaveError,
+} from "../storageWriteError";
 import { storageCompressor } from "./storageCompressor";
 
 export const TREE_STORAGE_VERSION = 1;
 const DEBOUNCE_MS = 300;
+/**
+ * How long an edit may wait for storage while further changes keep restarting the debounce, and
+ * how long a live engine score waits when nothing else is to be stored (f-20270102-04).
+ */
+export const MAX_FLUSH_WAIT_MS = 2_000;
 const FAILED_ADMISSION_PREFIX = "chessfable:failed-tab-admission:";
 const FAILED_ADMISSION_VALUE = "1";
 // Legacy tabs could use arbitrary IDs, including keys now owned by other stores.
@@ -922,25 +931,75 @@ export function inspectRawTreeForRestore(
     return "clean";
 }
 
+/** What a write changed since the tab's previous one; decides how soon it is stored. */
+type TreeChange = "scores" | "position" | "edit";
+
+/**
+ * Compares two partialized store states by field identity. A live score or a step replaces only
+ * its own field. Without a previous state, or when any other field differs, it is an edit.
+ */
+function treeChange(previous: unknown, next: unknown): TreeChange {
+    if (!isRecord(previous) || !isRecord(next)) return "edit";
+    let change: TreeChange = "scores";
+    for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+        const before = previous[key] ?? null;
+        const after = next[key] ?? null;
+        // A state read back from storage has no store actions, and those are never stored.
+        if (before === after || typeof after === "function") continue;
+        if (key === "engineScores") continue;
+        if (key !== "position") return "edit";
+        change = "position";
+    }
+    return change;
+}
+
+/** Tells two storage failures of a tab apart, so each is reported once. */
+function failureKind(error: unknown): string {
+    return String((error as { name?: unknown } | null | undefined)?.name);
+}
+
+/** A compression in flight for one tab. */
+type Compression = {
+    readonly value: StoredTree;
+    /** The key was removed, replaced or flushed meanwhile: the result must not be written. */
+    cancelled: boolean;
+    /** A flush came due for a newer tree of the tab: it starts when this compression settles. */
+    overdue: boolean;
+};
+
 /**
  * The sole owner of tab-tree storage. In particular, callers never read
  * sessionStorage directly: a clone or close observes not-yet-flushed edits.
  */
 export class TabStorageRepository {
     private readonly pending = new Map<string, StoredTree>();
-    private readonly failedWrites = new Set<string>();
+    /** The state of each tab's last write or hydration, to tell a step or a score from an edit. */
+    private readonly lastStates = new Map<string, unknown>();
+    private readonly failedWrites = new Map<string, unknown>();
     private readonly readStatuses = new Map<string, TabTreeStorageStatus>();
     private readonly statusListeners = new Map<string, Set<() => void>>();
     private readonly writeListeners = new Set<(tabId: string) => void>();
-    private readonly notifiedLimitTabs = new Set<string>();
-    /** Tabs with a background compression in flight, one per tab. */
-    private readonly compressing = new Set<string>();
+    /** The kind of failure last reported for a tab, until a write of that tab succeeds. */
+    private readonly notifiedFailures = new Map<string, string>();
+    /** Background compressions in flight, one per tab. */
+    private readonly compressing = new Map<string, Compression>();
+    /**
+     * Roots that passed the flush validation. The store replaces `root` on every edit and never
+     * changes one in place, so a step or a score needs no second walk over the nodes.
+     */
+    private readonly validatedRoots = new WeakSet<object>();
     private flushTimeout: ReturnType<typeof setTimeout> | null = null;
+    /** The time no restart of the debounce may pass, set by the first edit not yet stored. */
+    private flushDeadline = Infinity;
     private handlersBound = false;
 
     storageFor<S>(requireExisting = false): PersistStorage<S> {
         return {
-            getItem: (name) => this.read<S>(name, requireExisting),
+            getItem: (name) => {
+                const value = this.read<S>(name, requireExisting);
+                if (value) this.lastStates.set(name, value.state);
+                return value;
+            },
             setItem: (name, value) => {
                 this.write(name, value);
             },
@@ -955,35 +1014,22 @@ export class TabStorageRepository {
 
     /** Read the exact tab key while keeping unreadable and refused reads distinct from absence. */
     readTree(tabId: string, requireExisting = false): TabTreeReadResult {
-        return this.readTreeValue(tabId, {
-            requireExisting,
-            migrate: true,
-            recordStatus: true,
-        });
+        return this.readTreeValue(tabId, { requireExisting, recordStatus: true });
     }
 
     /**
-     * Read-only tree inspection: pending frame first, no migration write, getStatus unchanged.
+     * Tree inspection that leaves getStatus unchanged: pending frame first, then storage.
      * Unreadable and unavailable stay distinct from absent; requireExisting treats a missing key
      * as unavailable.
      */
     inspectTree(tabId: string, requireExisting: boolean): TabTreeReadResult {
-        return this.readTreeValue(tabId, {
-            requireExisting,
-            migrate: false,
-            recordStatus: false,
-        });
+        return this.readTreeValue(tabId, { requireExisting, recordStatus: false });
     }
 
     private readTreeValue(
         tabId: string,
-        options: {
-            requireExisting: boolean;
-            migrate: boolean;
-            recordStatus?: boolean;
-        },
+        { requireExisting, recordStatus }: { requireExisting: boolean; recordStatus: boolean },
     ): TabTreeReadResult {
-        const { requireExisting, migrate, recordStatus = true } = options;
         const finish = (result: TabTreeReadResult): TabTreeReadResult => {
             if (recordStatus) {
                 this.setReadStatus(
@@ -1024,16 +1070,7 @@ export class TabStorageRepository {
             return finish({ kind: "unreadable", rawValue: raw });
         }
 
-        // When migrating, both an old uncompressed JSON payload and a former v0
-        // envelope are rewritten immediately, before the next debounced store update.
-        // Non-migrating readers such as inspectTree leave the stored bytes unchanged.
-        if (migrate && raw !== serializeStorageValue(decoded)) {
-            try {
-                sessionStorage.setItem(tabId, serializeStorageValue(decoded));
-            } catch (error) {
-                warnSafely(`Could not migrate tree storage ${tabId}: ${String(error)}`);
-            }
-        }
+        // Older forms are migrated by every read and stay as stored until the next write.
         return finish({ kind: "available", value: decoded });
     }
 
@@ -1066,8 +1103,9 @@ export class TabStorageRepository {
     discardUnreadable(tabId: string): boolean {
         const status = this.getStatus(tabId);
         if (status.kind !== "unreadable") return false;
+        let freedSpace = false;
         try {
-            sessionStorage.removeItem(tabId);
+            freedSpace = this.removeStoredItem(tabId);
             if (sessionStorage.getItem(tabId) !== null) {
                 throw new Error("Session storage retained the unreadable tree after removal.");
             }
@@ -1076,10 +1114,9 @@ export class TabStorageRepository {
             reportPersistError(reported);
             throw reported;
         }
-        this.pending.delete(tabId);
-        this.failedWrites.delete(tabId);
-        this.notifiedLimitTabs.delete(tabId);
+        this.forgetWrites(tabId);
         this.setReadStatus(tabId, { kind: "absent" });
+        if (freedSpace) this.retryWritesRefusedForSpace();
         return true;
     }
 
@@ -1087,7 +1124,9 @@ export class TabStorageRepository {
         if (this.writeBlocker(tabId)) return;
         this.pending.set(tabId, { version: TREE_STORAGE_VERSION, state: value.state });
         this.setReadStatus(tabId, { kind: "available" });
-        this.scheduleFlush();
+        const change = treeChange(this.lastStates.get(tabId), value.state);
+        this.lastStates.set(tabId, value.state);
+        this.scheduleChange(change);
     }
 
     seed(tabId: string, state: unknown) {
@@ -1105,9 +1144,7 @@ export class TabStorageRepository {
         try {
             sessionStorage.setItem(tabId, serializeStorageValue(value));
             // This complete durable frame supersedes every older debounced frame for this key.
-            this.pending.delete(tabId);
-            this.failedWrites.delete(tabId);
-            this.notifiedLimitTabs.delete(tabId);
+            this.forgetWrites(tabId);
             this.setReadStatus(tabId, { kind: "available" });
             this.notifyCommittedWrite(tabId);
         } catch (error) {
@@ -1138,9 +1175,10 @@ export class TabStorageRepository {
                         : new Error("The destination tree key cannot be replaced."),
             };
         }
+        this.forgetWrites(targetTabId);
         this.pending.set(targetTabId, copy);
         this.setReadStatus(targetTabId, { kind: "available" });
-        this.scheduleFlush();
+        this.scheduleChange("edit");
         return { kind: "copied" };
     }
 
@@ -1179,7 +1217,7 @@ export class TabStorageRepository {
         }
     }
 
-    /** Validated independent candidate without migrating, flushing or recovering the source. */
+    /** Validated independent candidate without flushing or recovering the source. */
     readForClone(sourceTabId: string, requireExisting = false): TreeState | null {
         // A duplication read cannot recover the original cached store. Only explicit hydration
         // may release its existing gate, even when the underlying storage has become readable.
@@ -1187,7 +1225,7 @@ export class TabStorageRepository {
         const source =
             status.kind === "unreadable" || status.kind === "unavailable"
                 ? status
-                : this.readTreeValue(sourceTabId, { requireExisting, migrate: false });
+                : this.readTree(sourceTabId, requireExisting);
         if (source.kind === "absent") return null;
         if (source.kind === "unavailable") {
             throw new Error("Could not read the source tree for duplication.", {
@@ -1210,11 +1248,43 @@ export class TabStorageRepository {
     }
 
     remove(tabId: string) {
-        this.pending.delete(tabId);
-        this.failedWrites.delete(tabId);
-        this.notifiedLimitTabs.delete(tabId);
-        sessionStorage.removeItem(tabId);
+        this.forgetWrites(tabId);
+        const freedSpace = this.removeStoredItem(tabId);
         this.setReadStatus(tabId, NOT_READ_STATUS);
+        if (freedSpace) this.retryWritesRefusedForSpace();
+    }
+
+    /** Drops everything known about the tab's writes; a compression in flight is not written. */
+    private forgetWrites(tabId: string) {
+        this.pending.delete(tabId);
+        this.lastStates.delete(tabId);
+        this.failedWrites.delete(tabId);
+        this.notifiedFailures.delete(tabId);
+        this.cancelCompression(tabId);
+    }
+
+    private cancelCompression(tabId: string) {
+        const compression = this.compressing.get(tabId);
+        if (compression) compression.cancelled = true;
+    }
+
+    /** Removes the key and tells whether it held a value. */
+    private removeStoredItem(tabId: string): boolean {
+        const before = sessionStorage.length;
+        sessionStorage.removeItem(tabId);
+        return sessionStorage.length < before;
+    }
+
+    /**
+     * Another tab's tree that did not fit may fit once a stored one is gone (f-20270102-05). Any
+     * other failure, such as a tree over the size limit, is not repaired by freed space.
+     */
+    private retryWritesRefusedForSpace() {
+        for (const error of this.failedWrites.values()) {
+            if (!isStorageFullError(error)) continue;
+            this.scheduleChange("edit");
+            return;
+        }
     }
 
     /** Removes a known tree without letting cleanup failures abort its owning operation. */
@@ -1394,12 +1464,14 @@ export class TabStorageRepository {
             clearTimeout(this.flushTimeout);
             this.flushTimeout = null;
         }
+        this.flushDeadline = Infinity;
         const failedTabIds: string[] = [];
         let notifyError: unknown;
         // Pending entries passed the write blocker before admission and stay authoritative until
         // flushed, so checking the same gate again here cannot add protection.
         for (const [tabId, value] of this.pending) {
-            const error = this.commit(tabId, () => {
+            this.cancelCompression(tabId);
+            const error = this.commit(tabId, value, () => {
                 this.validateForFlush(value);
                 return serializeStorageValue(value);
             });
@@ -1410,7 +1482,7 @@ export class TabStorageRepository {
             }
         }
         if (notify && notifyError !== undefined) {
-            reportPersistError(persistStorageWriteError(notifyError));
+            reportPersistError(persistTreeSaveError(notifyError));
         }
         return failedTabIds;
     }
@@ -1418,29 +1490,36 @@ export class TabStorageRepository {
     /**
      * Starts the background flush in a new task instead of after the debounce. Not in the
      * caller's task: the dirty transition of an edit calls it, and the validation and the
-     * serialization must not delay that edit's first frame.
+     * serialization must not delay that edit's first frame. No later write postpones it.
      */
     flushSoon() {
+        this.flushDeadline = performance.now();
         this.scheduleFlush(0);
     }
 
     /**
      * The debounced flush: each pending tree is validated and serialized here and compressed in
      * the storage compressor's worker, so an edit of a large tree does not block the main thread
-     * for the compression (f-20261201-06). One compression per tab is in flight; a result is
-     * written only while its tree is still the tab's pending one, and a newer write, a seed, a
-     * synchronous flush or a removal in between supersedes it. A tree that became pending while
-     * its tab's compression was in flight is started when that compression settles. Without the
-     * worker this is the synchronous flush.
+     * for the compression (f-20261201-06). One compression per tab is in flight. Its result is
+     * written although a newer tree of the tab is pending, so changes arriving faster than one
+     * compression are still stored; a seed, a synchronous flush or a removal in between cancels
+     * it. The newer tree keeps its own timer, and one whose timer fired meanwhile starts when the
+     * compression settles. Without the worker this is the synchronous flush.
      */
-    private flushInBackground() {
+    private flushInBackground(onlyTabId?: string) {
         if (!storageCompressor.ensureStarted()) {
             this.flush({ notify: true });
             return;
         }
         let notifyError: unknown;
         for (const [tabId, value] of this.pending) {
-            if (this.compressing.has(tabId)) continue;
+            if (onlyTabId !== undefined && tabId !== onlyTabId) continue;
+            const running = this.compressing.get(tabId);
+            if (running) {
+                // Cancelled, or for an older tree: this one still has to be stored.
+                if (running.cancelled || running.value !== value) running.overdue = true;
+                continue;
+            }
             let json: string;
             try {
                 this.validateForFlush(value);
@@ -1457,25 +1536,23 @@ export class TabStorageRepository {
                 // The worker failed during this loop: report what this loop claimed, then finish
                 // on the main thread.
                 if (notifyError !== undefined) {
-                    reportPersistError(persistStorageWriteError(notifyError));
+                    reportPersistError(persistTreeSaveError(notifyError));
                 }
                 // One notice per flush: the fallback notifies only when this loop has not.
                 this.flush({ notify: notifyError === undefined });
                 return;
             }
-            this.compressing.add(tabId);
+            const compression: Compression = { value, cancelled: false, overdue: false };
+            this.compressing.set(tabId, compression);
             const settle = (serialized: () => string) => {
                 this.compressing.delete(tabId);
-                const current = this.pending.get(tabId);
-                if (current !== value) {
-                    // Superseded: a newer pending tree of this tab starts now.
-                    if (current !== undefined) this.flushInBackground();
-                    return;
+                if (!compression.cancelled) {
+                    const error = this.commit(tabId, value, serialized);
+                    if (error !== null && this.claimNotification(tabId, error)) {
+                        reportPersistError(persistTreeSaveError(error));
+                    }
                 }
-                const error = this.commit(tabId, serialized);
-                if (error !== null && this.claimNotification(tabId, error)) {
-                    reportPersistError(persistStorageWriteError(error));
-                }
+                if (compression.overdue) this.flushInBackground(tabId);
             };
             compressed.then(
                 (result) => settle(() => result),
@@ -1485,24 +1562,35 @@ export class TabStorageRepository {
             );
         }
         // One notice per flush, as the synchronous flush gives.
-        if (notifyError !== undefined) reportPersistError(persistStorageWriteError(notifyError));
+        if (notifyError !== undefined) reportPersistError(persistTreeSaveError(notifyError));
     }
 
     private validateForFlush(value: StoredTree) {
         // The read gate, applied before the write: a tree that would not rehydrate is never
-        // stored in place of the last one that does.
-        const parsed = parseTreeResult(value.state);
+        // stored in place of the last one that does. A root that passed before is represented by
+        // itself without its moves, so headers, report and scores are still checked.
+        const root = isRecord(value.state) && isRecord(value.state.root) ? value.state.root : null;
+        const known = root !== null && this.validatedRoots.has(root);
+        const parsed = parseTreeResult(
+            known
+                ? { ...(value.state as Record<string, unknown>), root: { ...root, children: [] } }
+                : value.state,
+        );
         if (parsed === null) refuseFlush(null);
         if ("limit" in parsed) refuseFlush(parsed.limit);
+        if (root) this.validatedRoots.add(root);
     }
 
-    /** Writes one pending tree. Returns the failure, or null once it is stored. */
-    private commit(tabId: string, serialized: () => string): unknown {
+    /**
+     * Writes one tree of the tab; a newer pending one stays pending. Returns the failure, or null
+     * once it is stored.
+     */
+    private commit(tabId: string, value: StoredTree, serialized: () => string): unknown {
         try {
             sessionStorage.setItem(tabId, serialized());
-            this.pending.delete(tabId);
+            if (this.pending.get(tabId) === value) this.pending.delete(tabId);
             this.failedWrites.delete(tabId);
-            this.notifiedLimitTabs.delete(tabId);
+            this.notifiedFailures.delete(tabId);
             this.setReadStatus(tabId, { kind: "available" });
             this.notifyCommittedWrite(tabId);
             return null;
@@ -1513,18 +1601,18 @@ export class TabStorageRepository {
     }
 
     private recordFailedWrite(tabId: string, error: unknown) {
-        this.failedWrites.add(tabId);
+        this.failedWrites.set(tabId, error);
         warnSafely(`Could not persist tree storage ${tabId}: ${String(error)}`);
     }
 
     /**
-     * Whether a failure is to be reported, recording the report: a limit failure is reported once
-     * per tab until a write of that tab succeeds.
+     * Whether a failure is to be reported, recording the report: a tab's failure is reported once
+     * until a write of that tab succeeds or fails for another reason.
      */
     private claimNotification(tabId: string, error: unknown): boolean {
-        if (!(error instanceof TreeStorageLimitError)) return true;
-        if (this.notifiedLimitTabs.has(tabId)) return false;
-        this.notifiedLimitTabs.add(tabId);
+        const kind = failureKind(error);
+        if (this.notifiedFailures.get(tabId) === kind) return false;
+        this.notifiedFailures.set(tabId, kind);
         return true;
     }
 
@@ -1535,6 +1623,7 @@ export class TabStorageRepository {
     discardPending() {
         // A flush that is still scheduled then finds nothing to write.
         this.pending.clear();
+        for (const compression of this.compressing.values()) compression.cancelled = true;
     }
 
     pendingCount() {
@@ -1556,13 +1645,37 @@ export class TabStorageRepository {
         for (const listener of this.writeListeners) listener(tabId);
     }
 
-    private scheduleFlush(delay = DEBOUNCE_MS) {
+    /**
+     * Storing walks and serializes the whole tree on the main thread, so it waits for a pause and
+     * never falls between quick steps on its own. A score, which an engine sends several times a
+     * second, starts a timer only when none runs. A step restarts the debounce. An edit does too,
+     * but from the first edit not yet stored no restart waits longer than MAX_FLUSH_WAIT_MS.
+     */
+    private scheduleChange(change: TreeChange) {
+        if (change === "scores") {
+            if (!this.flushTimeout) this.scheduleFlush(MAX_FLUSH_WAIT_MS);
+            return;
+        }
+        if (change === "edit") {
+            this.flushDeadline = Math.min(
+                this.flushDeadline,
+                performance.now() + MAX_FLUSH_WAIT_MS,
+            );
+        }
+        this.scheduleFlush(DEBOUNCE_MS);
+    }
+
+    private scheduleFlush(delay: number) {
         this.bindFlushHandlers();
         if (this.flushTimeout) clearTimeout(this.flushTimeout);
-        this.flushTimeout = setTimeout(() => {
-            this.flushTimeout = null;
-            this.flushInBackground();
-        }, delay);
+        this.flushTimeout = setTimeout(
+            () => {
+                this.flushTimeout = null;
+                this.flushDeadline = Infinity;
+                this.flushInBackground();
+            },
+            Math.min(delay, this.flushDeadline - performance.now()),
+        );
         // The shared test fixture owns scheduled writes across module resets. This hook
         // neither imports test/platform modules nor changes production lifecycle handlers.
         if (import.meta.env.MODE === "test") {
