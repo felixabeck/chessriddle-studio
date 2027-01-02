@@ -2921,6 +2921,7 @@
     "FileFreshness.AddingGame_chapter": "Hoofdstuk toevoegen…",
     "FileFreshness.AppendChanged": "Het geselecteerde bestand is tijdens het opslaan gewijzigd. Je partij is niet toegevoegd; kies opnieuw een bestand.",
     "FileFreshness.AppendMayHaveBeenAdded": "De partij is mogelijk al aan het geselecteerde bestand toegevoegd. Laad opnieuw van schijf om deze waarschuwing weg te halen.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "De partij is mogelijk al aan het geselecteerde bestand toegevoegd. Controleer dat bestand. Gebruik “{{action}}” om de partij ergens anders op te slaan.",
     "FileFreshness.Changed": "Deze partij is op schijf gewijzigd terwijl je haar bewerkte.",
     "FileFreshness.Changed_chapter": "Dit hoofdstuk is op schijf gewijzigd terwijl je het bewerkte.",
     "FileFreshness.Changed_tree": "Dit repertoire is op schijf gewijzigd terwijl je het bewerkte.",

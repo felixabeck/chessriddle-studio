@@ -224,9 +224,7 @@ export function useSaveAsNewGame({
           if (normalized.backendCategory === "stale-game") {
             setPanelError(t("FileFreshness.AppendChanged"));
           } else {
-            if (isUnavailableFileError(normalized)) {
-              setFileFreshness(tabId, "unavailable");
-            }
+            // The failure concerns the file the player picked: the tab's own file stays as it is.
             setPanelError(failureSentence(normalized, t) ?? null);
           }
           if (throwOnFailure) throw normalized;

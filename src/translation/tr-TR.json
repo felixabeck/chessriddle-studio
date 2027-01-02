@@ -2921,6 +2921,7 @@
     "FileFreshness.AddingGame_chapter": "Bölüm ekleniyor…",
     "FileFreshness.AppendChanged": "Seçilen dosya kaydetme sırasında değişti. Oyunun eklenmedi; yeniden bir dosya seç.",
     "FileFreshness.AppendMayHaveBeenAdded": "Oyun seçilen dosyaya zaten eklenmiş olabilir. Bu uyarıyı kaldırmak için diskten yeniden yükle.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "Oyun seçilen dosyaya zaten eklenmiş olabilir. O dosyayı kontrol et. Oyunu başka bir yere kaydetmek için “{{action}}” komutunu kullan.",
     "FileFreshness.Changed": "Sen düzenlerken bu oyun diskte değişti.",
     "FileFreshness.Changed_chapter": "Siz düzenlerken bu bölüm diskte değişti.",
     "FileFreshness.Changed_tree": "Siz düzenlerken bu repertuvar diskte değişti.",

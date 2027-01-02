@@ -3041,6 +3041,7 @@
     "FileFreshness.AddingGame_chapter": "Ajout du chapitre…",
     "FileFreshness.AppendChanged": "Le fichier sélectionné a changé pendant l’enregistrement. Votre partie n’a pas été ajoutée ; choisissez à nouveau un fichier.",
     "FileFreshness.AppendMayHaveBeenAdded": "La partie a peut-être déjà été ajoutée au fichier sélectionné. Rechargez depuis le disque pour effacer cet avertissement.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "La partie a peut-être déjà été ajoutée au fichier sélectionné. Vérifiez ce fichier. Pour enregistrer la partie ailleurs, utilisez « {{action}} ».",
     "FileFreshness.Changed": "Cette partie a été modifiée sur le disque pendant que vous la modifiiez.",
     "FileFreshness.Changed_chapter": "Ce chapitre a été modifié sur le disque pendant que vous le modifiiez.",
     "FileFreshness.Changed_tree": "Ce répertoire a été modifié sur le disque pendant que vous le modifiiez.",

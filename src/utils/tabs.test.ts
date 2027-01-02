@@ -1331,6 +1331,12 @@ function targetFile() {
     };
 }
 
+function mayHaveBeenAddedText() {
+    return i18n.t("FileFreshness.AppendMayHaveBeenAddedCheckFile", {
+        action: i18n.t("Board.Database.Save"),
+    });
+}
+
 function saveFresh(fixture: ReturnType<typeof saveFixture>, store = fixture.store) {
     return saveToFile({
         tab: fixture.tabs[0],
@@ -1853,64 +1859,92 @@ test("fresh append queues a concurrent save and supersedes it after rebinding", 
     expect(mocks.writeGame).toHaveBeenCalledOnce();
 });
 
-test("fresh append queues a concurrent save and blocks it after an uncertain failure", async () => {
-    await initializeI18n();
-    const fixture = saveFixture({ kind: "none", stamp: null });
-    mocks.pickPgnFile.mockResolvedValue(targetFile());
-    const pending = deferred<{ stamp: string; revision: string }>();
-    mocks.writeGame.mockReturnValueOnce(pending.promise);
-    const first = saveFresh(fixture);
-    await vi.waitFor(() => expect(mocks.writeGame).toHaveBeenCalledOnce());
-    const second = saveFresh(fixture);
-    pending.reject({
-        tag: "backend-error",
-        category: "durability",
-        message: "Committed but durability uncertain: follow-up",
-    });
-    const [firstResult, secondResult] = await Promise.all([first, second]);
-    expect(mocks.writeGame).toHaveBeenCalledOnce();
-    expect(firstResult).toMatchObject({
-        status: "failed",
-        error: { category: "applied-despite-error", backendCategory: "durability" },
-    });
-    expect(secondResult).toMatchObject({
-        status: "failed",
-        error: {
-            category: "applied-despite-error",
-            message: i18n.t("FileFreshness.AppendMayHaveBeenAdded"),
-        },
-    });
-    expect(fixture.store.getState().appendAttempted).toBe(true);
-    tabStorage.flush();
-    expect(new TabStorageRepository().read("save-test")?.state).toMatchObject({
-        appendAttempted: true,
-    });
-});
+test.each([
+    { failure: "durability", category: "applied-despite-error" },
+    { failure: "conflict", category: "validation" },
+    { failure: "operation-and-cleanup", category: "unexpected" },
+    { failure: "no category", category: "unexpected" },
+])(
+    "fresh append queues a concurrent save and blocks it after an uncertain failure: $failure",
+    async ({ failure, category }) => {
+        await initializeI18n();
+        const fixture = saveFixture({ kind: "none", stamp: null });
+        mocks.pickPgnFile.mockResolvedValue(targetFile());
+        const pending = deferred<{ stamp: string; revision: string }>();
+        mocks.writeGame.mockReturnValueOnce(pending.promise);
+        const first = saveFresh(fixture);
+        await vi.waitFor(() => expect(mocks.writeGame).toHaveBeenCalledOnce());
+        const second = saveFresh(fixture);
+        pending.reject(
+            failure === "no category"
+                ? new Error("Bridge broke")
+                : { tag: "backend-error", category: failure, message: "Follow-up" },
+        );
+        const [firstResult, secondResult] = await Promise.all([first, second]);
+        expect(mocks.writeGame).toHaveBeenCalledOnce();
+        expect(mocks.pickPgnFile).toHaveBeenCalledOnce();
+        expect(firstResult).toMatchObject({
+            status: "failed",
+            error: { category, message: expect.stringContaining(mayHaveBeenAddedText()) },
+        });
+        expect(secondResult).toMatchObject({
+            status: "failed",
+            error: { category: "applied-despite-error", message: mayHaveBeenAddedText() },
+        });
+        expect(fixture.store.getState().appendAttempted).toBe(true);
+        tabStorage.flush();
+        expect(new TabStorageRepository().read("save-test")?.state).toMatchObject({
+            appendAttempted: true,
+        });
+    },
+);
 
-test("fresh stale-count refusal clears only its marker and permits a counted retry", async () => {
-    const fixture = saveFixture({ kind: "none", stamp: null });
-    mocks.pickPgnFile
-        .mockResolvedValueOnce(targetFile())
-        .mockResolvedValueOnce({ ...targetFile(), numGames: 9 });
-    mocks.writeGame.mockRejectedValueOnce({
-        tag: "backend-error",
-        category: "stale-game",
-        message: "Concurrent append",
-    });
-    await expect(saveFresh(fixture)).resolves.toMatchObject({
-        status: "failed",
-        error: { backendCategory: "stale-game" },
-    });
-    expect(fixture.store.getState()).toMatchObject({ dirty: true, appendAttempted: false });
-    expect(new TabStorageRepository().read("save-test")?.state).toMatchObject({
-        appendAttempted: false,
-    });
-    mocks.writeGame.mockResolvedValueOnce({ stamp: stampB, revision: "retry" });
-    await expect(saveFresh(fixture)).resolves.toBe("saved");
-    expect(mocks.writeGame).toHaveBeenLastCalledWith(destinationHandle, 9, expect.any(String), {
-        kind: "append",
-    });
-});
+test.each(
+    [
+        "stale-game",
+        "chess-data",
+        "parsing",
+        "invalid-input",
+        "permission",
+        "missing-resource",
+        "resource-limit",
+        "io",
+        "cancellation",
+    ].flatMap((category) => [
+        { category, restarted: false },
+        { category, restarted: true },
+    ]),
+)(
+    "fresh $category refusal clears only its marker and permits a counted retry, restarted: $restarted",
+    async ({ category, restarted }) => {
+        await initializeI18n();
+        const fixture = saveFixture({ kind: "none", stamp: null });
+        mocks.pickPgnFile
+            .mockResolvedValueOnce(targetFile())
+            .mockResolvedValueOnce({ ...targetFile(), numGames: 9 });
+        mocks.writeGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category,
+            message: "Refused before the write",
+        });
+        const refused = await saveFresh(fixture);
+        expect(refused).toMatchObject({ status: "failed", error: { backendCategory: category } });
+        expect(JSON.stringify(refused)).not.toContain("may already have been added");
+        expect(fixture.store.getState()).toMatchObject({ dirty: true, appendAttempted: false });
+        expect(new TabStorageRepository().read("save-test")?.state).toMatchObject({
+            appendAttempted: false,
+        });
+        if (restarted) closeTreeStore("save-test");
+        const store = restarted ? createTreeStore("save-test") : fixture.store;
+        expect(store === fixture.store).toBe(!restarted);
+        mocks.writeGame.mockResolvedValueOnce({ stamp: stampB, revision: "retry" });
+        await expect(saveFresh(fixture, store)).resolves.toBe("saved");
+        expect(mocks.pickPgnFile).toHaveBeenCalledTimes(2);
+        expect(mocks.writeGame).toHaveBeenLastCalledWith(destinationHandle, 9, expect.any(String), {
+            kind: "append",
+        });
+    },
+);
 
 test.each(["picker", "write"])(
     "fresh completion after owner replacement at %s changes nothing",
@@ -2034,7 +2068,7 @@ test.each(["null-stamp", "null-revision", "applied-error", "admission-refused"])
         await expect(save()).resolves.toMatchObject({
             status: "failed",
             error: {
-                message: expect.stringContaining(i18n.t("FileFreshness.AppendMayHaveBeenAdded")),
+                message: expect.stringContaining(mayHaveBeenAddedText()),
             },
         });
         expect(fixture.tabs[0].gameOrigin).toEqual({ kind: "none" });
@@ -2046,7 +2080,7 @@ test.each(["null-stamp", "null-revision", "applied-error", "admission-refused"])
         });
         await expect(save()).resolves.toMatchObject({
             status: "failed",
-            error: { message: i18n.t("FileFreshness.AppendMayHaveBeenAdded") },
+            error: { message: mayHaveBeenAddedText() },
         });
         expect(tabStorage.flush()).toEqual([]);
         expect(new TabStorageRepository().read("save-test")?.state).toMatchObject({

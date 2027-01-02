@@ -1074,6 +1074,60 @@ test("a countPgnGames rejection is a no-write and clears the marker", async () =
     expect(JSON.stringify(result)).not.toContain("may already have been added");
 });
 
+test.each([
+    ["stale-game", false],
+    ["chess-data", false],
+    ["parsing", false],
+    ["invalid-input", false],
+    ["permission", false],
+    ["missing-resource", false],
+    ["resource-limit", false],
+    ["io", false],
+    ["cancellation", false],
+    ["durability", true],
+    ["conflict", true],
+    ["operation-and-cleanup", true],
+] as const)(
+    "a Library file append failing with %s blocks the file: %s",
+    async (category, blocks) => {
+        const f = fixture({ kind: "none" });
+        native.writeGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category,
+            message: "refused",
+        });
+        const result = await saveToLibraryFile({ ...f.args(), file: repertoireFile });
+        expect(result).toMatchObject({ status: "failed", error: { backendCategory: category } });
+        expect(JSON.stringify(result).includes("may already have been added")).toBe(blocks);
+        expect(f.store.getState().storeAttempts ?? []).toEqual(
+            blocks ? ["file:repertoire-file"] : [],
+        );
+    },
+);
+
+test.each([
+    ["conflict", false],
+    ["permission", false],
+    ["io", true],
+    ["missing-resource", true],
+    ["resource-limit", true],
+] as const)(
+    "a database insert failing with %s blocks the database: %s",
+    async (category, blocks) => {
+        const f = fixture({ kind: "none" });
+        native.insertDbGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category,
+            message: "refused",
+        });
+        expect(await saveToDatabase({ ...f.args(), database })).toMatchObject({
+            status: "failed",
+            error: { backendCategory: category },
+        });
+        expect((f.store.getState().storeAttempts ?? []).length).toBe(blocks ? 1 : 0);
+    },
+);
+
 test("fileDraft stale-game and uncertain append keep their messages", async () => {
     const f = fixture({ kind: "fileDraft", file: repertoireFile });
     native.writeGame.mockRejectedValueOnce({

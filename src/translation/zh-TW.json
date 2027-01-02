@@ -2801,6 +2801,7 @@
     "FileFreshness.AddingGame_chapter": "正在新增章節…",
     "FileFreshness.AppendChanged": "儲存時所選檔案已變更。未新增棋局；請重新選取檔案。",
     "FileFreshness.AppendMayHaveBeenAdded": "棋局可能已新增至所選檔案。請從磁碟重新載入以清除此提示。",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "棋局可能已新增至所選檔案。請檢查該檔案。若要將棋局儲存到其他位置，請使用「{{action}}」。",
     "FileFreshness.Changed": "編輯期間，此棋局在磁碟上有所變更。",
     "FileFreshness.Changed_chapter": "編輯期間，此章節在磁碟上有所變更。",
     "FileFreshness.Changed_tree": "編輯期間，此開局庫在磁碟上有所變更。",

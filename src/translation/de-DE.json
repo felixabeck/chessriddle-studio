@@ -2921,6 +2921,7 @@
     "FileFreshness.AddingGame_chapter": "Kapitel wird hinzugefügt …",
     "FileFreshness.AppendChanged": "Die ausgewählte Datei hat sich während des Speicherns geändert. Deine Partie wurde nicht angehängt. Wähle erneut eine Datei aus.",
     "FileFreshness.AppendMayHaveBeenAdded": "Die Partie wurde möglicherweise bereits zur ausgewählten Datei hinzugefügt. Lade von der Festplatte neu, um diesen Hinweis zu entfernen.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "Die Partie wurde möglicherweise bereits zur ausgewählten Datei hinzugefügt. Prüfe diese Datei. Um die Partie woanders zu speichern, nutze „{{action}}“.",
     "FileFreshness.Changed": "Diese Partie wurde während deiner Bearbeitung auf der Festplatte geändert.",
     "FileFreshness.Changed_chapter": "Dieses Kapitel wurde während deiner Bearbeitung auf der Festplatte geändert.",
     "FileFreshness.Changed_tree": "Dieses Repertoire wurde während deiner Bearbeitung auf der Festplatte geändert.",

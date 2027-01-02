@@ -2801,6 +2801,7 @@
     "FileFreshness.AddingGame_chapter": "章を追加中…",
     "FileFreshness.AppendChanged": "保存中に選択したファイルが変更されました。対局は追加されていません。ファイルを選び直してください。",
     "FileFreshness.AppendMayHaveBeenAdded": "対局はすでに選択したファイルに追加されている可能性があります。この警告を消すには、ディスクから再読み込みしてください。",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "対局はすでに選択したファイルに追加されている可能性があります。そのファイルを確認してください。対局を別の場所に保存するには「{{action}}」を使ってください。",
     "FileFreshness.Changed": "編集中に、ディスク上のこの対局が変更されました。",
     "FileFreshness.Changed_chapter": "編集中に、ディスク上のこの章が変更されました。",
     "FileFreshness.Changed_tree": "編集中に、ディスク上のこのレパートリーが変更されました。",

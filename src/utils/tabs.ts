@@ -58,6 +58,7 @@ import { fileWorkspaceKey } from "./pathCapabilities";
 import type {
     CollectionDescriptor,
     DatabaseHandle,
+    ErrorCategory,
     FileWorkspaceHandle,
     NormalizedGame,
     OpenedLinkedGame,
@@ -1322,7 +1323,8 @@ type SaveArguments = {
     /**
      * Called when a write was issued and its outcome is unknown (the tab becomes unverified):
      * the read-back has no stamp, or the backend reports the write applied despite an error.
-     * Every other failure happened before anything was replaced.
+     * Every other failure is taken as not written, also an I/O error that a network drive answers
+     * after applying the rename.
      */
     onUncertainWrite?: () => void;
 };
@@ -1357,12 +1359,37 @@ function applyResolvedStore({
     return insertIntoDatabase({ tab, store, getTab, updateTab, database: target.database });
 }
 
+/** Refusals that come before any write, or roll a database insert back. */
+const REFUSED_WRITES: readonly (ErrorCategory | undefined)[] = [
+    "stale-game",
+    "chess-data",
+    "parsing",
+    "invalid-input",
+    "permission",
+];
+
+/**
+ * The failures of an append that show that the file was not replaced. The native append answers
+ * `durability` for every failure after it replaced the file; these come before that. `conflict` can
+ * also be a panic after the replacement, and a failure without a backend category says nothing
+ * about the file, so both count as possibly written.
+ */
+const FILE_NOT_WRITTEN = [
+    ...REFUSED_WRITES,
+    "missing-resource",
+    "resource-limit",
+    "io",
+    "cancellation",
+] as const;
+
 type StoreWriteContext = {
     tab: Tab;
     store: StoreApi<TreeStoreState>;
     getTab: (tabId: string) => Tab | undefined;
     updateTab: UpdateTab;
     destination: string;
+    /** The failures of the write that show that the game was not added. */
+    notWritten: readonly (ErrorCategory | undefined)[];
 };
 
 async function runStoreAttempt(
@@ -1374,7 +1401,6 @@ async function runStoreAttempt(
         setCompletionOwner: (successor: Tab) => void;
         markAttempted: () => void;
     }) => Promise<SaveResult>,
-    options?: { insertConflictIsNoWrite?: boolean },
 ): Promise<SaveResult> {
     let completionOwner = ctx.tab;
     const owns = () => {
@@ -1387,7 +1413,6 @@ async function runStoreAttempt(
     };
     let destination: string | undefined;
     let attempted = false;
-    let inserting = false;
     const clearAttempt = () => {
         ctx.store
             .getState()
@@ -1430,19 +1455,13 @@ async function runStoreAttempt(
             },
             markAttempted: () => {
                 attempted = true;
-                if (options?.insertConflictIsNoWrite) inserting = true;
             },
         });
     } catch (error) {
         const failure = failed(error);
-        // These typed rejections precede a write or roll the transaction back. A transport or
-        // durability failure provides no such evidence and must retain its destination marker.
-        const noWrite =
-            ["chess-data", "parsing", "invalid-input", "permission", "stale-game"].includes(
-                failure.error.backendCategory ?? "",
-            ) ||
-            (inserting && failure.error.backendCategory === "conflict");
-        if (destination && (!attempted || noWrite)) clearAttempt();
+        // Any other failure keeps the destination's marker: the game may have been added.
+        if (destination && (!attempted || ctx.notWritten.includes(failure.error.backendCategory)))
+            clearAttempt();
         if (!owns()) return "superseded";
         if (destination && ctx.store.getState().storeAttempts?.includes(destination)) {
             failure.error = withLead(failure.error, i18n.t("Board.Database.MayHaveBeenAdded"));
@@ -1459,7 +1478,14 @@ async function storeIntoPgnFile({
     file,
 }: SaveArguments & { tab: Tab; file: FileMetadata }): Promise<SaveResult> {
     return runStoreAttempt(
-        { tab, store, getTab, updateTab, destination: fileStoreKey(file.handle) },
+        {
+            tab,
+            store,
+            getTab,
+            updateTab,
+            destination: fileStoreKey(file.handle),
+            notWritten: FILE_NOT_WRITTEN,
+        },
         async ({ owns, pgn, clearAttempt, setCompletionOwner, markAttempted }) => {
             if (!owns()) return "superseded";
             const numGames = await tauri.countPgnGames(file.handle);
@@ -1497,6 +1523,7 @@ async function insertIntoDatabase({
             getTab,
             updateTab,
             destination: `database:${databaseHandleKey(database)}`,
+            notWritten: [...REFUSED_WRITES, "conflict"],
         },
         async ({ owns, pgn, clearAttempt, setCompletionOwner, markAttempted }) => {
             markAttempted();
@@ -1526,7 +1553,6 @@ async function insertIntoDatabase({
                 ? "saved"
                 : "superseded";
         },
-        { insertConflictIsNoWrite: true },
     );
 }
 
@@ -1574,8 +1600,8 @@ function admitStoredGame({
 }
 
 /** The durable marker is also the synchronous admission guard for concurrent submissions.
- * Keep it until an observed append has an admitted origin, or a known stale refusal proves
- * nothing was written. A cold store must refuse the same uncertain append too. */
+ * Keep it until an observed append has an admitted origin, or the failure proves that nothing was
+ * written (`FILE_NOT_WRITTEN`). A cold store must refuse the same uncertain append too. */
 export async function appendStoreGame({
     tab,
     store,
@@ -1629,11 +1655,10 @@ export async function appendStoreGame({
         written = await writeFileGame(selected.handle, selected.numGames, pgn, { kind: "append" });
         recordFileWrite(selected.handle);
     } catch (error) {
-        if (normalizeError(error).category === "applied-despite-error") {
-            recordFileWrite(selected.handle);
-        }
+        const failure = normalizeError(error);
+        if (failure.category === "applied-despite-error") recordFileWrite(selected.handle);
         if (!isCurrent()) return "superseded";
-        if (!storeAttempt && normalizeError(error).backendCategory === "stale-game") {
+        if (!storeAttempt && FILE_NOT_WRITTEN.includes(failure.backendCategory)) {
             store.getState().setAppendAttempted(false);
             tabStorage.flush();
         }
@@ -1773,11 +1798,13 @@ async function saveToFileNow({
         }
         const pgn = serializeStoreTree(store);
         if (currentOrigin.kind === "none") {
-            const uncertain = () =>
-                failed({
-                    category: "applied-despite-error",
-                    message: i18n.t("FileFreshness.AppendMayHaveBeenAdded"),
+            // This tab has no file of its own, so there is nothing to reload.
+            const mayHaveBeenAdded = () =>
+                i18n.t("FileFreshness.AppendMayHaveBeenAddedCheckFile", {
+                    action: i18n.t("Board.Database.Save"),
                 });
+            const uncertain = () =>
+                failed({ category: "applied-despite-error", message: mayHaveBeenAdded() });
             if (store.getState().appendAttempted) return uncertain();
             const selected = await pickPgnFile("export");
             if (!owns()) return "superseded";
@@ -1802,10 +1829,7 @@ async function saveToFileNow({
                 if (!owns()) return "superseded";
                 const failure = failed(error);
                 if (store.getState().appendAttempted) {
-                    failure.error = withLead(
-                        failure.error,
-                        i18n.t("FileFreshness.AppendMayHaveBeenAdded"),
-                    );
+                    failure.error = withLead(failure.error, mayHaveBeenAdded());
                 }
                 return failure;
             }
@@ -1818,10 +1842,7 @@ async function saveToFileNow({
                 // Keep its complete dirty tree available for Save As and recovery.
                 return failed({
                     category: "validation",
-                    message: i18n.t("Collections.RetiredTab", {
-                        defaultValue:
-                            "This database now indexes a PGN collection. Save this game as a new file to preserve your edits.",
-                    }),
+                    message: i18n.t("Collections.RetiredTab"),
                 });
             }
             writingCurrentOrigin = true;

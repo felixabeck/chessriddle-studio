@@ -3161,6 +3161,7 @@
     "FileFreshness.AddingGame_chapter": "Dodawanie rozdziału…",
     "FileFreshness.AppendChanged": "Wybrany plik zmienił się podczas zapisywania. Partia nie została dodana; wybierz plik ponownie.",
     "FileFreshness.AppendMayHaveBeenAdded": "Partia mogła już zostać dodana do wybranego pliku. Wczytaj ponownie z dysku, aby usunąć to ostrzeżenie.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "Partia mogła już zostać dodana do wybranego pliku. Sprawdź ten plik. Aby zapisać partię w innym miejscu, użyj polecenia „{{action}}”.",
     "FileFreshness.Changed": "Ta partia zmieniła się na dysku podczas edycji.",
     "FileFreshness.Changed_chapter": "Ten rozdział zmienił się na dysku podczas edycji.",
     "FileFreshness.Changed_tree": "Ten repertuar zmienił się na dysku podczas edycji.",

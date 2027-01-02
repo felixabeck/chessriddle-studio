@@ -3041,6 +3041,7 @@
     "FileFreshness.AddingGame_chapter": "Añadiendo capítulo…",
     "FileFreshness.AppendChanged": "El archivo seleccionado cambió durante el guardado. No se añadió tu partida; vuelve a elegir un archivo.",
     "FileFreshness.AppendMayHaveBeenAdded": "Es posible que la partida ya se haya añadido al archivo seleccionado. Vuelve a cargar desde el disco para quitar este aviso.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "Es posible que la partida ya se haya añadido al archivo seleccionado. Comprueba ese archivo. Para guardar la partida en otro lugar, usa «{{action}}».",
     "FileFreshness.Changed": "Esta partida cambió en el disco mientras la editabas.",
     "FileFreshness.Changed_chapter": "Este capítulo cambió en el disco mientras lo editabas.",
     "FileFreshness.Changed_tree": "Este repertorio cambió en el disco mientras lo editabas.",

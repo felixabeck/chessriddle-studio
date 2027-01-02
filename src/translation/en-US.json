@@ -2921,6 +2921,7 @@
     "FileFreshness.AddingGame_chapter": "Adding chapter…",
     "FileFreshness.AppendChanged": "The selected file changed while saving. Your game was not appended; choose a file again.",
     "FileFreshness.AppendMayHaveBeenAdded": "The game may already have been added to the selected file. Reload from disk to clear this warning.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "The game may already have been added to the selected file. Check that file. To store this game elsewhere, use “{{action}}”.",
     "FileFreshness.Changed": "This game changed on disk while you were editing.",
     "FileFreshness.Changed_chapter": "This chapter changed on disk while you were editing.",
     "FileFreshness.Changed_tree": "This repertoire changed on disk while you were editing.",

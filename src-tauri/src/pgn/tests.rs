@@ -3256,7 +3256,6 @@ async fn write_through_capability(
     .await
 }
 
-#[cfg(unix)]
 async fn append_through_capability(
     app: &tauri::AppHandle<tauri::test::MockRuntime>,
     handle: &crate::infra::path_authority::FileWorkspaceHandle,
@@ -6858,6 +6857,45 @@ async fn write_game_core_still_appends() {
     let body = std::fs::read_to_string(&path).expect("read appended PGN");
     assert!(body.contains("[Event \"A\"]"));
     assert!(body.contains("[Event \"B\"]"));
+}
+
+/// The renderer relies on this to let a player retry a refused append (`FILE_NOT_WRITTEN` in
+/// `src/utils/tabs.ts`).
+#[tokio::test]
+async fn an_append_answers_durability_exactly_when_it_replaced_the_file() {
+    use crate::error::ErrorCategory;
+    use crate::infra::fs::{AtomicFileFaultPoint, AtomicWriterInjector};
+
+    struct FailAt(AtomicFileFaultPoint);
+    impl AtomicWriterInjector for FailAt {
+        fn inject(&self, point: AtomicFileFaultPoint) -> io::Result<()> {
+            if point == self.0 {
+                return Err(io::Error::other("injected append fault"));
+            }
+            Ok(())
+        }
+    }
+
+    let original: &[u8] = b"[Event \"A\"]\n\n1. e4 *\n";
+    for (point, category) in [
+        (AtomicFileFaultPoint::Write, ErrorCategory::Io),
+        (AtomicFileFaultPoint::FileSync, ErrorCategory::Io),
+        (AtomicFileFaultPoint::Rename, ErrorCategory::Io),
+        (AtomicFileFaultPoint::ParentSync, ErrorCategory::Durability),
+    ] {
+        let (_directory, path, app, handle) = batch_test_setup(original);
+        app.state::<AppState>()
+            .pgn_repository
+            .set_atomic_file_injector(Some(Arc::new(FailAt(point))))
+            .unwrap();
+        let error =
+            append_through_capability(&app, &handle, 1, "[Event \"B\"]\n\n1. d4 *\n".into())
+                .await
+                .expect_err("injected fault");
+        assert_eq!(error.category(), category, "{point:?}");
+        let replaced = std::fs::read(&path).unwrap() != original;
+        assert_eq!(replaced, category == ErrorCategory::Durability, "{point:?}");
+    }
 }
 
 #[tokio::test]

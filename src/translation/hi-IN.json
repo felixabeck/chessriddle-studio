@@ -2921,6 +2921,7 @@
     "FileFreshness.AddingGame_chapter": "अध्याय जोड़ा जा रहा है…",
     "FileFreshness.AppendChanged": "सहेजते समय चुनी गई फ़ाइल बदल गई। आपकी बाजी नहीं जोड़ी गई; फ़ाइल फिर से चुनें।",
     "FileFreshness.AppendMayHaveBeenAdded": "हो सकता है कि बाजी चुनी गई फ़ाइल में पहले ही जुड़ चुकी हो। यह चेतावनी हटाने के लिए डिस्क से फिर लोड करें।",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "हो सकता है कि बाजी चुनी गई फ़ाइल में पहले ही जुड़ चुकी हो। उस फ़ाइल को जाँचें। बाजी को कहीं और सहेजने के लिए “{{action}}” का उपयोग करें।",
     "FileFreshness.Changed": "आपके संपादन के दौरान यह बाजी डिस्क पर बदल गई।",
     "FileFreshness.Changed_chapter": "आपके संपादन के दौरान यह अध्याय डिस्क पर बदल गया।",
     "FileFreshness.Changed_tree": "आपके संपादन के दौरान यह रेपर्टोयर डिस्क पर बदल गया।",

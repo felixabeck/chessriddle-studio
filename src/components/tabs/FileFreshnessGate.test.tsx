@@ -1499,7 +1499,7 @@ test("cancelled and stale appends leave the conflicting tree available for retry
 
 test.each([
   ["reload", "invalid-input", "unavailable"],
-  ["append", "invalid-input", "unavailable"],
+  ["append", "invalid-input", "conflict"],
   ["reload", "io", "conflict"],
   ["append", "io", "conflict"],
 ] as const)(
@@ -2297,15 +2297,17 @@ test.each(appendFailures)(
       error: { backendCategory: category, message: `late append ${category}` },
     });
     expect(signal.aborted).toBe(false);
-    expect(treeStore.getState().appendAttempted).toBe(category !== "stale-game");
+    // Only a conflict can be a panic after the replacement; the others precede it.
+    const uncertain = category === "conflict";
+    expect(treeStore.getState().appendAttempted).toBe(uncertain);
     expect(new TabStorageRepository().read(tabId)?.state).toMatchObject({
-      appendAttempted: category !== "stale-game",
+      appendAttempted: uncertain,
       dirty: true,
       sourceStamp: originalStamp,
     });
-    expect(getFileFreshness(tabId).state).toBe(
-      category === "stale-game" || category === "io" ? "conflict" : "unavailable",
-    );
+    // The picked file failed, not the tab's own: its conflict and its board stay.
+    expect(getFileFreshness(tabId).state).toBe("conflict");
+    expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
     expect(host.textContent).toContain(
       category === "stale-game"
         ? "FileFreshness.AppendChanged"
@@ -2313,7 +2315,7 @@ test.each(appendFailures)(
           ? "Common.ConfirmationError.unexpected"
           : `late append ${category}`,
     );
-    expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(category !== "stale-game");
+    expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(uncertain);
   },
 );
 

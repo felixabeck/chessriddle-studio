@@ -545,6 +545,8 @@ function treeReplacementState(tree: CompleteTreeState) {
         // Another game ends any scoresheet review, unless the tree brings its own back.
         scoresheetReview: undefined,
         engineScores: undefined,
+        // Another game was not added where this one may have been.
+        storeAttempts: undefined,
         ...tree,
         documentId: newDocumentId(),
         ownResultLine: null,
@@ -1337,7 +1339,11 @@ function treeMutationActions(
             if (tabId) notifyScoresheetReviewEnded(tabId);
             // The same game, edited as text: one more undo step on the steps before it.
             set((state) => ({
-                ...treeReplacementState({ ...tree, dirty: true }),
+                ...treeReplacementState({
+                    ...tree,
+                    storeAttempts: state.storeAttempts,
+                    dirty: true,
+                }),
                 history: state.history,
             }));
         },

@@ -3291,7 +3291,9 @@ describe("BoardAnalysis", () => {
     });
     expectNotification({
       category: "applied-despite-error",
-      message: i18n.t("FileFreshness.AppendMayHaveBeenAdded"),
+      message: i18n.t("FileFreshness.AppendMayHaveBeenAddedCheckFile", {
+        action: i18n.t("Board.Database.Save"),
+      }),
     });
     expect(jotaiStore.get(tabsAtom)[0]?.gameOrigin).toEqual({ kind: "none" });
     expect(treeStore.getState()).toMatchObject({

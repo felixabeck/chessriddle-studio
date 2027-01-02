@@ -1569,6 +1569,21 @@ test("save writes the clean tree and its new source stamp together", () => {
     });
 });
 
+test("the destinations that may hold a game end with it and survive its text edit", () => {
+    const store = createTreeStore();
+    const replace = {
+        reset: () => store.getState().reset(),
+        setState: () => store.getState().setState({ ...defaultTree(), linkedSource: null }),
+    };
+    for (const end of Object.values(replace)) {
+        store.getState().setStoreAttempts(["file:destination"]);
+        store.getState().applyPgnEdit({ ...defaultTree(), linkedSource: null });
+        expect(store.getState().storeAttempts).toEqual(["file:destination"]);
+        end();
+        expect(store.getState().storeAttempts).toBeUndefined();
+    }
+});
+
 type PracticePathRebasingCase = {
     name: string;
     practicePath: number[];

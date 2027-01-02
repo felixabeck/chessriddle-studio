@@ -3161,6 +3161,7 @@
     "FileFreshness.AddingGame_chapter": "Додавання глави…",
     "FileFreshness.AppendChanged": "Вибраний файл змінився під час збереження. Партію не додано; виберіть файл ще раз.",
     "FileFreshness.AppendMayHaveBeenAdded": "Можливо, партію вже додано до вибраного файлу. Перезавантажте дані з диска, щоб прибрати це попередження.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "Можливо, партію вже додано до вибраного файлу. Перевірте цей файл. Щоб зберегти партію в іншому місці, скористайтеся командою «{{action}}».",
     "FileFreshness.Changed": "Під час редагування партія змінилася на диску.",
     "FileFreshness.Changed_chapter": "Під час редагування глава змінилася на диску.",
     "FileFreshness.Changed_tree": "Під час редагування репертуар змінився на диску.",

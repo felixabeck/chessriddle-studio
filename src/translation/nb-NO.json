@@ -2921,6 +2921,7 @@
     "FileFreshness.AddingGame_chapter": "Legger til kapittel…",
     "FileFreshness.AppendChanged": "Den valgte filen ble endret under lagringen. Partiet ble ikke lagt til. Velg en fil på nytt.",
     "FileFreshness.AppendMayHaveBeenAdded": "Partiet kan allerede ha blitt lagt til i den valgte filen. Last inn fra disken på nytt for å fjerne denne meldingen.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "Partiet kan allerede ha blitt lagt til i den valgte filen. Kontroller den filen. Bruk «{{action}}» for å lagre partiet et annet sted.",
     "FileFreshness.Changed": "Partiet ble endret på disken mens du redigerte det.",
     "FileFreshness.Changed_chapter": "Kapittelet ble endret på disken mens du redigerte det.",
     "FileFreshness.Changed_tree": "Repertoaret ble endret på disken mens du redigerte det.",

@@ -2801,6 +2801,7 @@
     "FileFreshness.AddingGame_chapter": "Menambahkan bab…",
     "FileFreshness.AppendChanged": "Berkas yang dipilih berubah saat menyimpan. Partai Anda tidak ditambahkan; pilih berkas lagi.",
     "FileFreshness.AppendMayHaveBeenAdded": "Partai mungkin sudah ditambahkan ke berkas yang dipilih. Muat ulang dari disk untuk menghilangkan peringatan ini.",
+    "FileFreshness.AppendMayHaveBeenAddedCheckFile": "Partai mungkin sudah ditambahkan ke berkas yang dipilih. Periksa berkas itu. Untuk menyimpan partai di tempat lain, gunakan “{{action}}”.",
     "FileFreshness.Changed": "Partai ini berubah di disk saat Anda mengeditnya.",
     "FileFreshness.Changed_chapter": "Bab ini berubah di disk saat Anda mengeditnya.",
     "FileFreshness.Changed_tree": "Repertoar ini berubah di disk saat Anda mengeditnya.",
