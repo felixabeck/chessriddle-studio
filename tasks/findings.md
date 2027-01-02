@@ -46380,7 +46380,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### After going back to an older version, one tab of a newer kind puts the whole saved session aside for good
 
-* **ID:** f-20270102-03 · **Status:** open · **Area:** frontend-state · **Root:** saved-session-unavailable-at-start · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270102-03 · **Status:** handled · **Area:** frontend-state · **Root:** saved-session-unavailable-at-start · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src/state/workspace.ts:139` (parseStoredWorkspaceForRestore), `src/state/workspace.ts:51` (createWorkspaceSchema), `src/state/workspaceSession.ts:291` (restoreWorkspaceSessionAtStart), `src/state/workspaceTypes.ts:86` (gameOriginSchema), `src/state/workspaceTypes.ts:165` (currentTabSchema)
@@ -46391,6 +46391,10 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Proof:** `src/state/workspaceSession.test.ts`, next to "skipped tree leaf is omitted, quarantined and counted": a session with one good dirty tab and one tab of an unknown type, both with trees, restores the good tab, calls quarantine with only the other key, gives the notice with count 1, and the mirror started afterwards does not remove the other tree. Second case: an unknown tab without a tree, no quarantine call. Today both call `quarantine(null)` and restore nothing. "missing or invalid workspace leaf with other leaves present quarantines all and notifies" stays green.
 * **Root evidence:** `restoreWorkspaceSessionAtStart` in `src/state/workspaceSession.ts` is the one place that decides what happens to a saved session it cannot use, and the three entries are its three wrong outcomes: owners reported as gone, a read error treated as damage, one unknown tab treated as damage to all.
 * **Repair order:** After the read error.
+* **Resolution (2027-01-02):** `parseStoredWorkspaceTabByTab` in `src/state/workspace.ts` keeps the readable tabs and names the trees of the others. `restoreWorkspaceSessionAtStart` asks the native store for those trees and sends a present one down the route of an unreadable tree: put aside alone, never a removal target, counted in the notice. A tab without a stored game is only logged. An unusable envelope, another version, doubled ids and an entry without a tab id still put everything aside. The strict parser is now called `parseStoredWorkspaceStrict` and serves the mirror's own write.
+* **Proof:** new tests for an unknown tab with and without a game, a separate tree key and a shared tree are red without the change; the three whole-session cases are pinned.
+* **Changed from the fix direction:** presence is read from the store instead of the name list, because that list is capped at 1,024 names.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"86a875c440692136b18822a6ec5ce608cc92597eeccfff645830eea0c55e8906","header_sha256":"7383b9481d0a817e50619a6bda6723747dfc4940ff9e1f8305e7efd07060c09b","header_status":"handled","input_sha256":"ddaa47f614cf72ada8ce470b10ebed823360e9f42e7f8c26cef4acbcc0b10ef3","kind":"mutation-receipt","operation":"061407222c66b6615a417a25c313eae6b92ed4edd9bf9506468e1b0c7d0c02cf","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-03"],"target":"f-20270102-03","v":1} -->
 
 ### While the player keeps typing, moving or running an engine, the crash copy on disk stays behind without a limit
 
