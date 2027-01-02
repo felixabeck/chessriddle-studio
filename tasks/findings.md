@@ -47197,7 +47197,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### Nothing can be saved on a Linux drive that everybody may write to but whose files belong to root
 
-* **ID:** f-20270102-64 · **Status:** open · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270102-64 · **Status:** handled · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/infra/fs.rs:5738` (set_mode_where_supported), `src-tauri/src/infra/fs.rs:5732` (volume_lacks_operation), `src-tauri/src/infra/fs.rs:2136` (take_created_mode, every new file with the folder's permissions), `src-tauri/src/infra/fs.rs:2255` (finalize_metadata, every replace and create), `src-tauri/src/infra/fs.rs:7024` and `:7240` (new folders), `src-tauri/src/infra/path_authority/folder_switch.rs:1362` and `:1490` (folder move)
@@ -47207,6 +47207,10 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Fix direction:** Only in `set_mode_where_supported` in `src-tauri/src/infra/fs.rs`: when `fchmod` fails with EPERM, `fstat` the descriptor and return Ok, with a warning in the log, if its owner is not the effective user. Every caller passes a file or folder that Studio has just created itself, so a foreign owner proves that the mount assigns owner and mode. EPERM on a file the user owns stays an error. This extends f-20261222-11, which tolerated "not supported" for gvfs, and has the same root `volume-capability-assumed`. It does not change d-20261222-21: a private mode cannot exist on such a mount at all.
 * **Proof:** A unit test through the existing `VolumeFaults.set_mode` injection in `src-tauri/src/infra/fs/tests.rs` with EPERM. Since a test cannot create a foreign-owned file, put the choice into a small pure function (error, owner, effective user) and test all three cases. Add an injected owner to `VolumeFaults` and drive one create and one replace through it: both fail today and commit after the repair, and the same injection with the user's own id must still fail.
 * **Root evidence:** `set_mode_where_supported` in `src-tauri/src/infra/fs.rs` assumes what the drive can do, the cause already named for f-20261222-11.
+* **Closed:** 2027-01-02, commit 7282aeb55, d-20270102-11. `set_mode_where_supported` accepts EPERM when the new entry belongs to another user (`volume_assigns_mode`). EPERM on an own file stays an error. `mark_engine_executable` no longer asks for a mode the file already has, because the same mounts refuse it. The log line is debug, not a warning, because it would repeat with every auto-save.
+* **Proven:** a create and a replace with an injected refusal and a foreign owner commit, and with the own id fail; both turn red without the fix. Not tried on a real exFAT or CIFS mount (needs root).
+* **Review:** Eight lenses on agy. agy ran out of quota in the closing rounds, so correctness and tests (round 2) and correctness and platform-semantics (round 3) ran as read-only Claude Opus reviewers, without family separation.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"401b0be2f6f6f245ca03dba73459457985964403df61da8b665d18f3aa41fd24","header_sha256":"60b4b7d1a07d7177cafce938f61c4ebb147cea145f56ec31d2dd907ca0f0a479","header_status":"handled","input_sha256":"10cad427ae76c2469f28c1f046b3d038d7b914393701ac1b8ac5cc5a80ea40d2","kind":"mutation-receipt","operation":"c99e3419247b5b88d4faa382709b5cedfeb8f7e1d89072c258c5b30d4aa8ec28","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-64"],"target":"f-20270102-64","v":1} -->
 
 ### Every save removes file tags, group and extra access rights of a PGN, and waits for the disk once more than needed
 
