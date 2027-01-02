@@ -47109,7 +47109,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### One link or unreadable subfolder in the Databases folder stops the player from choosing any other folder
 
-* **ID:** f-20270102-60 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270102-60 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/infra/path_authority/folder_switch.rs:2458` (`choose_folder_switch`), `src-tauri/src/infra/path_authority/folder_switch.rs:1032` (`verify_tree_has_no_links`), `src-tauri/src/infra/path_authority/folder_switch.rs:1100` (`enumerate_database_movable`), `src-tauri/src/infra/path_authority/folder_switch.rs:2996` (`execute_folder_move_blocking`, the check that is needed)
@@ -47118,6 +47118,9 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Evidence:** Read from source; `a_link_or_an_unreadable_folder_inside_a_database_folder_refuses_the_switch` confirms the refusal at the choice. That Windows reports a junction as such an entry is read from `src-tauri/src/infra/fs.rs:3880`, not run. d-20261130-89 requires the refusal "before any transfer", which the preflight keeps. `src-tauri/src/workspace_commands.rs:457` already states "The user must be able to leave a folder that does not answer".
 * **Fix direction:** Give `choose_folder_switch` a lenient count: links inside folders and unreadable subfolders are skipped, a top-level `.db3` link counts as one item, so that the dialog opens if it is the only content. With a count of 0 activate directly, as today for folders without databases. Only a source ROOT that cannot be read stays an error. The Engines count gets the same treatment. Leave `execute_folder_move_blocking` and its strict walk untouched: "Move" then shows the existing sentence inside the open dialog (`src/components/settings/FolderSwitchModal.tsx` keeps the dialog open on an error) and "Use new folder only" works. Naming the offending file would be an extra and is not needed.
 * **Proof:** Change the named test in `src-tauri/src/infra/path_authority/folder_switch_tests.rs`: the choice returns a pending switch for a link and for an unreadable subfolder, executing the move still gives `SymlinkInTree` or `SourceUnreadable` with no file changed, and `apply_folder_switch_use_only` succeeds. Red today at the choice.
+* **Done (2027-01-02, with f-20270102-56, same file):** The question counts databases without refusing links or unreadable subfolders, also for Engines. The move keeps its strict check, and "Use new folder only" works. The strict walk no longer counts.
+* **Proof:** `a_link_or_an_unreadable_folder_refuses_the_move_and_not_the_question`, the junction case for Windows and the engine case in `engine_kind_move_copies_catalog_install_verifies_inventory_and_rebases_uses`.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"6495981ce40970249aa36f90682f391b88b923cf26542514c995ed0fa1c4c8a1","header_sha256":"e6a0553e7ad815ec1bc438aa55cc66650219d6dcdea9db14c77c021aafd69822","header_status":"handled","input_sha256":"1c7827791e0aea4710e2c8b69131753d584dc959a3f4b48388338cacd3fdf999","kind":"mutation-receipt","operation":"3a719f48627137b78f879494caf2a3e5527167d2c96b1e45984929af971ccdb8","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-60"],"target":"f-20270102-60","v":1} -->
 
 ### If a sync tool respells an accent in a database's file name, the Databases page fails to load, also after retries
 
