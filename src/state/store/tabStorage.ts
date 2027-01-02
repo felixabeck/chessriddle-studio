@@ -948,6 +948,7 @@ function treeChange(previous: unknown, next: unknown): TreeChange {
         if (before === after || typeof after === "function") continue;
         if (key === "engineScores") continue;
         if (key !== "position") return "edit";
+        // Stryker disable next-line StringLiteral: a step is every change that is neither "scores" nor "edit", so its name is never compared
         change = "position";
     }
     return change;
@@ -955,7 +956,7 @@ function treeChange(previous: unknown, next: unknown): TreeChange {
 
 /** Tells two storage failures of a tab apart, so each is reported once. */
 function failureKind(error: unknown): string {
-    return String((error as { name?: unknown } | null | undefined)?.name);
+    return String((error as { name?: unknown }).name);
 }
 
 /** A compression in flight for one tab. */
@@ -1103,9 +1104,8 @@ export class TabStorageRepository {
     discardUnreadable(tabId: string): boolean {
         const status = this.getStatus(tabId);
         if (status.kind !== "unreadable") return false;
-        let freedSpace = false;
         try {
-            freedSpace = this.removeStoredItem(tabId);
+            sessionStorage.removeItem(tabId);
             if (sessionStorage.getItem(tabId) !== null) {
                 throw new Error("Session storage retained the unreadable tree after removal.");
             }
@@ -1116,7 +1116,8 @@ export class TabStorageRepository {
         }
         this.forgetWrites(tabId);
         this.setReadStatus(tabId, { kind: "absent" });
-        if (freedSpace) this.retryWritesRefusedForSpace();
+        // An unreadable tree always held a value, so its removal freed space.
+        this.retryWritesRefusedForSpace();
         return true;
     }
 
@@ -1569,8 +1570,9 @@ export class TabStorageRepository {
         // The read gate, applied before the write: a tree that would not rehydrate is never
         // stored in place of the last one that does. A root that passed before is represented by
         // itself without its moves, so headers, report and scores are still checked.
-        const root = isRecord(value.state) && isRecord(value.state.root) ? value.state.root : null;
-        const known = root !== null && this.validatedRoots.has(root);
+        const root = (isRecord(value.state) ? value.state.root : null) as object;
+        // A set of objects answers `false` for anything else, which the parse then refuses.
+        const known = this.validatedRoots.has(root);
         const parsed = parseTreeResult(
             known
                 ? { ...(value.state as Record<string, unknown>), root: { ...root, children: [] } }
@@ -1578,7 +1580,7 @@ export class TabStorageRepository {
         );
         if (parsed === null) refuseFlush(null);
         if ("limit" in parsed) refuseFlush(parsed.limit);
-        if (root) this.validatedRoots.add(root);
+        this.validatedRoots.add(root);
     }
 
     /**

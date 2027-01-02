@@ -462,6 +462,44 @@ test("a compression superseded by a removal starts no other tab's flush before i
     expect(worker().posted).toHaveLength(2);
 });
 
+test("a newer tree that follows its compression starts no other tab's flush", async () => {
+    const { repository } = modules;
+    repository.write(TAB, { state: tree("a") });
+    await vi.advanceTimersByTimeAsync(300);
+    repository.write(TAB, { state: tree("b") });
+    await vi.advanceTimersByTimeAsync(300);
+    repository.write("other-tab", { state: tree("other") });
+    reply(0);
+    await settle();
+    expect(worker().posted.map(({ json }) => JSON.parse(json).state.root.comment)).toEqual([
+        "a",
+        "b",
+    ]);
+});
+
+test("a flush that comes due for the tree being compressed does not repeat it after a failure", async () => {
+    const { repository } = modules;
+    repository.write(TAB, { state: tree("a") });
+    await vi.advanceTimersByTimeAsync(300);
+    repository.flushSoon();
+    await vi.advanceTimersByTimeAsync(0);
+    fillStorage();
+    reply(0);
+    await settle();
+    expect(repository.hasPendingOrFailedWrite(TAB)).toBe(true);
+    expect(worker().posted).toHaveLength(1);
+});
+
+test("a state that is no record is refused like any other invalid tree", async () => {
+    modules.repository.write(TAB, { state: null });
+    await vi.advanceTimersByTimeAsync(300);
+    modules.repository.write("other-tab", { state: {} });
+    await vi.advanceTimersByTimeAsync(300);
+    const [[first], [second]] = persistError.reportPersistError.mock.calls;
+    expect(first).toEqual(second);
+    expect(FakeWorker.instances.flatMap(({ posted }) => posted)).toHaveLength(0);
+});
+
 test("a compressed tree written on the reply path reports nothing", async () => {
     const { repository } = modules;
     repository.write(TAB, { state: tree("a") });
@@ -569,6 +607,26 @@ test("an edit followed by quick steps is stored exactly once, within the limit",
     expect(stores[0].at).toBeLessThanOrEqual(modules.MAX_FLUSH_WAIT_MS + 10);
 });
 
+/** Steps through a stored tree of another tab every 150 ms for longer than the limit. */
+async function stepInAnotherTab(shown: State) {
+    for (let index = 0; index < 20; index++) {
+        modules.repository.write("stepped-tab", { state: withStep(shown, index) });
+        await pass(150);
+    }
+}
+
+test("a copied tree is stored within the limit although quick steps follow", async () => {
+    const { repository } = modules;
+    const shown = tree("shown");
+    repository.write("stepped-tab", { state: shown });
+    await pass(300);
+    const stored = vi.fn();
+    repository.subscribeCommittedWrite(stored);
+    repository.clone("stepped-tab", TAB);
+    await stepInAnotherTab(shown);
+    expect(stored.mock.calls.filter(([tabId]) => tabId === TAB)).toHaveLength(1);
+});
+
 test("a write after flushSoon does not postpone it", async () => {
     const { repository } = modules;
     repository.write(TAB, { state: tree("a") });
@@ -649,6 +707,21 @@ test.each([
     await pass(300);
     expect(sessionStorage.getItem(TAB)).toBe(stored("edited"));
     expect(repository.hasPendingOrFailedWrite(TAB)).toBe(false);
+});
+
+test("a repeated write is stored within the limit although quick steps follow", async () => {
+    const { repository } = modules;
+    const shown = tree("shown");
+    repository.seed("other-tab", tree("other"));
+    const storage = fillStorage();
+    repository.write(TAB, { state: tree("edited") });
+    repository.write("stepped-tab", { state: shown });
+    await pass(300);
+    expect(sessionStorage.getItem("stepped-tab")).toBe(stored("shown"));
+    storage.free();
+    repository.remove("other-tab");
+    await stepInAnotherTab(shown);
+    expect(sessionStorage.getItem(TAB)).toBe(stored("edited"));
 });
 
 test("removing a key without a value, or another kind of failure, repeats no write", async () => {

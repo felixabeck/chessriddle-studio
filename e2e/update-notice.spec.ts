@@ -4,6 +4,7 @@ import {
     assertNothingClipped,
     assertPageNotClipped,
     expect,
+    invocationArgs,
     test,
     type MockScenario,
 } from "./fixtures";
@@ -17,7 +18,7 @@ const commands = {
     "plugin:updater|download": { result: 2, hold: true },
     "plugin:updater|install": { result: null },
     "plugin:resources|close": { result: null },
-    "plugin:process|restart": { result: null },
+    set_restart_at_exit: { result: null },
 } satisfies NonNullable<MockScenario["commands"]>;
 
 const calls = (page: Page, name: string) =>
@@ -67,7 +68,8 @@ test("an accepted update shows its progress and restarts only at Restart now", a
     const restart = notice.getByRole("button", { name: "Restart now" });
     await expect(restart).toBeVisible();
     expect(await calls(page, "plugin:updater|install")).toBe(1);
-    expect(await calls(page, "plugin:process|restart")).toBe(0);
+    expect(await calls(page, "set_restart_at_exit")).toBe(0);
+    expect(await calls(page, "close_settled_window")).toBe(0);
     await assertPageNotClipped(page);
     await assertNoHorizontalOverflow();
     await assertNothingClipped(notice);
@@ -76,5 +78,7 @@ test("an accepted update shows its progress and restarts only at Restart now", a
     await capture("update-ready");
 
     await restart.click();
-    await expect.poll(() => calls(page, "plugin:process|restart")).toBe(1);
+    // Studio restarts by closing like a quit, after it was told to start again.
+    await expect.poll(() => calls(page, "close_settled_window")).toBe(1);
+    expect(await invocationArgs(page, "set_restart_at_exit")).toEqual([{ wanted: true }]);
 });

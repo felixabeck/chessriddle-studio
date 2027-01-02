@@ -3394,6 +3394,8 @@ test("tab explorer state round-trips on live writes, rejects invalid live writes
     expect(persistError.reportPersistError).toHaveBeenCalledOnce();
     expect(readStoredWorkspaceValue(sessionStorage, WORKSPACE_STORAGE_KEY)).toEqual(validWorkspace);
 
+    expect(parseStoredWorkspaceStrict("undecodable")).toBeNull();
+
     const corruptStoredRaw = serializeStorageValue(invalidLive);
     const restored = parseStoredWorkspaceStrict(corruptStoredRaw);
     expect(restored).toEqual({

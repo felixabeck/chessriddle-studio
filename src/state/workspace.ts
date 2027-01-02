@@ -137,10 +137,9 @@ export function defaultWorkspace(): Workspace {
  * payload cannot be decoded or is not a valid workspace.
  */
 export function parseStoredWorkspaceStrict(raw: string): Workspace | null {
-    const decoded = decodeCompressedOrJson(raw);
-    if (decoded === null) return null;
     const { workspaceRestoreSchema } = createWorkspaceLoadSchemas();
-    const parsed = workspaceRestoreSchema.safeParse(decoded);
+    // A payload that cannot be decoded is `null`, which the schema refuses like any other.
+    const parsed = workspaceRestoreSchema.safeParse(decodeCompressedOrJson(raw));
     return parsed.success ? parsed.data : null;
 }
 
