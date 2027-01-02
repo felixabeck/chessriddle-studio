@@ -47094,7 +47094,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### Finishing a folder move freezes all files of Studio if any remembered file lies on a dead network drive
 
-* **ID:** f-20270102-59 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20270102-59 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/infra/path_authority/folder_switch.rs:2765` (`commit_folder_move`, loop over all entries), `src-tauri/src/infra/path_authority/folder_switch.rs:871` (`relative_from_ancestor_identity`), `src-tauri/src/infra/path_authority/folder_switch.rs:3274` (`execute_folder_move_blocking`)
@@ -47103,6 +47103,9 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Evidence:** Read from source, not reproduced. `src-tauri/src/infra/path_authority/section_tests.rs:109` pins this use as "after work", so the scan does not see it. d-20261223-08 and its finding do not name this loop.
 * **Fix direction:** In the loop skip an entry before the ancestor walk if its recorded volume differs from `prepared.source_identity.0` AND its stored path does not start with `prepared.source_path`. The second half keeps entries on a drive mounted inside the moved folder and entries on a share whose device number became stale. Entries on the same volume as the moved folder are walked as before; that volume has just answered. No change for spellings that differ only in case or through a link, because those are on the same volume.
 * **Proof:** A unit test that counts or hooks the folder opens of `relative_from_ancestor_identity`: with one entry recorded on another volume and outside the source, a commit opens nothing on its path. An entry with another volume number below the source path is still rebased. The first is red today.
+* **Done (2027-01-02, with f-20270102-56, same file):** The commit skips an entry recorded on another volume unless its stored path is below the previous folder. No other folder is opened for it.
+* **Proof:** `a_commit_opens_no_folder_of_an_entry_on_another_volume`, both cases.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"3a488b30214f88b90b860b538c95708f668dd7ef0a3128aac49b06fc6ac19c15","header_sha256":"7f9b3cbb7cbaf35006dcfd3a0999ebb34bdd35bcb2b2482ce5e5d5cc0028cfe9","header_status":"handled","input_sha256":"4959a8085c93620688e6de84dd9750b5505bfb4384a9e4605569f2f641d6c8c3","kind":"mutation-receipt","operation":"8122e532f4b61e8507663ad40b6b991568089d773632a0206f62f522eb8238f0","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-59"],"target":"f-20270102-59","v":1} -->
 
 ### One link or unreadable subfolder in the Databases folder stops the player from choosing any other folder
 
