@@ -47438,3 +47438,17 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Second red:** the next `Test` run fails in the same test with the same error, so this is not a single flake.
 * **Repair owner:** session "Game overview list filters" (worktree library-newest-first) on tuxedo-atlas, 2027-01-02T16:49:37Z
 <!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"d71a6106caf439a898d1deada2f32be996a117e1aea96e79c9015b4d5d8f7807","input_sha256":"0c0107eab740e1d52ffa39ddd8567b315a2fd7eb76895a00db41ee008d1fdf89","kind":"mutation-receipt","operation":"82b63ee614e45e3974aceb0d0216c7b206d03cfe4299c368930f31365e2ef22f","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-77"],"target":"f-20270102-77","v":1} -->
+
+---
+
+## 2027-01-02 — filed through the inbox spool
+
+### Opening a view that reads a linked collection's content lists the whole Library again although nothing changed
+
+* **ID:** f-20270102-78 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2027-01-02, while building the newest-first Library list.
+* **Where:** `subscribeCollectionCurrency` and `useCollectionCurrency` in `src/state/linkedCollections.ts`, used without an initial collection by `useDatabaseContentRevision` (player overview, last games, tournaments, local explorer, opponent preparation) and directly by the report dialog, the Coach panel, the explorer columns and the practice reference.
+* **Defect:** without an initial collection the signature starts as "missing". The first answer, "ready:<generation>", differs, so it counts as a change and runs `mutate(isCollectionConsumer)`, which reads the folder listing, every database's information and all game, player and tournament lists in use again.
+* **Evidence:** 2027-01-02, while building the newest-first Library list: a `useDatabaseContentRevision` call in the file pane made the e2e mock record `collection_for_database, list_file_workspace, collection_for_database, list_file_workspace` for one selection. Taking the state from the pane's own subscription, which has an initial collection, left one listing. That view is fixed; the other callers are unchanged and were not measured one by one.
+* **Fix direction:** tell "not known yet" from "missing": the first successful answer of a subscriber without an initial collection sets the signature without an invalidation. Check first whether a view relies on that invalidation to replace data read before the collection was known.
