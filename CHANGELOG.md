@@ -2,7 +2,7 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.23.0
 
 ### Puzzles
 
@@ -11,16 +11,59 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - When the engine takes too long to check your line, "Retry" sends the same line again, beside "Next puzzle" or "Next exercise". Before, you could only go on.
 - When chessriddle.com is still analyzing your line, Studio says so, keeps the line on the board and shows the result by itself as soon as it is there. You can go on at any time.
 - When a puzzle can't be checked reliably, Studio says that it has been removed and that your attempt doesn't count.
+- The themes of a local puzzle database are shown in your language and sorted into groups.
 
-### Board
+### Library and databases
 
+- When a games file was deleted outside Studio, its entry in the Library says so and offers "Remove from Library". If the file held the games of one of your accounts, the next download creates a new file. Before, every further download failed.
+- "Replace player name" lets you choose the existing name from the players of the file, so a typing mistake no longer ends without any change.
+- When an action on a games file or database fails after you went to another page, Studio now tells you, with the name of the file or database.
+- The Library opens at the file you selected last, and reacts much faster when it holds many files.
+- When you drop several ChessBase or SCID databases at once, Studio says how many it left out, because it imports one at a time.
+- The fields "Player" and "Opponent" above a list of games keep their names when a player is chosen.
+- The search in "FIDE Player Info" also accepts a FIDE ID. The player card names every federation, in your language.
+
+### Ratings and charts
+
+- A player's Overview and Openings share their filters, and Ratings keeps its own, when you switch between them.
+- Labels and lines of all charts are easy to read in every theme, and the games chart counts in whole games.
+- With large text, the rating charts still show the lowest rating and the first date.
+- The labels "Middlegame" and "Endgame" in the evaluation chart are readable and no longer cut off.
+
+### Coach
+
+- The Coach can read and edit each of several variations that start with the same move. Before, it refused them.
+- The notice before your first question now names all groups of settings the Coach can read. Nothing new is sent.
+- A switch for what the Coach may look up, changed while a database is being linked to a PGN file, keeps its new position.
+- Escape in a list of the reading bar closes only the list and no longer stops the reading.
+
+### Second window and dialogs
+
+- A dialog opens in the window you work in, so you can type in it at once. When you close the second window, an open dialog moves to the main window with its text.
+- The second window leaves out panels that the open board does not have, such as the Repertoire panel beside an ordinary game.
 - Copying from the second window could fail on Windows: a PGN in Info, an engine line, and the game or a variation from the notation. This is fixed.
+- A dialog you open from a menu has the keyboard at once, and "Rename tab" starts in the name field.
+- Enter confirms in more dialogs that ask for a name.
+- When an action in Version history, in the board layouts or while moving files fails, the message appears where you can see it.
+
+### Settings and shortcuts
+
+- The search in Settings also finds shortcuts, the options of a setting and AI connections, and the words can stand in any order.
+- A shortcut you record is shown with the character on your keyboard. Before, Ctrl and - recorded on a German keyboard appeared as "ctrl + slash".
+- You can save a recorded shortcut with the keyboard alone, and recording ends when you click elsewhere.
+- "Reset all shortcuts" asks before it deletes your own shortcuts.
+- Moving a folder to another drive shows its progress and can be cancelled.
+- Save, Save a copy and Print are greyed out in the menu when the open tab is not an analysis board. Before, they did nothing there.
 
 ### Studio
 
 - Coloured words are easier to read in every theme, most of all in Dark and Dim: the rating buttons "Again", "Hard" and "Easy", the "To train" badge, "Delete" buttons, error messages and the other coloured buttons, badges and icons.
 - When you move through Studio with the Tab key, the ring around the current button, tab, switch, checkbox or slider is now easy to see in every theme.
 - A switch, a checkbox or a slider that can't be changed right now is faded, for example during a Coordinates round. Empty checkboxes and radio buttons have a stronger border.
+- Many translations are corrected, most of all in Traditional Chinese, Belarusian, Ukrainian, Russian, Polish, French, Norwegian and Turkish. Calendars, numbers and file sizes follow the language of Studio.
+- Error messages say in your language what failed, instead of "I/O failure".
+- The Guide comes back to the topic you read last while its tab is open. It now explains the second window, version history and how to restore files.
+- Screen readers name the castling boxes, rating sliders and file fields.
 - About has a new button, "Open-source licenses". It shows the licence texts of all libraries in Studio. The same list is in the file `THIRD-PARTY-NOTICES.txt` of every installer.
 
 ## 1.22.0
