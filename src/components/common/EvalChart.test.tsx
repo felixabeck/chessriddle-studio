@@ -270,6 +270,41 @@ test("a live engine score is plotted ahead of the saved score", async () => {
   expect(host.querySelector('[data-point="1. e4!"]')?.getAttribute("data-y-value")).toBe("-1");
 });
 
+test("a running engine moves the chart at most once a second, a new tree at once", async () => {
+  vi.useFakeTimers();
+  try {
+    store.getState().goToMove([0]);
+    await renderChart();
+    const plotted = () =>
+      host.querySelector('[data-point="1. e4!"]')?.getAttribute("data-y-value") ?? null;
+    const mate = (value: number) =>
+      act(async () =>
+        store.getState().setEngineScore({ value: { type: "mate", value }, wdl: null }),
+      );
+    const pass = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
+    const saved = plotted();
+    await mate(-2);
+    await pass(1_050);
+    expect(plotted()).toBe("-1");
+    await mate(2);
+    await pass(800);
+    expect(plotted()).toBe("-1");
+    await pass(300);
+    expect(plotted()).toBe("1");
+
+    // A new tree without live scores: the old tree's are not shown for it.
+    await mate(-2);
+    await act(async () =>
+      store.setState((state) => ({ root: { ...state.root }, engineScores: undefined })),
+    );
+    expect(plotted()).toBe(saved);
+    await pass(2_000);
+    expect(plotted()).toBe(saved);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("dtz tablebase scores plot as decisive wins and losses", async () => {
   store.getState().makeMove({ payload: "d4" });
   store.setState((state) => {

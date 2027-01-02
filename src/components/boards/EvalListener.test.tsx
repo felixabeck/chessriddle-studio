@@ -85,8 +85,6 @@ vi.mock("@/state/atoms", async () => {
   const { atomFamily } = await vi.importActual<typeof import("jotai/utils")>("jotai/utils");
   return {
     activeTabAtom: atom<string | null>("tab-1"),
-    BOARD_ANIMATION_DURATION_MS: { fast: 150, normal: 250, slow: 450 },
-    boardAnimationSpeedAtom: atom("normal"),
     closingTabsAtom: atom<Set<string>>(new Set<string>()),
     threatFamily: atomFamily((_tab: string) => atom(false)),
     enginesAtom: atom<any[]>([fixtures.engine]),
@@ -150,7 +148,6 @@ vi.mock("@/components/common/TreeStateContext", async () => {
 
 import {
   activeTabAtom,
-  boardAnimationSpeedAtom,
   closingTabsAtom,
   threatFamily,
   engineMovesFamily,
@@ -161,6 +158,7 @@ import {
   tabEngineSettingsFamily,
   tabsAtom,
 } from "@/state/atoms";
+import { MAX_LANDING_WAIT_MS, trackPieceMovement } from "@/chessground/pieceMovement";
 import { HttpError } from "@/platform/http";
 import EvalListener from "./EvalListener";
 import { useDisplayedEngineLines } from "../panels/analysis/useDisplayedEngineLines";
@@ -206,15 +204,32 @@ function ActiveWorkspace({ children }: { children: React.ReactNode }) {
 const UNHURRIED_MS = 500;
 /** Between two quick steps, before the new position settles. */
 const QUICK_GAP_MS = 150;
-/** The piece's movement at "normal". */
-const MOVEMENT_MS = 250;
+/** From a step to the piece's landing: the movement at "normal" plus a late first frame. */
+const MOVEMENT_MS = 340;
+/** The landing is seen with the next frame, and what waits for it runs behind that frame. */
+const LANDING_SEEN_MS = Math.ceil(2 * (1000 / 60));
 /** How long a position reached by a quick step stays before it is searched. */
 const SETTLE_MS = 200;
 let renderedStep: string | null;
+let movementMs: number;
+let landsAt: number;
+/** A board whose piece moves for `movementMs` after every step. */
+const board = {
+  state: {
+    animation: {
+      get current() {
+        return performance.now() < landsAt ? ({} as never) : undefined;
+      },
+    },
+  },
+};
+let untrackBoard: () => void;
 
 /** Renders the fixture's position at once, as a user stepping quickly does. */
 async function renderNow() {
-  renderedStep = `${fixtures.fen}:${(fixtures.trialMoves ?? fixtures.moves).join()}`;
+  const step = `${fixtures.fen}:${(fixtures.trialMoves ?? fixtures.moves).join()}`;
+  if (renderedStep !== null && renderedStep !== step) landsAt = performance.now() + movementMs;
+  renderedStep = step;
   await act(async () =>
     root.render(
       <ActiveWorkspace>
@@ -237,7 +252,7 @@ async function rerender() {
   const moved = renderedStep !== null && renderedStep !== step;
   if (moved) await pass(UNHURRIED_MS);
   await renderNow();
-  if (moved) await pass(MOVEMENT_MS);
+  if (moved) await pass(MOVEMENT_MS + LANDING_SEEN_MS);
 }
 
 async function unmount() {
@@ -256,7 +271,9 @@ async function broadcast(payloadValue: BestMovesPayload) {
 beforeEach(() => {
   vi.useFakeTimers();
   renderedStep = null;
-  store.set(boardAnimationSpeedAtom, "normal");
+  movementMs = MOVEMENT_MS;
+  landsAt = 0;
+  untrackBoard = trackPieceMovement(board);
   vi.clearAllMocks();
   for (const mock of [
     fixtures.prepareEngineSearch,
@@ -316,6 +333,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await unmount();
+  untrackBoard();
   host.remove();
   vi.useRealTimers();
 });
@@ -1376,19 +1394,32 @@ test("every step of a user who takes their time is searched at once", async () =
   }
 });
 
-test.each([
-  ["fast", 150],
-  ["slow", 450],
-] as const)("lines wait for the piece at the %s speed", async (speed, movementMs) => {
-  store.set(boardAnimationSpeedAtom, speed);
+test.each([150, 450, 700])(
+  "lines wait for a landing %i ms after the step, however long the movement is meant to take",
+  async (ms) => {
+    movementMs = ms;
+    await renderNow();
+    fixtures.fen = positionB;
+    await renderNow();
+    await broadcast(payload("generation-1", { fen: positionB }));
+    await pass(ms - 1);
+    expect(store.get(movesAtom()).size).toBe(0);
+    await pass(1 + LANDING_SEEN_MS);
+    expect(store.get(movesAtom()).size).toBe(1);
+  },
+);
+
+test("lines are shown after a while although the piece never lands", async () => {
+  movementMs = Number.POSITIVE_INFINITY;
   await renderNow();
   fixtures.fen = positionB;
   await renderNow();
   await broadcast(payload("generation-1", { fen: positionB }));
-  await pass(movementMs - 1);
+  await pass(MAX_LANDING_WAIT_MS - 1);
   expect(store.get(movesAtom()).size).toBe(0);
   await pass(1);
   expect(store.get(movesAtom()).size).toBe(1);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 test("a search failing before the piece has landed keeps the lines it had found", async () => {
@@ -1471,7 +1502,7 @@ test("lines wait until the piece has landed, and only the newest ones are shown"
   await pass(MOVEMENT_MS - QUICK_GAP_MS - 1);
   expect(store.get(movesAtom()).size).toBe(0);
   expect(fixtures.setEngineScore).not.toHaveBeenCalled();
-  await pass(1);
+  await pass(1 + LANDING_SEEN_MS);
   expect(store.get(movesAtom()).size).toBe(1);
   expect(store.get(progressAtom())).toBe(20);
   expect(fixtures.setEngineScore).toHaveBeenCalledTimes(1);
@@ -1487,7 +1518,7 @@ test("lines still waiting when the next step comes are dropped", async () => {
   await broadcast(payload("generation-1", { fen: positionB }));
   fixtures.fen = positionC;
   await renderNow();
-  await pass(MOVEMENT_MS);
+  await pass(MOVEMENT_MS + LANDING_SEEN_MS);
   expect(store.get(movesAtom()).size).toBe(0);
   expect(fixtures.setEngineScore).not.toHaveBeenCalled();
 });
@@ -1501,7 +1532,7 @@ test("lines waiting for the piece are dropped when the engine is paused", async 
     store.set(settingsAtom(), { ...store.get(settingsAtom()), enabled: false }),
   );
   expect(vi.getTimerCount()).toBe(0);
-  await pass(MOVEMENT_MS);
+  await pass(MOVEMENT_MS + LANDING_SEEN_MS);
   expect(store.get(movesAtom()).size).toBe(0);
 });
 
@@ -1512,13 +1543,13 @@ test("lines waiting for the piece are dropped for an engine unloaded before Reac
   await broadcast(payload("generation-1", { fen: positionB }));
   await act(async () => {
     store.set(enginesAtom, [{ ...engine, loaded: false }] as any);
-    vi.advanceTimersByTime(MOVEMENT_MS);
+    vi.advanceTimersByTime(MOVEMENT_MS + LANDING_SEEN_MS);
   });
   expect(store.get(movesAtom()).size).toBe(0);
 });
 
 test("without piece movement lines are shown at once", async () => {
-  store.set(boardAnimationSpeedAtom, "off");
+  movementMs = 0;
   await renderNow();
   fixtures.fen = positionB;
   await renderNow();

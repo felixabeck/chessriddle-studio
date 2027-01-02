@@ -4,9 +4,19 @@ import type { Color } from "chessops";
 import { makeFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
 import { useAtomValue } from "jotai";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { MiniBoard } from "@/components/common/MiniBoard";
+import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { moveHighlightAtom, previewBoardOnHoverAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { moveSquares, positionFromFen } from "@/utils/chessops";
@@ -145,8 +155,13 @@ export function useEngineLinePreview({
     index === null ? null : index === LINE_START ? startPosition(fen) : positions[index];
   const open = shown != null;
 
+  // Read through a ref, so `hover` stays the same function and dimming a line renders no move of it.
+  const dimmed = useRef(inert);
+  useLayoutEffect(() => {
+    dimmed.current = inert;
+  });
   const hover = (moveIndex: number) => {
-    if (inert) return;
+    if (dimmed.current) return;
     setState((previous) =>
       previous?.fen === fen && previous.pinned
         ? previous
@@ -264,18 +279,31 @@ export function EngineLinePreviewMoves({
   spokenIndex?: number;
   spokenClassName?: string;
 }) {
+  const store = useContext(TreeStateContext);
+  // The line as shown, so a line frozen by its preview plays what it shows. A dimmed line belongs to
+  // another position and a threat to the other side: neither can be played.
+  const playable = useRef<string[] | null>(null);
+  useLayoutEffect(() => {
+    playable.current = inert || threat ? null : preview.moves;
+  });
+  const play = useCallback(
+    (index: number) => {
+      const moves = playable.current;
+      if (moves) store?.getState().makeMoves({ payload: moves.slice(0, index + 1) });
+    },
+    [store],
+  );
   return preview.positions.map(({ san }, index) => {
     const move = (
       <EngineLineMove
         key={index}
         san={san}
         index={index}
-        moves={preview.moves}
         halfMoves={halfMoves}
         threat={threat}
-        inert={inert}
         previewed={preview.previewedIndex === index}
         onHover={preview.hover}
+        onPlay={play}
         onPick={preview.pin}
       />
     );

@@ -13,6 +13,7 @@ import {
   snapArrowsAtom,
 } from "@/state/atoms";
 import { Chessground } from "./Chessground";
+import { pieceIsMoving } from "./pieceMovement";
 
 const { api, createChessground } = vi.hoisted(() => {
   const api = {
@@ -25,6 +26,7 @@ const { api, createChessground } = vi.hoisted(() => {
     cancelPremove: vi.fn(),
     state: {
       dom: { bounds: { clear: vi.fn() } },
+      animation: { current: undefined as object | undefined },
     },
     getFen: vi.fn(() => "start"),
   };
@@ -578,6 +580,27 @@ test("a mounted board without its own animation config resumes animating when Of
     expect(api.set.mock.lastCall?.[0].animation).toEqual({ enabled: true, duration: 450 });
   } finally {
     localStorage.clear();
+  }
+});
+
+test("a board's movement is visible to waiting work only while the board is mounted", async () => {
+  const root = createRoot(document.createElement("div"));
+  mountedRoots.add(root);
+  api.state.animation.current = {};
+  try {
+    expect(pieceIsMoving()).toBe(false);
+    await act(async () =>
+      root.render(
+        <MantineProvider>
+          <Chessground />
+        </MantineProvider>,
+      ),
+    );
+    expect(pieceIsMoving()).toBe(true);
+    await act(async () => root.render(null));
+    expect(pieceIsMoving()).toBe(false);
+  } finally {
+    api.state.animation.current = undefined;
   }
 });
 

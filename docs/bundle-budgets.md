@@ -10,7 +10,7 @@
 
 ## Current ceilings
 
-Entry 692,000 B (`d-20270102-06`: the save schedule that keeps the crash copy of a game current belongs to the start code) and largest lazy 948,000 B (`d-20270101-06`). The largest lazy import is the board route, `src/routes/index.lazy.tsx`. The measurement of 2027-01-02 was 691,268 B Entry and 947,327 B largest lazy.
+Entry 692,000 B (`d-20270102-06`: the save schedule that keeps the crash copy of a game current belongs to the start code) and largest lazy 949,000 B (`d-20270102-09`: engine updates that redraw only what changed, and lines that wait for the piece's landing). The largest lazy import is the board route, `src/routes/index.lazy.tsx`. The measurement of 2027-01-02 was 691,839 B Entry and 948,677 B largest lazy.
 
 The route tree owns dynamic imports, so navigation waits only for the selected feature route; sidebar intent-preload may warm the destination a user is about to select, without eagerly downloading every route.
 

@@ -27,6 +27,7 @@ import { WOOD_TEXTURE_IMAGE } from "@/state/boardSurround";
 import { lastMoveHighlightBackground } from "@/state/lastMoveHighlight";
 import { pgnDrawingBrushes } from "@/utils/drawings";
 import { DrawingColorHint } from "./DrawingColorHint";
+import { trackPieceMovement } from "./pieceMovement";
 
 const BOARD_COORDINATE_COLORS: Record<string, { white: string; black: string }> = {
   chessriddle: { white: "#e8ceab", black: "#bc7944" },
@@ -241,6 +242,7 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
     lastAppliedRef.current = snapshot(initial);
     const chessgroundApi = NativeChessground(element, initial);
     apiRef.current = chessgroundApi;
+    const untrackMovement = trackPieceMovement(chessgroundApi);
     const observer = new ResizeObserver(() => {
       const bounds = element.getBoundingClientRect();
       if (bounds.width === width && bounds.height === height) return;
@@ -270,6 +272,7 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
         element.removeEventListener(press, measureAgain, { capture: true });
       }
       observer.disconnect();
+      untrackMovement();
       chessgroundApi.destroy();
       apiRef.current = null;
     };

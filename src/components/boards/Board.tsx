@@ -70,7 +70,6 @@ import { shownNags } from "@/utils/gameReview";
 import { shownLine } from "@/state/store/shownTree";
 import { hasTreeClock } from "@/utils/clock";
 import { analysisSearch } from "@/utils/analysisSearch";
-import { displayedScore } from "@/utils/displayedScore";
 import { isVisibleContinuation } from "@/utils/treeReducer";
 import {
   boardFromFen,
@@ -102,8 +101,7 @@ import { accessibleBoardGrid, accessibleSquareLabel } from "./boardAccessibility
 import { useBoardFocusTarget } from "./useBoardFocusTarget";
 import { BoardBar } from "./BoardBar";
 import Clock from "./Clock";
-import EvalBar from "./EvalBar";
-import { useEvalBarScore } from "./useEvalBarScore";
+import { LiveEvalBar } from "./LiveEvalBar";
 import MoveInput from "./MoveInput";
 import PromotionModal from "./PromotionModal";
 import { useMoveWheel } from "./useMoveWheel";
@@ -192,7 +190,6 @@ function Board({
 
   const root = useStore(store, (s) => s.root);
   const rootFen = useStore(store, (s) => s.root.fen);
-  const engineScores = useStore(store, (s) => s.engineScores);
   const moves = useStore(
     store,
     useShallow((s) => shownLine(s)),
@@ -221,13 +218,6 @@ function Board({
   }, [reviewFocus, reviewFocusMatches, setReviewFocus]);
 
   const tabId = useOwnerTabId();
-  const evalBarScore = useEvalBarScore({
-    score: displayedScore(root, engineScores, currentNode),
-    tab: tabId,
-    documentId,
-    rootFen,
-    moves,
-  });
   const arrows = useAtomValue(
     useMemo(() => createBestMovesAtom(tabId, rootFen, moves), [tabId, rootFen, moves]),
   );
@@ -668,13 +658,7 @@ function Board({
                   </IconAction>
                 </Center>
               )}
-              {evalOpen && (
-                <EvalBar
-                  score={evalBarScore?.score ?? null}
-                  engineName={evalBarScore?.engineName ?? null}
-                  orientation={orientation}
-                />
-              )}
+              {evalOpen && <LiveEvalBar orientation={orientation} />}
             </Box>
             <BoardFrame>
               <Box

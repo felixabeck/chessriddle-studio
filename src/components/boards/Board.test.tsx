@@ -8,6 +8,7 @@ import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { createVariationChooserStore } from "@/state/store/variationChooser";
 import {
   enableBoardScrollAtom,
+  evalOpenFamily,
   materialDisplayAtom,
   type MaterialDisplay,
   moveHighlightAtom,
@@ -236,6 +237,17 @@ async function render(
   expect(document.activeElement).toBe(board);
   return { atoms, onMove, storeMove, board, rerender };
 }
+
+test("an engine's score reaches the evaluation bar without rendering the board again", async () => {
+  const { atoms } = await render();
+  await act(async () => atoms.set(evalOpenFamily("board-test"), true));
+  const before = boardConfig.current;
+  const score = { value: { type: "cp" as const, value: 31 }, wdl: null };
+  await act(async () => tree.getState().setEngineScore(score));
+  expect(evalBarScore.mock.lastCall?.[0].score).toEqual(score);
+  // Every render of the board hands Chessground new props.
+  expect(boardConfig.current).toBe(before);
+});
 
 test("changing only whiteTime does not set native Chessground config", async () => {
   nativeBoard.enabled = true;
@@ -996,7 +1008,8 @@ test("in Read a move the repertoire does not hold stays on the board beside an u
   tree.setState({ dirty: false });
   tree.getState().setEditMode("read");
 
-  await render({ onMove: undefined, repertoire: true });
+  const { atoms } = await render({ onMove: undefined, repertoire: true });
+  await act(async () => atoms.set(evalOpenFamily("board-test"), true));
   const before = boardConfig.current;
   const rootBefore = tree.getState().root;
   expect(before.drawable.enabled).toBe(false);

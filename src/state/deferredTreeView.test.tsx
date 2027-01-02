@@ -2,7 +2,7 @@ import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
-import { useSettledTree } from "./deferredTreeView";
+import { useSettledTree, useTreeView } from "./deferredTreeView";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -68,4 +68,42 @@ test("a navigation alone does not make the tree pending", async () => {
   const commits = await renderProbe();
   await act(async () => store.getState().goToStart());
   expect(commits.every((commit) => !commit.pending)).toBe(true);
+});
+
+test("an engine's score renders no reader of the tree, only the reader of the scores", async () => {
+  const renders = { root: 0, settled: 0, scores: 0 };
+  function useCount(name: keyof typeof renders) {
+    useLayoutEffect(() => {
+      renders[name] += 1;
+    });
+  }
+  function RootReader() {
+    useTreeView(store, (s) => s.root);
+    useCount("root");
+    return null;
+  }
+  function SettledReader() {
+    useSettledTree(store);
+    useCount("settled");
+    return null;
+  }
+  function ScoreReader() {
+    useTreeView(store, (s) => s.engineScores);
+    useCount("scores");
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <>
+        <RootReader />
+        <SettledReader />
+        <ScoreReader />
+      </>,
+    ),
+  );
+  const before = { ...renders };
+  await act(async () =>
+    store.getState().setEngineScore({ value: { type: "cp", value: 31 }, wdl: null }),
+  );
+  expect(renders).toEqual({ ...before, scores: before.scores + 1 });
 });

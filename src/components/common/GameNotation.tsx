@@ -151,7 +151,8 @@ function GameNotation({
 }) {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
-  const { root, headers } = useTreeView(store);
+  const root = useTreeView(store, (s) => s.root);
+  const headers = useTreeView(store, (s) => s.headers);
   // Without the tree: a cell shows the time left, which a base in minutes does not change.
   const clockTiming = useMemo(
     () => ({ white: sideTiming(headers, "white"), black: sideTiming(headers, "black") }),

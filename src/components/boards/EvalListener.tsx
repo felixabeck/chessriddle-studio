@@ -26,8 +26,6 @@ import {
 import { remoteFailureMessage } from "@/components/files/remoteHttpGuidance";
 import {
   activeTabAtom,
-  BOARD_ANIMATION_DURATION_MS,
-  boardAnimationSpeedAtom,
   closingTabsAtom,
   threatFamily,
   engineMovesFamily,
@@ -40,6 +38,7 @@ import {
   type AnalysisTerminal,
 } from "@/state/atoms";
 import { shownLine } from "@/state/store/shownTree";
+import { afterLanding, pieceIsMoving } from "@/chessground/pieceMovement";
 import { getBestMoves as chessdbGetBestMoves } from "@/utils/chessdb/api";
 import { analysisSearch } from "@/utils/analysisSearch";
 import { AnalysisLineMemory } from "@/utils/analysisLineMemory";
@@ -73,10 +72,8 @@ type SearchAttempt = {
   dispatched: boolean;
   /** While stepping quickly the search waits until this time (`performance.now()`). */
   searchFrom: number;
-  /** Lines wait until this time, so no re-render interrupts the piece's movement. */
-  publishFrom: number;
-  /** The newest lines waiting for `publishFrom`. */
-  held: { timer: number; publish: () => void } | null;
+  /** The newest lines waiting for the piece to land, so no re-render interrupts its movement. */
+  held: { cancel: () => void; publish: () => void } | null;
   /** Ends the wait for `searchFrom`: when it is over, or early for a stale attempt. */
   endWait: (() => void) | null;
 };
@@ -90,7 +87,7 @@ const STEP_SETTLE_MS = 200;
 function publishHeld(attempt: SearchAttempt) {
   const { held } = attempt;
   if (!held) return;
-  window.clearTimeout(held.timer);
+  held.cancel();
   attempt.held = null;
   held.publish();
 }
@@ -98,7 +95,7 @@ function publishHeld(attempt: SearchAttempt) {
 /** Drops what an attempt still has scheduled; the caller has made it stale. */
 function clearSchedule(attempt: SearchAttempt | null) {
   if (!attempt) return;
-  if (attempt.held) window.clearTimeout(attempt.held.timer);
+  attempt.held?.cancel();
   attempt.held = null;
   attempt.endWait?.();
 }
@@ -328,17 +325,16 @@ function EngineListener({
         attempt.held.publish = publish;
         return;
       }
-      const delay = attempt.publishFrom - performance.now();
-      if (delay <= 0) {
+      if (!pieceIsMoving()) {
         publish();
         return;
       }
-      const timer = window.setTimeout(() => {
+      const cancel = afterLanding(() => {
         if (isCurrentAttempt(attempt)) publishHeld(attempt);
         // Stale: the lines belong to a search that no longer counts.
         else attempt.held = null;
-      }, delay);
-      attempt.held = { timer, publish };
+      });
+      attempt.held = { cancel, publish };
     },
     [isCurrentAttempt],
   );
@@ -436,8 +432,6 @@ function EngineListener({
       lastStep.current = { key: stepKey, at: stepBefore ? now : Number.NEGATIVE_INFINITY };
     }
     const quick = stepped && now - stepBefore.at < QUICK_STEP_MS;
-    const speed = getDefaultStore().get(boardAnimationSpeedAtom);
-    const movementMs = speed === "off" ? 0 : BOARD_ANIMATION_DURATION_MS[speed];
     const attempt: SearchAttempt = {
       fingerprint: requestFingerprint,
       engineIdentity: engineIdentity(engine),
@@ -449,7 +443,6 @@ function EngineListener({
       failed: false,
       dispatched: false,
       searchFrom: quick ? now + STEP_SETTLE_MS : now,
-      publishFrom: stepped ? now + movementMs : (previous?.publishFrom ?? now),
       held: null,
       endWait: null,
     };

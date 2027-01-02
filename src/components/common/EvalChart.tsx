@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { CategoricalChartFunc } from "recharts/types/chart/types";
 import { useStore } from "zustand";
 import { useFormatSan } from "@/hooks/useFormatSan";
+import { useUnhurriedValue } from "@/hooks/useUnhurriedValue";
 import { isTreeViewDeferred, useTreeView } from "@/state/deferredTreeView";
 import {
   ANNOTATION_INFO,
@@ -57,6 +58,12 @@ const WDL_SCALE = 1000;
 /** Derived win chances are percentages. */
 const WIN_CHANCE_SCALE = 100;
 const WDL_FRACTION_DIGITS = 1;
+
+/**
+ * How often the chart follows a running engine at most. Every change draws the whole chart, and the
+ * newest score already stands on the evaluation bar.
+ */
+const LIVE_SCORE_INTERVAL_MS = 1_000;
 
 function getYValue(node: TreeNode, score: Score | null): number | undefined {
   if (score) {
@@ -113,7 +120,12 @@ function EvalChart({
   const formatSan = useFormatSan();
 
   const store = useContext(TreeStateContext)!;
-  const { root, engineScores } = useTreeView(store);
+  const root = useTreeView(store, (s) => s.root);
+  const engineScores = useUnhurriedValue(
+    useTreeView(store, (s) => s.engineScores),
+    root,
+    LIVE_SCORE_INTERVAL_MS,
+  );
   const position = useStore(store, (s) => s.position);
   const goToMove = useStore(store, (s) => s.goToMove);
 

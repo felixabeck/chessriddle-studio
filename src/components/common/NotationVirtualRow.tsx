@@ -115,6 +115,21 @@ function notationScoreText(score: Score | null): string | undefined {
   return score ? formatScore(score.value, 1) : undefined;
 }
 
+/**
+ * The evaluation after a move of the table. Show evaluations alone decides it; Show comments does
+ * not. A row follows this text, not the scores of the whole game: a running engine changes those
+ * several times a second, and every row on screen would render again.
+ */
+function useScoreText(root: TreeNode, move: NotationMove | null): string | undefined {
+  const showEvaluations = useAtomValue(showEvaluationsAtom);
+  const store = useContext(TreeStateContext)!;
+  return useStore(store, (s) =>
+    showEvaluations && move
+      ? notationScoreText(displayedScore(root, s.engineScores, move.node))
+      : undefined,
+  );
+}
+
 function moveProps(
   move: NotationMove,
   index: NotationNodeIndex,
@@ -489,12 +504,8 @@ function TableRow({
   showComments: boolean;
   hasScoresheetReview: boolean;
 }) {
-  // Show evaluations alone decides the numbers after the moves; Show comments does not.
-  const showEvaluations = useAtomValue(showEvaluationsAtom);
-  const store = useContext(TreeStateContext)!;
-  const engineScores = useStore(store, (s) => (showEvaluations ? s.engineScores : undefined));
-  const scoreText = (node: TreeNode) =>
-    showEvaluations ? notationScoreText(displayedScore(root, engineScores, node)) : undefined;
+  const whiteScore = useScoreText(root, row.white);
+  const blackScore = useScoreText(root, row.black);
   return (
     <Table layout="fixed">
       <Table.Tbody>
@@ -520,7 +531,7 @@ function TableRow({
                   showComments,
                   hasScoresheetReview && row.white.node.unsure === true,
                   true,
-                  scoreText(row.white.node),
+                  whiteScore,
                 )}
               />
             ) : (
@@ -547,7 +558,7 @@ function TableRow({
                   showComments,
                   hasScoresheetReview && row.black.node.unsure === true,
                   true,
-                  scoreText(row.black.node),
+                  blackScore,
                 )}
               />
             ) : row.splitRow ? (

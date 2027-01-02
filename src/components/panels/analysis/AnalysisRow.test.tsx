@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   scoreTypeFamily: vi.fn((_engineId: string) => Symbol("scoreType")),
   setEvalDisplay: vi.fn(),
   makeMoves: vi.fn(),
+  moveRendered: vi.fn(),
+  previewRendered: vi.fn(),
   notify: vi.fn(),
   keyMap: Symbol("keyMapAtom"),
 }));
@@ -37,11 +39,18 @@ vi.mock("jotai", () => ({
       ? { NEXT_MOVE: { keys: "arrowright" }, PREVIOUS_MOVE: { keys: "arrowleft" } }
       : true,
 }));
-vi.mock("zustand", () => ({ useStore: () => mocks.makeMoves }));
+vi.mock("@/components/common/TreeStateContext", async () => {
+  const { createContext } = await import("react");
+  return { TreeStateContext: createContext({ getState: () => ({ makeMoves: mocks.makeMoves }) }) };
+});
 vi.mock("@mantine/core", () => {
   const Container = ({ children, ...props }: any) => <div {...props}>{children}</div>;
   return {
-    Box: Container,
+    Box: (props: any) => {
+      // Of everything in a row only a move listens for the pointer.
+      if (props.onMouseEnter) mocks.moveRendered(props.children[1].props.move);
+      return <Container {...props} />;
+    },
     Flex: Container,
     Text: ({ children, c, opacity, style, ...props }: any) => (
       <span
@@ -88,7 +97,12 @@ vi.mock("@/components/common/MoveCell", () => ({
     </button>
   ),
 }));
-vi.mock("@/chessground/Chessground", () => ({ Chessground: () => <div data-preview /> }));
+vi.mock("@/chessground/Chessground", () => ({
+  Chessground: () => {
+    mocks.previewRendered();
+    return <div data-preview />;
+  },
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -381,4 +395,79 @@ test("move keys step a collapsed line's preview up to its twelfth shown move, an
   for (let i = 0; i < 5; i++) press("ArrowRight");
   expect(previewed()).toBe("d6");
   expect(mocks.makeMoves).not.toHaveBeenCalled();
+});
+
+test("an updated line renders only its changed moves, and an unchanged one plays the newest line", async () => {
+  const show = (moves: string[], value: number, inert = false) =>
+    act(async () =>
+      root.render(
+        <AnalysisRow
+          engineId="engine-uuid-1"
+          engineName="Stockfish"
+          score={{ value: { type: "cp", value }, wdl: null }}
+          moves={moves}
+          halfMoves={0}
+          threat={false}
+          fen={INITIAL_FEN}
+          orientation="white"
+          inert={inert}
+        />,
+      ),
+    );
+  await show(["e4", "e5", "Nf3", "Nc6"], 30);
+  mocks.moveRendered.mockClear();
+
+  await show(["e4", "e5", "Nf3", "Nf6"], 34);
+  expect(mocks.moveRendered.mock.calls).toEqual([["Nf6"]]);
+
+  const cell = (san: string) =>
+    [...host.querySelectorAll("button")].find((button) => button.textContent === san)!;
+  await show(["e4", "c5", "Nf3", "Nf6"], 34);
+  await act(async () => cell("Nf3").click());
+  expect(mocks.makeMoves).toHaveBeenCalledExactlyOnceWith({ payload: ["e4", "c5", "Nf3"] });
+
+  // A step dims the line without rendering its moves, and a dimmed line plays nothing.
+  mocks.moveRendered.mockClear();
+  await show(["e4", "c5", "Nf3", "Nf6"], 34, true);
+  expect(mocks.moveRendered).not.toHaveBeenCalled();
+  await act(async () => cell("Nf3").click());
+  expect(mocks.makeMoves).toHaveBeenCalledOnce();
+  await act(async () => {
+    cell("e4").parentElement!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  await show(["e4", "c5", "Nf3", "Nf6"], 34, false);
+  // Not even for the one render before the preview's own clean-up.
+  expect(mocks.previewRendered).not.toHaveBeenCalled();
+});
+
+test("a threat line plays nothing, and a line frozen by its preview plays what it shows", async () => {
+  const show = (moves: string[], threat: boolean) =>
+    act(async () =>
+      root.render(
+        <AnalysisRow
+          engineId="engine-uuid-1"
+          engineName="Stockfish"
+          score={{ value: { type: "cp", value: 30 }, wdl: null }}
+          moves={moves}
+          halfMoves={0}
+          threat={threat}
+          fen={INITIAL_FEN}
+          orientation="white"
+        />,
+      ),
+    );
+  const cell = (san: string) =>
+    [...host.querySelectorAll("button")].find((button) => button.textContent === san)!;
+  await show(["e4", "e5", "Nf3"], true);
+  await act(async () => cell("e5").click());
+  expect(mocks.makeMoves).not.toHaveBeenCalled();
+
+  await show(["e4", "e5", "Nf3"], false);
+  await act(async () => {
+    cell("e4").parentElement!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  press("ArrowRight");
+  await show(["d4", "d5", "c4"], false);
+  await act(async () => cell("Nf3").click());
+  expect(mocks.makeMoves).toHaveBeenCalledExactlyOnceWith({ payload: ["e4", "e5", "Nf3"] });
 });

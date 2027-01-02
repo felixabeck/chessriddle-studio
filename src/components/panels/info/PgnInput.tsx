@@ -76,7 +76,9 @@ function PgnInput() {
   const tabId = useOwnerTabId();
   const { workspace, getTab } = useTabActions();
   const mounted = useRef(false);
-  const { root, headers, documentId } = useTreeView(store);
+  const root = useTreeView(store, (s) => s.root);
+  const headers = useTreeView(store, (s) => s.headers);
+  const documentId = useTreeView(store, (s) => s.documentId);
   const applyPgnEdit = useStore(store, (s) => s.applyPgnEdit);
   // A repertoire in Read shows its PGN but takes no edit of it (the store refuses one too).
   const reading = useStore(store, (s) => s.editMode === "read");

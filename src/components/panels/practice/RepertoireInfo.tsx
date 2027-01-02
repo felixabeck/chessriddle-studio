@@ -306,24 +306,25 @@ function RepertoireView() {
   // leaves this view's urgent render with nothing new to draw.
   const { root, headers, pending: treePending } = useSettledTree(store);
   // The cursor from the same view as the tree (the retained one while a file install defers it).
-  const view = useTreeView(store);
-  const livePosition = view.position;
+  const liveRoot = useTreeView(store, (s) => s.root);
+  const livePosition = useTreeView(store, (s) => s.position);
+  const readLine = useTreeView(store, (s) => s.readLine);
   // The node on the board: a move played in Read beside the repertoire is no node of the tree
   // (row 75). The tree's own and transposing moves are then none, and the table lists only the
   // reference moves of the shown position.
   const liveNode = useMemo(
-    () => shownNode({ root: view.root, position: livePosition, readLine: view.readLine }),
-    [view.root, livePosition, view.readLine],
+    () => shownNode({ root: liveRoot, position: livePosition, readLine }),
+    [liveRoot, livePosition, readLine],
   );
   const liveDocumentNode = useMemo(
-    () => getNodeAtPath(view.root, livePosition),
-    [view.root, livePosition],
+    () => getNodeAtPath(liveRoot, livePosition),
+    [liveRoot, livePosition],
   );
   const position = useDeferredValue(livePosition);
   const currentNode = useDeferredValue(liveNode);
   // The tree's node at the cursor, for what is numbered from the cursor's path (the lines list).
   const documentNode = useDeferredValue(liveDocumentNode);
-  const onTrialMove = useDeferredValue(view.readLine !== null && view.readLine.ply > 0);
+  const onTrialMove = useDeferredValue(readLine !== null && readLine.ply > 0);
   const pending = treePending || position !== livePosition || currentNode !== liveNode;
   // Acts on a settled figure only while its tree and headers are the store's.
   const isSettledCurrent = useCallback(() => {

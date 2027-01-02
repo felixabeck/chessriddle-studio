@@ -49,7 +49,12 @@ export function releaseTreeView(store: TreeStore) {
     for (const listener of view.listeners) listener();
 }
 
-export function useTreeView(store: TreeStore) {
+/**
+ * One field of the tree's state, from the retained state while a file install defers it. The reader
+ * renders when that field changes: a running engine changes the state several times a second, and a
+ * reader of all of it would render each time.
+ */
+export function useTreeView<T>(store: TreeStore, select: (state: Snapshot) => T): T {
     return useSyncExternalStore(
         useCallback(
             (listener) => {
@@ -63,7 +68,7 @@ export function useTreeView(store: TreeStore) {
             },
             [store],
         ),
-        useCallback(() => views.get(store)?.retained ?? store.getState(), [store]),
+        () => select(views.get(store)?.retained ?? store.getState()),
     );
 }
 
@@ -89,6 +94,9 @@ export function useSettledPair(root: TreeNode, headers: GameHeaders, documentId?
 
 /** `useSettledPair` over the tab's tree view (the retained tree while a file install defers it). */
 export function useSettledTree(store: TreeStore) {
-    const { root, headers, documentId } = useTreeView(store);
-    return useSettledPair(root, headers, documentId);
+    return useSettledPair(
+        useTreeView(store, (s) => s.root),
+        useTreeView(store, (s) => s.headers),
+        useTreeView(store, (s) => s.documentId),
+    );
 }
