@@ -47356,3 +47356,35 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Evidence:** Seen in `e2e/coach-page.spec.ts-snapshots/coach-training-task-games-row-coach-page-320.png`.
 * **Fix direction:** Let the row wrap and give the field a minimum width, so the two buttons move below it.
 * **Proof:** In the e2e project `coach-page-320` the field is at least 160 px wide and does not overlap "More…"; the moved snapshots show only that row.
+
+---
+
+## 2027-01-02 — filed through the inbox spool
+
+### The browser test of the update notice waits for a restart call Studio no longer makes
+
+* **ID:** f-20270102-75 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 1683b49f-937b-4926-873f-4fe1e01c2fe4
+* **Impact class:** tooling
+* **CI run:** 53289318838
+* **Repair owner:** 1683b49f-937b-4926-873f-4fe1e01c2fe4 on tuxedo-atlas, 2027-01-02T12:09:50Z
+* **Found by:** Claude Code (Opus 5.6), 2027-01-02, drain session for f-20270102-64, before its push
+* **Where:** `e2e/update-notice.spec.ts:79`, `src/state/quitWindow.ts` (restartStudio)
+* **Defect:** f0760607e (f-20270102-11) replaced `plugin:process|restart` by `set_restart_at_exit` and an ordinary close. The browser test still counts `plugin:process|restart`, so `e2e (1/5)` fails in all three sizes.
+* **Failure scenario:** The job stays red and every code push is refused. Studio itself is not affected.
+* **Fix direction:** Count `set_restart_at_exit` with `wanted: true` and the close of the window, before and after "Restart now".
+* **Proof:** The spec passes in the e2e container in all three sizes.
+
+### The daily mutation run finds 14 changes to the tab storage and workspace code that no test notices
+
+* **ID:** f-20270102-76 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 1683b49f-937b-4926-873f-4fe1e01c2fe4
+* **Impact class:** tooling
+* **CI run:** 53277398590
+* **Repair owner:** 1683b49f-937b-4926-873f-4fe1e01c2fe4 on tuxedo-atlas, 2027-01-02T12:09:50Z
+* **Found by:** Claude Code (Opus 5.6), 2027-01-02, drain session for f-20270102-64, before its push
+* **Where:** `src/state/store/tabStorage.ts:951`, `:958`, `:1106`, `:1119`, `:1181`, `:1285`, `:1516`, `:1520`, `:1545`, `:1572`, `:1573`, `:1581`, `src/state/workspace.ts:141`
+* **Defect:** `frontend-mutation (workspace-storage)` ended with 99.30 of 100: 13 survivors in `tabStorage.ts`, one in `workspace.ts`.
+* **Failure scenario:** The job stays red and every code push from every session is refused until a handled finding cites the run.
+* **Fix direction:** A test for each survivor that changes behaviour; simpler code where the changed part has no effect.
+* **Proof:** `pnpm mutation:frontend` for the package, or Stryker limited to the named lines, leaves no survivor.
