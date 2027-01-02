@@ -47060,7 +47060,7 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 
 ### An interrupted move inside a FAT or exFAT stick locks the folder for good once the stick was plugged in again
 
-* **ID:** f-20270102-57 · **Status:** open · **Area:** native-fs · **Root:** folder-switch-journal-recovery · **Entry:** lens · **Blocked:** none
+* **ID:** f-20270102-57 · **Status:** handled · **Area:** native-fs · **Root:** folder-switch-journal-recovery · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2027-01-02, full review "App state and tabs" at 95878510b; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/infra/path_authority/folder_switch.rs:2246` (`recover_folder_switch_journals`), `src-tauri/src/infra/path_authority/folder_switch.rs:2208` (active root compared with the journal), `src-tauri/src/infra/path_authority/folder_switch.rs:2408` (`choose_folder_switch`), `src-tauri/src/infra/path_authority/creation.rs:33` (`renew_entry`, registry entries only), `src-tauri/src/infra/volume_numbers/linux.rs:171` (`inode_number`)
@@ -47071,6 +47071,9 @@ Proof: `pnpm test:e2e:container --project=new-game-to-database --project=setting
 * **Proof:** In `src-tauri/src/infra/path_authority/fat_drive_tests.rs` with the existing `replug` helper: a Rename journal with one item moved and one not, replug, recover: both files are in the source and the journal is gone. A second case with the committed root active: files stay in the target, journal gone. Counter-case on a normal filesystem with a replaced folder stays blocked. The first two are red today.
 * **Root evidence:** `recover_folder_switch_journals` in `src-tauri/src/infra/path_authority/folder_switch.rs` settles an interrupted move at the next start and is the function all three entries change.
 * **Repair order:** After the rules for deleting.
+* **Done (2027-01-02):** Recovery gives a rename journal the current numbers of its folders and items where a drive changed them (`renew_journal`, `creation::found_again`), and recognises the active folder by its path there. Then the existing undo with its identity checks runs. The journal notes the creation time of each file on FAT and exFAT; a journal without it is settled by name and kind. On a share whose device number changed the inode has to be the same. A file in both folders, a replaced file and a replaced folder on another filesystem stay blocked.
+* **Proof:** Five new cases in `fat_drive_tests.rs` with `replug`, one for a share in `folder_switch_tests.rs`. Not tried on a real stick.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"14db49af8cda9e8a83afa4d1ab7948324d464698f1e7bdd10258ece7a67126bc","header_sha256":"eb9bf014e698fe656fd1b84c45595ef828ca59526075c19b050e6ed7697a9193","header_status":"handled","input_sha256":"1a42a230f3cef61ad2b5ded776ef1c51a1a68ad72959919ed302afce31b71140","kind":"mutation-receipt","operation":"5d64212a711d75fbf2829c840b877f689ff5aad2d938655add93921610a98d50","options":{"section":null},"request_id_sha256":null,"results":["f-20270102-57"],"target":"f-20270102-57","v":1} -->
 
 ### Studio opens no window at the next start while the network folder of an interrupted move hangs
 
