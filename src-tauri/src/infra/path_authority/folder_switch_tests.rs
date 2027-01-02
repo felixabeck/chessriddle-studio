@@ -2223,6 +2223,7 @@ fn collision_folding_rules_and_no_apply_error_carries_a_path() {
     let all_failures = [
         FolderSwitchFailure::SameFolder,
         FolderSwitchFailure::NestedFolders,
+        FolderSwitchFailure::SharedFolder,
         FolderSwitchFailure::NameCollision { count: 3 },
         FolderSwitchFailure::TargetUnwritable,
         FolderSwitchFailure::SourceUnreadable,
@@ -2232,6 +2233,7 @@ fn collision_folding_rules_and_no_apply_error_carries_a_path() {
         FolderSwitchFailure::JournalWriteFailed,
         FolderSwitchFailure::QuiesceFailed,
         FolderSwitchFailure::SymlinkInTree,
+        FolderSwitchFailure::DiskFull,
         FolderSwitchFailure::TransferFailedRolledBack,
         FolderSwitchFailure::RollbackIncomplete,
         FolderSwitchFailure::InterruptedMove,
@@ -4404,6 +4406,8 @@ struct NestedDatabases {
     authority: SharedPathAuthority,
     archive: DatabaseHandle,
     year: DatabaseFolderHandle,
+    kind: FolderSwitchKind,
+    libraries: Vec<FileWorkspaceHandle>,
 }
 
 fn nested_databases(name: &str) -> NestedDatabases {
@@ -4453,20 +4457,55 @@ fn nested_databases(name: &str) -> NestedDatabases {
         authority,
         archive,
         year,
+        kind: FolderSwitchKind::Database,
+        libraries: Vec::new(),
     }
 }
 
 impl NestedDatabases {
+    fn choose_library(&mut self, folder: &Path) {
+        let operations = vec![PathOperation::ReadPgn, PathOperation::WritePgn];
+        let library = self
+            .authority
+            .with_mut(|auth| {
+                let picked = auth.grant_dialog_operations(
+                    folder,
+                    "Library",
+                    PathClass::BoundedDialogGrant,
+                    operations.clone(),
+                    PICKER_DIALOG_GRANT_TTL,
+                    1,
+                )?;
+                auth.promote_dialog(
+                    &picked,
+                    PathClass::PersistentCustomRoot,
+                    "Library",
+                    operations,
+                )
+            })
+            .unwrap()
+            .unwrap();
+        self.libraries = vec![FileWorkspaceHandle::new(library.id)];
+    }
+
+    fn write_pgn(&self, path: &str) {
+        let path = self.source.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"[Event \"?\"]\n\n*\n").unwrap();
+    }
+
+    fn use_as(&self, kind: FolderSwitchKind, folder: &Path) {
+        fs::create_dir_all(folder).unwrap();
+        self.authority
+            .with_mut(|auth| auth.activate_root_directly(kind, folder, "other".into(), None))
+            .unwrap()
+            .unwrap();
+    }
+
     fn choose(&self) -> Result<(FolderSwitchGrant, u32), Error> {
         self.authority
             .with_mut(|auth| {
-                auth.choose_folder_switch(
-                    FolderSwitchKind::Database,
-                    &self.target,
-                    "dst".into(),
-                    None,
-                    &[],
-                )
+                auth.choose_folder_switch(self.kind, &self.target, "dst".into(), None, &[])
             })
             .unwrap()
             .map(|pending| {
@@ -4486,6 +4525,11 @@ impl NestedDatabases {
         );
         assert!(self.source.join("top.db3").symlink_metadata().is_ok());
         assert!(fs::read_dir(&self.target).unwrap().next().is_none());
+        assert!(!self
+            .authority
+            .with_mut(|auth| auth.journal_path(self.kind))
+            .unwrap()
+            .exists());
         let (h, a) = make_lookups(&self.home, &self.app_data);
         let status = self
             .authority
@@ -4509,13 +4553,14 @@ impl NestedDatabases {
     ) -> Result<FolderStatus, Error> {
         let (h, a) = make_lookups(&self.home, &self.app_data);
         let lookups = DefaultDirLookups::new(&h, &a);
-        let prepared = self
+        let mut prepared = self
             .authority
             .with_mut(|auth| auth.prepare_folder_move(grant))
             .unwrap()
             .unwrap()
             .ok()
             .unwrap();
+        prepared.libraries = self.libraries.clone();
         let stop = FolderMoveStop::new(&CancellationToken::new());
         execute_folder_move_blocking(
             &self.authority,
@@ -4526,6 +4571,183 @@ impl NestedDatabases {
             &mut control_acting_at(&stop, 100.0, before_commit).0,
         )
     }
+}
+
+#[test]
+fn a_move_that_would_take_library_files_along_is_refused() {
+    let mut shared = nested_databases("library-shared");
+    shared.write_pgn("Repertoire/a.PGN");
+    shared.choose_library(&shared.source.clone());
+    shared.refuses_only_the_move(2, FolderSwitchFailure::SharedFolder);
+    assert!(shared.source.join("Repertoire/a.PGN").is_file());
+
+    let mut inside = nested_databases("library-around");
+    inside.write_pgn("Online games/2025/b.pgn");
+    let library = inside.source.parent().unwrap().to_path_buf();
+    inside.choose_library(&library);
+    inside.refuses_only_the_move(2, FolderSwitchFailure::SharedFolder);
+    assert!(inside.source.join("Online games/2025/b.pgn").is_file());
+}
+
+#[test]
+fn a_library_that_sync_still_keeps_in_step_holds_its_files() {
+    let mut tree = nested_databases("library-synced");
+    tree.write_pgn("Repertoire/a.pgn");
+    tree.choose_library(&tree.source.clone());
+    let synced = tree.libraries[0].clone();
+    let shown = tree.home.join("PGN");
+    fs::create_dir_all(&shown).unwrap();
+    tree.choose_library(&shown);
+    let shown = tree.libraries[0].clone();
+
+    let coordinator = FolderSwitchCoordinator::default();
+    assert_eq!(
+        coordinator.libraries_in_use(Some(shown.clone())),
+        std::slice::from_ref(&shown)
+    );
+    coordinator.clone().set_synced_library(Some(synced.clone()));
+    tree.libraries = coordinator.libraries_in_use(Some(shown.clone()));
+    assert_eq!(tree.libraries, [shown, synced.clone()]);
+    assert_eq!(coordinator.libraries_in_use(Some(synced.clone())), [synced]);
+    tree.refuses_only_the_move(2, FolderSwitchFailure::SharedFolder);
+}
+
+/// At startup nobody could choose the other way.
+#[test]
+fn the_startup_migration_moves_a_shared_folder() {
+    let tree = nested_databases("startup-shared");
+    tree.use_as(FolderSwitchKind::Puzzle, &tree.source);
+    let (grant, _) = tree.choose().unwrap();
+    let prepared = tree
+        .authority
+        .with_mut(|auth| auth.prepare_folder_move(&grant))
+        .unwrap()
+        .unwrap()
+        .ok()
+        .unwrap();
+    let (h, a) = make_lookups(&tree.home, &tree.app_data);
+    execute_folder_move_blocking(
+        &tree.authority,
+        None,
+        &prepared,
+        &DefaultDirLookups::new(&h, &a),
+        &CancellationToken::new(),
+        &mut FolderMoveControl::unwatched(&CancellationToken::new()),
+    )
+    .unwrap();
+    assert!(tree.target.join("top.db3").is_file());
+}
+
+#[test]
+fn a_move_that_takes_no_library_file_away_runs() {
+    let moves = |tree: NestedDatabases| {
+        let (grant, _) = tree.choose().unwrap();
+        tree.execute(&grant).unwrap();
+        assert!(tree.target.join("top.db3").is_file());
+        assert!(!tree.source.join("Online games").exists());
+        tree
+    };
+    // Loose PGN files stay in the shared folder.
+    let mut shared = nested_databases("library-loose");
+    shared.write_pgn("loose.pgn");
+    shared.choose_library(&shared.source.clone());
+    assert!(moves(shared).source.join("loose.pgn").is_file());
+
+    let mut around = nested_databases("library-no-pgn");
+    let library = around.source.parent().unwrap().to_path_buf();
+    around.choose_library(&library);
+    moves(around);
+
+    // The Library was this folder once.
+    let mut former = nested_databases("library-former");
+    former.write_pgn("Repertoire/a.pgn");
+    former.choose_library(&former.source.clone());
+    let now = former.home.join("PGN");
+    fs::create_dir_all(&now).unwrap();
+    former.choose_library(&now);
+    moves(former);
+
+    // A Library below a moved folder moves whole.
+    let mut below = nested_databases("library-below");
+    below.write_pgn("Online games/PGN/a.pgn");
+    below.choose_library(&below.source.join("Online games/PGN"));
+    assert!(moves(below).target.join("Online games/PGN/a.pgn").is_file());
+
+    // A Library that is gone does not block.
+    let mut gone = nested_databases("library-gone");
+    gone.write_pgn("Repertoire/a.pgn");
+    let folder = gone.home.join("PGN");
+    fs::create_dir_all(&folder).unwrap();
+    gone.choose_library(&folder);
+    fs::remove_dir(&folder).unwrap();
+    moves(gone);
+}
+
+#[test]
+fn a_move_that_would_take_another_kind_along_is_refused() {
+    let mut puzzles = nested_databases("puzzles-shared");
+    create_initialized_sqlite_db(&puzzles.source.join("puzzles.db3"));
+    puzzles.use_as(FolderSwitchKind::Puzzle, &puzzles.source);
+    puzzles.kind = FolderSwitchKind::Puzzle;
+    puzzles.refuses_only_the_move(2, FolderSwitchFailure::SharedFolder);
+
+    let databases = nested_databases("databases-shared");
+    databases.use_as(FolderSwitchKind::Puzzle, &databases.source);
+    databases.refuses_only_the_move(2, FolderSwitchFailure::SharedFolder);
+
+    for (kind, below) in [
+        (FolderSwitchKind::Engine, "Engines"),
+        (FolderSwitchKind::Puzzle, "Online games/Puzzles"),
+    ] {
+        let parent = nested_databases("kind-below");
+        parent.use_as(kind, &parent.source.join(below));
+        parent.refuses_only_the_move(2, FolderSwitchFailure::SharedFolder);
+    }
+}
+
+#[test]
+fn a_folder_inside_another_kinds_folder_moves_on_its_own() {
+    let mut puzzles = nested_databases("puzzles-inside");
+    let folder = puzzles.source.join("Puzzles");
+    puzzles.use_as(FolderSwitchKind::Puzzle, &folder);
+    create_initialized_sqlite_db(&folder.join("puzzles.db3"));
+    puzzles.kind = FolderSwitchKind::Puzzle;
+    let (grant, _) = puzzles.choose().unwrap();
+    puzzles.execute(&grant).unwrap();
+    assert!(puzzles.target.join("puzzles.db3").is_file());
+
+    let engines = engine_move();
+    engines
+        .authority
+        .with_mut(|auth| {
+            auth.activate_root_directly(
+                FolderSwitchKind::Database,
+                engines.tmp.path(),
+                "Databases".into(),
+                None,
+            )
+        })
+        .unwrap()
+        .unwrap();
+    engines.execute(&[]).unwrap();
+    assert!(engines.target.join("sf-17/stockfish").is_file());
+}
+
+#[test]
+fn a_full_disk_in_mid_copy_is_named_after_the_rollback() {
+    let tree = nested_databases("disk-full");
+    let (grant, _) = tree.choose().unwrap();
+    let _faults = install_folder_switch_faults(&[
+        FolderSwitchTestFault::ForceCopyMode,
+        FolderSwitchTestFault::FullDiskMidFile,
+    ]);
+    assert_eq!(
+        tree.execute(&grant).unwrap_err().folder_switch_failure(),
+        Some(FolderSwitchFailure::DiskFull)
+    );
+    assert!(tree.source.join("top.db3").is_file());
+    assert!(tree.source.join("Online games/2025/archive.db3").is_file());
+    assert!(fs::read_dir(&tree.target).unwrap().next().is_none());
 }
 
 #[test]

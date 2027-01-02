@@ -4590,6 +4590,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Перенос не удался, и очистка не смогла завершиться. ChessRiddle Studio завершит восстановление при следующем запуске.",
     "Settings.Directories.SwitchError.RootBusy": "Дождитесь завершения активного импорта, загрузки или обновления баз данных в этой папке.",
     "Settings.Directories.SwitchError.SameFolder": "Выбранная папка уже используется.",
+    "Settings.Directories.SwitchError.SharedFolder": "В текущей папке есть также файлы вашей Библиотеки или другой папки Studio. Выберите «{{option}}» и переместите базы данных самостоятельно.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio не может прочитать текущую папку.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Переключение папки уже выполняется.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Символические ссылки внутри этой папки нельзя перемещать.",

@@ -375,6 +375,14 @@ fn initial_overall_state(state: &SyncState) -> LibrarySyncState {
     }
 }
 
+/// The Library whose files a folder move must leave in place while sync is on.
+fn synced_library(state: &SyncState) -> Option<FileWorkspaceHandle> {
+    state
+        .workspace
+        .clone()
+        .filter(|_| state.mode == SyncMode::On)
+}
+
 #[derive(Clone)]
 struct PublishedView {
     revision: u32,
@@ -464,6 +472,7 @@ impl LibrarySyncOwner {
     ) -> Self {
         let cancel = CancellationToken::new();
         let (sender, receiver) = mpsc::channel(WORKER_QUEUE_CAPACITY);
+        folder_switch.set_synced_library(synced_library(&initial_state));
         let published = Arc::new(Mutex::new(PublishedView::from_state(&initial_state, false)));
         let migration_wait_timeout = config.migration_wait_timeout;
         let deps = ActorDeps {
@@ -1196,6 +1205,8 @@ impl SyncActor {
         }
         let files = self.build_files_view();
         let remote_files = self.remote_files_view();
+        self.folder_switch
+            .set_synced_library(synced_library(&self.state));
         if let Ok(mut view) = self.published.lock() {
             view.revision = self.revision;
             view.account_connected = self.account_connected;
@@ -5550,6 +5561,13 @@ mod tests {
             .unwrap();
         assert_eq!(other_snap.state, LibrarySyncState::OtherFolder);
 
+        // A folder move must leave the files of this Library in place, also while another is shown.
+        let other = harness.other_workspace.clone();
+        assert_eq!(
+            harness.folder_switch.libraries_in_use(Some(other.clone())),
+            [other.clone(), harness.workspace.clone()]
+        );
+
         // Turn off with Keep returns the candidate files immediately.
         let keep_snap = harness
             .owner
@@ -5557,6 +5575,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(keep_snap.state, LibrarySyncState::Off);
+        assert_eq!(
+            harness.folder_switch.libraries_in_use(Some(other.clone())),
+            [other]
+        );
         assert_eq!(keep_snap.files.len(), 1);
         assert_eq!(keep_snap.files[0].name, "Alpha");
 
@@ -6061,6 +6083,11 @@ mod tests {
             Arc::clone(&harness.account),
             Arc::new(|_| {}),
             cfg,
+        );
+        // A folder move is told of the synced Library before the worker's first run.
+        assert_eq!(
+            harness.folder_switch.libraries_in_use(None),
+            std::slice::from_ref(&harness.workspace)
         );
 
         // Startup run completes its incomplete scan: must NOT delete, and subsequent incomplete

@@ -196,7 +196,11 @@ test("dialog is shown for Pending, applies Move and UseOnly, and keeps persisted
     (b) => b.textContent === "Settings.Directories.SwitchDialog.Move",
   )!;
   await act(async () => moveBtn.click());
-  expect(applyFolderSwitch).toHaveBeenCalledWith({ id: { id: "g1" }, kind: "engine" }, "move");
+  expect(applyFolderSwitch).toHaveBeenCalledWith(
+    { id: { id: "g1" }, kind: "engine" },
+    "move",
+    null,
+  );
   expect(onSelected).toHaveBeenCalledWith("MovedFolder");
   expect(localStorage.getItem("engines")).toBe(initialEngines);
 
@@ -215,7 +219,11 @@ test("dialog is shown for Pending, applies Move and UseOnly, and keeps persisted
   await act(async () => useOnlyBtn.click());
   const useOnlyResult = await useOnlyPromise;
   expect(useOnlyResult.switched).toBe(true);
-  expect(applyFolderSwitch).toHaveBeenCalledWith({ id: { id: "g2" }, kind: "engine" }, "useOnly");
+  expect(applyFolderSwitch).toHaveBeenCalledWith(
+    { id: { id: "g2" }, kind: "engine" },
+    "useOnly",
+    null,
+  );
   expect(localStorage.getItem("engines")).toBe(initialEngines);
 });
 
@@ -287,6 +295,33 @@ test("apply rejection renders translated alert and dismissal is blocked while pe
   // Now Cancel dismisses cleanly.
   await act(async () => cancelBtn.click());
   expect(await pendingPromise).toEqual({ switched: false });
+});
+
+test("Move names the Library, and its refusal leaves only the new folder to choose", async () => {
+  const library = { id: { id: "library" }, kind: "fileWorkspace" as const };
+  getDefaultStore().set(fileWorkspaceAtom, library);
+  try {
+    const { grant, result, fail } = await startMove("g-shared");
+    expect(applyFolderSwitch).toHaveBeenCalledWith(grant, "move", library);
+    await act(async () =>
+      fail({
+        tag: "folder-switch",
+        category: "conflict",
+        message: "shared",
+        folderSwitch: { reason: "shared-folder" },
+      }),
+    );
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "Settings.Directories.SwitchError.SharedFolder",
+    );
+    const useOnly = button("Settings.Directories.SwitchDialog.UseOnly");
+    expect(useOnly.disabled).toBe(false);
+    applyFolderSwitch.mockResolvedValueOnce({ displayName: "Target", isDefault: false });
+    await act(async () => useOnly.click());
+    expect((await result).switched).toBe(true);
+  } finally {
+    getDefaultStore().set(fileWorkspaceAtom, null);
+  }
 });
 
 /** Opens the dialog for a move that runs until `settle` or `fail` is called. */
@@ -441,6 +476,7 @@ test("refusal and interrupted-move labels map to translated text", () => {
   expect(folderSwitchFailureMessage({ reason: "interrupted-move" }, t)).toBe(
     "Settings.Directories.SwitchError.InterruptedMove",
   );
+  expect(folderSwitchFailureMessage({ reason: "disk-full" }, t)).toBe("Common.DiskFull");
   expect(
     rootFailureMessage(
       "database",

@@ -94,6 +94,7 @@ const WRITERS: Record<FileCommand | FileEvent, Row> = {
   linkedCollectionsSupported: READS,
 
   // Files and folders.
+  applyFolderSwitch: FILES,
   createWorkspaceDirectory: FILES,
   moveWorkspaceEntry: FILES,
   renameWorkspaceFile: FILES,

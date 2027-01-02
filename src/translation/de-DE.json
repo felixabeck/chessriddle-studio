@@ -4258,6 +4258,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Das Verschieben ist fehlgeschlagen und die Bereinigung konnte nicht abgeschlossen werden. ChessRiddle Studio schließt die Wiederherstellung beim nächsten Start ab.",
     "Settings.Directories.SwitchError.RootBusy": "Bitte warte, bis laufende Importe, Downloads oder Datenbankänderungen in diesem Ordner abgeschlossen sind.",
     "Settings.Directories.SwitchError.SameFolder": "Der ausgewählte Ordner wird bereits verwendet.",
+    "Settings.Directories.SwitchError.SharedFolder": "Der aktuelle Ordner enthält auch Dateien deiner Bibliothek oder eines anderen Studio-Ordners. Wähle „{{option}}“ und verschiebe die Datenbanken selbst.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio kann den aktuellen Ordner nicht lesen.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Ein Ordnerwechsel läuft bereits.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Symbolische Links oder Verknüpfungen in diesem Ordner können nicht verschoben werden.",

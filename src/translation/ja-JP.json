@@ -4092,6 +4092,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "ファイルの移動に失敗し、後処理も完了できませんでした。次回の起動時に ChessRiddle Studio が復旧を完了します。",
     "Settings.Directories.SwitchError.RootBusy": "このフォルダーで実行中のインポート、ダウンロード、データベースの更新が終わるまでお待ちください。",
     "Settings.Directories.SwitchError.SameFolder": "選択したフォルダーはすでに使用中です。",
+    "Settings.Directories.SwitchError.SharedFolder": "現在のフォルダーには、ライブラリまたは Studio の別のフォルダーのファイルも入っています。「{{option}}」を選び、データベースは自分で移動してください。",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio は現在のフォルダーを読み取れません。",
     "Settings.Directories.SwitchError.SwitchInProgress": "フォルダーの切り替えはすでに進行中です。",
     "Settings.Directories.SwitchError.SymlinkInTree": "このフォルダー内のシンボリックリンクまたは再解析ポイントは移動できません。",

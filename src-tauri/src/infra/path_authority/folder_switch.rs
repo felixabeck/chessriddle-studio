@@ -368,12 +368,13 @@ impl FolderMoveControl {
 }
 
 /// Enforces one writer per `FolderSwitchKind` across choose, restore, apply, recovery and
-/// migration, holds the way to stop a running move, and owns the per-kind startup legacy-migration
-/// gates. Non-blocking writer acquisition refuses concurrent callers with `SwitchInProgress`.
+/// migration, holds the way to stop a running move and the Library that website sync keeps in step,
+/// and owns the per-kind startup legacy-migration gates. Non-blocking writer acquisition refuses concurrent callers with `SwitchInProgress`.
 #[derive(Clone, Default)]
 pub struct FolderSwitchCoordinator {
     in_flight: InFlightSwitches,
     migration: Arc<LegacyMigrationGates>,
+    synced_library: Arc<Mutex<Option<FileWorkspaceHandle>>>,
 }
 
 /// The kinds with a writer, each with the move the player may stop. The writer's guard removes both.
@@ -408,6 +409,27 @@ impl Drop for KindWriterGuard {
 }
 
 impl FolderSwitchCoordinator {
+    /// Website sync says here which Library it keeps in step, `None` while it is off.
+    pub fn set_synced_library(&self, library: Option<FileWorkspaceHandle>) {
+        *self
+            .synced_library
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = library;
+    }
+
+    /// The Libraries a move must not take files from: the one shown, and the one website sync keeps
+    /// in step, which stays the old one after another was chosen. Sync deletes the website copy of a
+    /// file that is gone from it.
+    pub fn libraries_in_use(&self, shown: Option<FileWorkspaceHandle>) -> Vec<FileWorkspaceHandle> {
+        let synced = self
+            .synced_library
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let synced = synced.filter(|synced| shown.as_ref() != Some(synced));
+        shown.into_iter().chain(synced).collect()
+    }
+
     pub fn try_acquire(&self, kind: FolderSwitchKind) -> Result<KindWriterGuard, Error> {
         let mut guard = self
             .in_flight
@@ -724,6 +746,7 @@ pub(crate) enum FolderSwitchTestFault {
     FailTransferAfterFirst,
     FailCopyMidFile,
     FailCopyMidTree,
+    FullDiskMidFile,
     FailTargetFolderSync,
     FailCommit,
     UncertainCommit,
@@ -1105,13 +1128,20 @@ fn count_databases(source_dir: &fs::File, include_folders: bool) -> Result<u32, 
         if entry.kind != DirectoryEntryKind::Directory {
             count = count.saturating_add(u32::from(is_db3_leaf(&entry.name)));
         } else if include_folders && !super::database_tree::is_hidden_leaf(&entry.name) {
-            count = count.saturating_add(count_databases_below(source_dir, &entry.name, 1));
+            count =
+                count.saturating_add(count_files_below(source_dir, &entry.name, 1, is_db3_leaf));
         }
     }
     Ok(count)
 }
 
-fn count_databases_below(parent: &fs::File, leaf: &OsStr, depth: usize) -> u32 {
+/// How many files below the folder `leaf` have a name that `counts`. What cannot be read has none.
+fn count_files_below(
+    parent: &fs::File,
+    leaf: &OsStr,
+    depth: usize,
+    counts: fn(&OsStr) -> bool,
+) -> u32 {
     if depth >= MAX_COPY_TREE_DEPTH {
         return 0;
     }
@@ -1125,8 +1155,10 @@ fn count_databases_below(parent: &fs::File, leaf: &OsStr, depth: usize) -> u32 {
     };
     entries.iter().fold(0, |count: u32, entry| {
         count.saturating_add(match entry.kind {
-            DirectoryEntryKind::RegularFile => u32::from(is_db3_leaf(&entry.name)),
-            DirectoryEntryKind::Directory => count_databases_below(&folder, &entry.name, depth + 1),
+            DirectoryEntryKind::RegularFile => u32::from(counts(&entry.name)),
+            DirectoryEntryKind::Directory => {
+                count_files_below(&folder, &entry.name, depth + 1, counts)
+            }
             DirectoryEntryKind::Other => 0,
         })
     })
@@ -1385,6 +1417,10 @@ fn copy_and_verify_file_at(
                 unflushed_bytes = 0;
             }
             run.advance(read);
+            #[cfg(test)]
+            if take_test_fault(FolderSwitchTestFault::FullDiskMidFile) {
+                return Err(Error::Io(Box::new(std::io::ErrorKind::StorageFull.into())));
+            }
             #[cfg(test)]
             if take_test_fault(FolderSwitchTestFault::FailCopyMidFile) {
                 return Err(Error::Io(Box::new(std::io::Error::other(
@@ -1920,6 +1956,8 @@ pub(crate) struct PreparedFolderMove {
     pub(crate) target_identity: (u64, u64),
     pub(crate) target_display_name: String,
     pub(crate) target_expected_identity: Option<Identity>,
+    /// The Libraries that must keep their files, for a move the player asked for.
+    pub(crate) libraries: Vec<FileWorkspaceHandle>,
 }
 
 impl PreparedFolderMove {
@@ -1944,6 +1982,7 @@ impl PreparedFolderMove {
                 a: target_identity.0,
                 b: target_identity.1,
             }),
+            libraries: Vec::new(),
         }
     }
 }
@@ -2808,6 +2847,7 @@ impl PathAuthority {
                     target_identity: (target_identity.a, target_identity.b),
                     target_display_name,
                     target_expected_identity,
+                    libraries: Vec::new(),
                 }))
             }
         }
@@ -3102,10 +3142,13 @@ fn settle_failed_move(
     backstop: &mut MoveBackstopGuard,
 ) -> Error {
     let kind = journal.kind;
-    let is_symlink_error = matches!(
-        primary.unlabelled(),
-        Error::FolderSwitch(FolderSwitchFailure::SymlinkInTree)
-    );
+    let rolled_back = match primary.unlabelled() {
+        Error::FolderSwitch(FolderSwitchFailure::SymlinkInTree) => {
+            FolderSwitchFailure::SymlinkInTree
+        }
+        _ if primary.is_database_disk_full() => FolderSwitchFailure::DiskFull,
+        _ => FolderSwitchFailure::TransferFailedRolledBack,
+    };
     let stopped = matches!(primary.unlabelled(), Error::Cancellation);
     if stopped {
         log::info!("folder switch stopped by the player ({phase}) for {kind:?}");
@@ -3122,11 +3165,7 @@ fn settle_failed_move(
             if stopped {
                 return Error::Cancellation;
             }
-            Error::FolderSwitch(if is_symlink_error {
-                FolderSwitchFailure::SymlinkInTree
-            } else {
-                FolderSwitchFailure::TransferFailedRolledBack
-            })
+            Error::FolderSwitch(rolled_back)
         }
         Err(rollback_err) => {
             log::error!(
@@ -3140,6 +3179,95 @@ fn settle_failed_move(
             });
             backstop.disarm();
             Error::FolderSwitch(FolderSwitchFailure::RollbackIncomplete)
+        }
+    }
+}
+
+/// Whether moving `items` would take files away from the Library or from another active folder, which
+/// stay where they are. A Library that lies in a moved folder moves whole, and its entries follow.
+fn takes_files_of_another_folder(
+    authority: &SharedPathAuthority,
+    prepared: &PreparedFolderMove,
+    source_dir: &fs::File,
+    source_ancestors: &[(u64, u64)],
+    items: &[JournalItem],
+    cancellation: &CancellationToken,
+) -> Result<bool, Error> {
+    let source = prepared.source_identity;
+    let others: &[FolderSwitchKind] = match prepared.kind {
+        FolderSwitchKind::Database => &[FolderSwitchKind::Puzzle, FolderSwitchKind::Engine],
+        FolderSwitchKind::Puzzle => &[FolderSwitchKind::Database],
+        FolderSwitchKind::Engine => &[],
+    };
+    for &kind in others {
+        let id = authority.with_mut(|auth| auth.active_root_id_for_kind(kind))?;
+        let folders = folder_and_ancestors(authority, id, kind.root_operation(), cancellation)?;
+        let moves_along = folders.iter().any(|folder| {
+            items.iter().any(|item| {
+                item.is_dir && (item.source_identity.a, item.source_identity.b) == *folder
+            })
+        });
+        if folders.first() == Some(&source) || moves_along {
+            return Ok(true);
+        }
+    }
+    if prepared.kind != FolderSwitchKind::Database {
+        return Ok(false);
+    }
+    let mut inside_library = false;
+    for library in &prepared.libraries {
+        let id = Some(library.path_ref().clone());
+        let folders = folder_and_ancestors(authority, id, PathOperation::ReadPgn, cancellation)?;
+        inside_library |= folders
+            .first()
+            .is_some_and(|library| *library == source || source_ancestors.contains(library));
+    }
+    if !inside_library {
+        return Ok(false);
+    }
+    for item in items.iter().filter(|item| item.is_dir) {
+        let leaf = item.leaf.to_path()?;
+        if count_files_below(source_dir, leaf.as_os_str(), 1, |name| {
+            is_pgn_path(Path::new(name))
+        }) > 0
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The identities of the folder `id` and of those above it, the folder first. Empty without a folder
+/// and for one that cannot be used now, which holds nothing a move could take.
+fn folder_and_ancestors(
+    authority: &SharedPathAuthority,
+    id: Option<PathRef>,
+    operation: PathOperation,
+    cancellation: &CancellationToken,
+) -> Result<Vec<(u64, u64)>, Error> {
+    let Some(id) = id else {
+        return Ok(Vec::new());
+    };
+    let found = authority
+        .with_paths_cancellable(&[Place::Stored(&id)], cancellation, |auth| {
+            auth.root_path(&id, operation)
+        })
+        .and_then(|path| path)
+        .and_then(|path| {
+            let folder = opened_file_identity(&open_directory_nofollow_readonly(&path)?)?;
+            let mut folders = vec![folder];
+            folders.extend(ancestor_identities(&path)?);
+            Ok(folders)
+        });
+    match found {
+        Ok(folders) => Ok(folders),
+        Err(error) if matches!(error.unlabelled(), Error::Cancellation) => Err(error),
+        Err(error) => {
+            log::info!(
+                "folder switch passes over another folder that is unavailable: {}",
+                error.diagnostic()
+            );
+            Ok(Vec::new())
         }
     }
 }
@@ -3189,6 +3317,20 @@ pub(crate) fn execute_folder_move_blocking(
             prepared.source_identity,
         )
     })??;
+
+    // The startup migration has no dialog that could offer the other way.
+    if grant.is_some()
+        && takes_files_of_another_folder(
+            authority,
+            prepared,
+            source_dir.as_file(),
+            &source_ancestors,
+            &items,
+            cancellation,
+        )?
+    {
+        return Err(Error::FolderSwitch(FolderSwitchFailure::SharedFolder));
+    }
 
     check_collisions(target_dir.as_file(), &items)?;
 

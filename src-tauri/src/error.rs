@@ -143,7 +143,11 @@ pub enum ErrorPayloadTag {
 pub enum FolderSwitchFailure {
     SameFolder,
     NestedFolders,
-    NameCollision { count: u32 },
+    /// The move would take files of the Library or of another Studio folder along.
+    SharedFolder,
+    NameCollision {
+        count: u32,
+    },
     TargetUnwritable,
     SourceUnreadable,
     RootBusy,
@@ -152,6 +156,7 @@ pub enum FolderSwitchFailure {
     JournalWriteFailed,
     QuiesceFailed,
     SymlinkInTree,
+    DiskFull,
     TransferFailedRolledBack,
     RollbackIncomplete,
     InterruptedMove,
@@ -165,6 +170,9 @@ impl std::fmt::Display for FolderSwitchFailure {
             Self::NestedFolders => {
                 formatter.write_str("The current and selected folders cannot be nested inside each other")
             }
+            Self::SharedFolder => formatter.write_str(
+                "The current folder also holds files of the Library or of another Studio folder",
+            ),
             Self::NameCollision { count } => {
                 write!(formatter, "{count} file name collision(s) in the selected folder")
             }
@@ -178,6 +186,9 @@ impl std::fmt::Display for FolderSwitchFailure {
             Self::SymlinkInTree => {
                 formatter.write_str("Links or reparse points inside the folder cannot be moved")
             }
+            Self::DiskFull => formatter.write_str(
+                "The disk of the selected folder is full; the previous folder remains active and intact",
+            ),
             Self::TransferFailedRolledBack => {
                 formatter.write_str("Moving files failed; the previous folder remains active and intact")
             }
@@ -703,7 +714,11 @@ impl Error {
                 matches!(error.as_ref(), diesel::result::Error::DatabaseError(_, information)
                     if information.message() == "database or disk is full")
             }
-            Self::Io(error) => error.raw_os_error() == Some(libc::ENOSPC),
+            // The kind, because Windows has other codes and a sanitized error has none.
+            Self::Io(error) => matches!(
+                error.kind(),
+                std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+            ),
             _ => false,
         }
     }
@@ -1006,10 +1021,12 @@ impl Error {
                 }
                 FolderSwitchFailure::JournalWriteFailed
                 | FolderSwitchFailure::QuiesceFailed
+                | FolderSwitchFailure::DiskFull
                 | FolderSwitchFailure::TransferFailedRolledBack
                 | FolderSwitchFailure::RollbackIncomplete => ErrorCategory::Io,
                 FolderSwitchFailure::SameFolder
                 | FolderSwitchFailure::NestedFolders
+                | FolderSwitchFailure::SharedFolder
                 | FolderSwitchFailure::NameCollision { .. }
                 | FolderSwitchFailure::RootBusy
                 | FolderSwitchFailure::ExpiredGrant
@@ -1873,8 +1890,39 @@ mod tests {
                 )),
                 true,
             ),
+            // On Windows this code means a printer without paper.
+            #[cfg(unix)]
             (
                 Error::from(std::io::Error::from_raw_os_error(libc::ENOSPC)),
+                true,
+            ),
+            (
+                Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)),
+                true,
+            ),
+            (
+                Error::from(std::io::Error::from(std::io::ErrorKind::QuotaExceeded)),
+                true,
+            ),
+            (
+                Error::from(sanitized_io_error(
+                    &std::io::Error::from(std::io::ErrorKind::StorageFull),
+                    "file operation failed".into(),
+                )),
+                true,
+            ),
+            #[cfg(windows)]
+            (
+                Error::from(std::io::Error::from_raw_os_error(
+                    windows_sys::Win32::Foundation::ERROR_DISK_FULL as i32,
+                )),
+                true,
+            ),
+            #[cfg(windows)]
+            (
+                Error::from(std::io::Error::from_raw_os_error(
+                    windows_sys::Win32::Foundation::ERROR_HANDLE_DISK_FULL as i32,
+                )),
                 true,
             ),
             (

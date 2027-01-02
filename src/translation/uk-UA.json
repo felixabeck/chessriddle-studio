@@ -4590,6 +4590,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Перенесення не вдалося, і очищення не завершилося. ChessRiddle Studio завершить відновлення під час наступного запуску.",
     "Settings.Directories.SwitchError.RootBusy": "Зачекайте завершення активного імпорту, завантаження або оновлення баз даних у цій теці.",
     "Settings.Directories.SwitchError.SameFolder": "Вибрана тека вже використовується.",
+    "Settings.Directories.SwitchError.SharedFolder": "У поточній теці є також файли вашої Бібліотеки або іншої теки Studio. Виберіть «{{option}}» і перемістіть бази даних самостійно.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio не може прочитати поточну теку.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Зміна теки вже триває.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Символічні посилання в цій теці не можна переміщати.",

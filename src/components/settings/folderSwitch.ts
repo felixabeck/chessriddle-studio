@@ -21,6 +21,12 @@ export function folderSwitchFailureMessage(
                 defaultValue:
                     "The current and selected folders cannot be nested inside each other.",
             });
+        case "shared-folder":
+            return t("Settings.Directories.SwitchError.SharedFolder", {
+                option: t("Settings.Directories.SwitchDialog.UseOnly"),
+                defaultValue:
+                    "The current folder also holds files of your Library or another Studio folder. Choose “{{option}}” and move the databases yourself.",
+            });
         case "name-collision":
             return t("Settings.Directories.SwitchError.NameCollision", {
                 count: failure.count,
@@ -62,6 +68,8 @@ export function folderSwitchFailureMessage(
                 defaultValue:
                     "Symbolic links or reparse points inside this folder cannot be moved.",
             });
+        case "disk-full":
+            return t("Common.DiskFull");
         case "transfer-failed-rolled-back":
             return t("Settings.Directories.SwitchError.TransferFailedRolledBack", {
                 defaultValue:

@@ -4092,6 +4092,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Pemindahan berkas gagal dan pembersihannya tidak dapat diselesaikan. ChessRiddle Studio akan menyelesaikan pemulihan saat dimulai berikutnya.",
     "Settings.Directories.SwitchError.RootBusy": "Tunggu sampai impor, unduhan, atau pembaruan basis data di folder ini selesai.",
     "Settings.Directories.SwitchError.SameFolder": "Folder yang dipilih sudah dipakai.",
+    "Settings.Directories.SwitchError.SharedFolder": "Folder saat ini juga berisi berkas Pustaka Anda atau folder Studio lain. Pilih “{{option}}” lalu pindahkan basis data sendiri.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio tidak dapat membaca folder saat ini.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Peralihan folder sedang berlangsung.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Tautan simbolis atau titik parse ulang di dalam folder ini tidak dapat dipindahkan.",

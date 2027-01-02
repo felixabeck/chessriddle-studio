@@ -4258,6 +4258,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Flytting mislyktes og oppryddingen ble ikke fullført. ChessRiddle Studio fullfører gjenopprettingen ved neste oppstart.",
     "Settings.Directories.SwitchError.RootBusy": "Vent til pågående importer, nedlastinger eller databaseoppdateringer i denne mappen er ferdige.",
     "Settings.Directories.SwitchError.SameFolder": "Den valgte mappen er allerede i bruk.",
+    "Settings.Directories.SwitchError.SharedFolder": "Den nåværende mappen inneholder også filer fra biblioteket ditt eller en annen Studio-mappe. Velg «{{option}}» og flytt databasene selv.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio kan ikke lese den nåværende mappen.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Et mappebytte pågår allerede.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Symbolske lenker i denne mappen kan ikke flyttes.",

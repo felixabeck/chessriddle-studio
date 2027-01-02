@@ -1,5 +1,6 @@
 import { Button, Group, Progress, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
+import { useStore } from "jotai";
 import { useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { FolderStatus, FolderSwitchGrant, FolderSwitchMode } from "@/bindings";
@@ -7,6 +8,7 @@ import { useProgress } from "@/hooks/useProgress";
 import { normalizeError } from "@/platform/errors";
 import { failureSentence } from "@/components/files/notifyError";
 import { tauri } from "@/platform/tauri";
+import { fileWorkspaceAtom } from "@/state/atoms";
 import AppModal from "../common/AppModal";
 import {
   folderSwitchFailureMessage,
@@ -32,6 +34,7 @@ function FolderSwitchModal({
   onDone: (status: FolderStatus | null) => void;
 }) {
   const { t } = useTranslation();
+  const store = useStore();
   const [pendingMode, setPendingMode] = useState<FolderSwitchMode | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -76,7 +79,7 @@ function FolderSwitchModal({
     setPendingMode(mode);
     setErrorMessage(null);
     try {
-      const status = await tauri.applyFolderSwitch(grant, mode);
+      const status = await tauri.applyFolderSwitch(grant, mode, store.get(fileWorkspaceAtom));
       if (mode === "move") {
         if (status.rootFailure === "interrupted-move") {
           notifications.show({

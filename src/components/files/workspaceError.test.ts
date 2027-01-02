@@ -73,6 +73,24 @@ test("cleanup copy takes priority over the name-taken flag", async () => {
     );
 });
 
+test("a full disk is named for Library changes and new files, after the cleanup copy", async () => {
+    const { t } = await catalogueI18n("en-US");
+    const full = (category: ErrorCategory) =>
+        new TauriCommandError({
+            tag: "backend-error",
+            category,
+            message: "unrelated diagnostic",
+            databaseDiskFull: true,
+        });
+    const sentence = t("Common.DiskFull");
+    expect(workspaceErrorMessage(full("io"), "fallback", t)).toBe(sentence);
+    expect(filesMutationErrorMessage(full("io"), "fallback", t)).toBe(sentence);
+    expect(createFileErrorMessage(full("io"), "create", t)).toBe(sentence);
+    expect(filesMutationErrorMessage(full("operation-and-cleanup"), "fallback", t)).toBe(
+        t("Files.OperationAndCleanupFailed"),
+    );
+});
+
 test.each(shippedCatalogues())(
     "$locale renders cleanup copy without fallback",
     async ({ locale, translation }) => {

@@ -4258,6 +4258,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Het verplaatsen van de bestanden is mislukt en het opruimen kon niet worden afgerond. ChessRiddle Studio maakt het herstel bij de volgende start af.",
     "Settings.Directories.SwitchError.RootBusy": "Wacht eerst tot actieve imports, downloads of database-updates in deze map klaar zijn.",
     "Settings.Directories.SwitchError.SameFolder": "De geselecteerde map is al in gebruik.",
+    "Settings.Directories.SwitchError.SharedFolder": "De huidige map bevat ook bestanden van je Bibliotheek of van een andere Studio-map. Kies “{{option}}” en verplaats de databases zelf.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio kan de huidige map niet lezen.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Er wordt al van map gewisseld.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Symbolische koppelingen of reparsepunten in deze map kunnen niet worden verplaatst.",

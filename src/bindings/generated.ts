@@ -1318,10 +1318,11 @@ async restoreEngineWorkspace() : Promise<Result<WorkspaceChoice<EngineRootDescri
  * Lost-reply replay for an already-committed grant returns the committed `FolderStatus`.
  * A `Move` reports its progress under the grant's id. At 100 the move can no longer be stopped,
  * before that `cancel_folder_switch` stops it.
+ * `library` is the folder the Library shows now, which only the renderer knows.
  */
-async applyFolderSwitch(grant: FolderSwitchGrant, mode: FolderSwitchMode) : Promise<Result<FolderStatus, ErrorPayload>> {
+async applyFolderSwitch(grant: FolderSwitchGrant, mode: FolderSwitchMode, library: FileWorkspaceHandle | null) : Promise<Result<FolderStatus, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("apply_folder_switch", { grant, mode }) };
+    return { status: "ok", data: await TAURI_INVOKE("apply_folder_switch", { grant, mode, library }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -5130,7 +5131,11 @@ export type FileWorkspaceHandleKind = "fileWorkspace"
  * resolver, never by path spelling.
  */
 export type FolderStatus = { displayName: string; isDefault: boolean; rootFailure?: RootFailure | null }
-export type FolderSwitchFailure = { reason: "same-folder" } | { reason: "nested-folders" } | { reason: "name-collision"; count: number } | { reason: "target-unwritable" } | { reason: "source-unreadable" } | { reason: "root-busy" } | { reason: "expired-grant" } | { reason: "identity-changed" } | { reason: "journal-write-failed" } | { reason: "quiesce-failed" } | { reason: "symlink-in-tree" } | { reason: "transfer-failed-rolled-back" } | { reason: "rollback-incomplete" } | { reason: "interrupted-move" } | { reason: "switch-in-progress" }
+export type FolderSwitchFailure = { reason: "same-folder" } | { reason: "nested-folders" } | 
+/**
+ * The move would take files of the Library or of another Studio folder along.
+ */
+{ reason: "shared-folder" } | { reason: "name-collision"; count: number } | { reason: "target-unwritable" } | { reason: "source-unreadable" } | { reason: "root-busy" } | { reason: "expired-grant" } | { reason: "identity-changed" } | { reason: "journal-write-failed" } | { reason: "quiesce-failed" } | { reason: "symlink-in-tree" } | { reason: "disk-full" } | { reason: "transfer-failed-rolled-back" } | { reason: "rollback-incomplete" } | { reason: "interrupted-move" } | { reason: "switch-in-progress" }
 export type FolderSwitchGrant = { id: PathRef; kind: FolderSwitchKind }
 export type FolderSwitchKind = "database" | "engine" | "puzzle"
 export type FolderSwitchMode = "move" | "useOnly"

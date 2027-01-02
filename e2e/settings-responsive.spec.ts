@@ -687,4 +687,53 @@ for (const { name, fontSize, viewport } of [
         await expect(page.getByText("Your previous folder is still in use.")).toBeVisible();
         await capture(`folder-move-cancelled-${name}`);
     });
+
+    test(`settings-responsive: a refused folder move says what to do instead (${name})`, async ({
+        page,
+        mockScenario,
+        assertAccessible,
+        assertNoHorizontalOverflow,
+        capture,
+    }) => {
+        await page.addInitScript((size) => {
+            localStorage.setItem("font-size", JSON.stringify(size));
+        }, fontSize);
+        await page.setViewportSize(viewport);
+        await mockScenario({
+            commands: {
+                issue_puzzle_workspace: {
+                    result: {
+                        status: "pending",
+                        grant: { id: { id: "shared-folder-grant" }, kind: "puzzle" },
+                        displayName: "External disk",
+                        itemCount: 3,
+                    },
+                },
+                get_progress: { result: null },
+                apply_folder_switch: {
+                    error: {
+                        tag: "folder-switch",
+                        category: "conflict",
+                        message: "shared",
+                        folderSwitch: { reason: "shared-folder" },
+                    },
+                },
+            },
+        });
+        await page.goto("/settings?category=directories");
+        const row = page.locator('[data-setting-id="puzzles-directory"]');
+        await row.getByRole("button", { name: "E2E puzzles" }).click();
+        const dialog = page.getByRole("dialog", { name: "Move existing files?", exact: true });
+        await dialog.getByRole("button", { name: "Move files to new folder", exact: true }).click();
+        await expect(dialog.getByRole("alert")).toHaveText(
+            "The current folder also holds files of your Library or another Studio folder. Choose “Use new folder only” and move the databases yourself.",
+        );
+        await expect(
+            dialog.getByRole("button", { name: "Use new folder only", exact: true }),
+        ).toBeEnabled();
+        await expect(dialog).toHaveCSS("opacity", "1");
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+        await capture(`folder-move-refused-${name}`);
+    });
 }

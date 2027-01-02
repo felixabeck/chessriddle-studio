@@ -4258,6 +4258,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Dosya taşıma başarısız oldu ve temizlik tamamlanamadı. ChessRiddle Studio kurtarmayı bir sonraki başlangıçta tamamlayacak.",
     "Settings.Directories.SwitchError.RootBusy": "Önce bu klasördeki etkin içe aktarma, indirme veya veritabanı güncellemelerinin bitmesini bekleyin.",
     "Settings.Directories.SwitchError.SameFolder": "Seçilen klasör zaten kullanımda.",
+    "Settings.Directories.SwitchError.SharedFolder": "Geçerli klasörde Kütüphanenizin veya başka bir Studio klasörünün dosyaları da var. “{{option}}” seçeneğini seçin ve veritabanlarını kendiniz taşıyın.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio geçerli klasörü okuyamıyor.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Bir klasör değişikliği zaten devam ediyor.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Bu klasördeki sembolik bağlantılar taşınamaz.",

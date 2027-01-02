@@ -4258,6 +4258,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "फ़ाइलें ले जाना विफल रहा और सफ़ाई पूरी नहीं हो सकी। ChessRiddle Studio अगली शुरुआत पर बहाली पूरी करेगा।",
     "Settings.Directories.SwitchError.RootBusy": "पहले इस फ़ोल्डर में चल रहे इंपोर्ट, डाउनलोड या डेटाबेस अपडेट के पूरा होने की प्रतीक्षा करें।",
     "Settings.Directories.SwitchError.SameFolder": "चुना गया फ़ोल्डर पहले से उपयोग में है।",
+    "Settings.Directories.SwitchError.SharedFolder": "वर्तमान फ़ोल्डर में आपकी लाइब्रेरी या Studio के किसी दूसरे फ़ोल्डर की फ़ाइलें भी हैं। “{{option}}” चुनें और डेटाबेस स्वयं ले जाएँ।",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio वर्तमान फ़ोल्डर नहीं पढ़ सकता।",
     "Settings.Directories.SwitchError.SwitchInProgress": "फ़ोल्डर पहले से बदला जा रहा है।",
     "Settings.Directories.SwitchError.SymlinkInTree": "इस फ़ोल्डर के सिंबॉलिक लिंक या रीपार्स पॉइंट ले जाए नहीं जा सकते।",

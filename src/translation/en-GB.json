@@ -4258,6 +4258,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Moving files failed and cleanup could not finish. ChessRiddle Studio will finish recovery on the next start.",
     "Settings.Directories.SwitchError.RootBusy": "Wait for active imports, downloads, or database updates in this folder to finish first.",
     "Settings.Directories.SwitchError.SameFolder": "The selected folder is already in use.",
+    "Settings.Directories.SwitchError.SharedFolder": "The current folder also holds files of your Library or another Studio folder. Choose “{{option}}” and move the databases yourself.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio cannot read the current folder.",
     "Settings.Directories.SwitchError.SwitchInProgress": "A folder switch is already in progress.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Symbolic links or reparse points inside this folder cannot be moved.",

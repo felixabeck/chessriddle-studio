@@ -4590,6 +4590,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Przenoszenie nie powiodło się i nie udało się dokończyć czyszczenia. ChessRiddle Studio dokończy odzyskiwanie przy następnym uruchomieniu.",
     "Settings.Directories.SwitchError.RootBusy": "Poczekaj na zakończenie aktywnego importu, pobierania lub zapisu bazy w tym folderze.",
     "Settings.Directories.SwitchError.SameFolder": "Wybrany folder jest już używany.",
+    "Settings.Directories.SwitchError.SharedFolder": "Bieżący folder zawiera też pliki z Biblioteki lub innego folderu Studio. Wybierz „{{option}}” i przenieś bazy danych samodzielnie.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio nie może odczytać bieżącego folderu.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Zmiana folderu jest już w toku.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Dowiązania symboliczne w tym folderze nie mogą zostać przeniesione.",

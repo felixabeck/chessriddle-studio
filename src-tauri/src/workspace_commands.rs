@@ -1074,11 +1074,13 @@ fn restore_engine_workspace_blocking(
 /// Lost-reply replay for an already-committed grant returns the committed `FolderStatus`.
 /// A `Move` reports its progress under the grant's id. At 100 the move can no longer be stopped,
 /// before that `cancel_folder_switch` stops it.
+/// `library` is the folder the Library shows now, which only the renderer knows.
 #[tauri::command]
 #[specta::specta]
 pub async fn apply_folder_switch(
     grant: crate::infra::path_authority::FolderSwitchGrant,
     mode: crate::infra::path_authority::FolderSwitchMode,
+    library: Option<crate::infra::path_authority::FileWorkspaceHandle>,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<crate::infra::path_authority::FolderStatus, Error> {
@@ -1115,10 +1117,11 @@ pub async fn apply_folder_switch(
     )
     .await?;
 
-    let prepared = match prepared {
+    let mut prepared = match prepared {
         Ok(prepared) => prepared,
         Err(replayed_status) => return Ok(replayed_status),
     };
+    prepared.libraries = state.folder_switch.libraries_in_use(library);
 
     // Offered before the progress starts, because the dialog enables Cancel with the first report.
     let stop = writer.offer_stop(&grant);
@@ -1358,6 +1361,7 @@ fn migration_failure_reason_class(error: &Error) -> &'static str {
         Error::FolderSwitch(failure) => match failure {
             FolderSwitchFailure::SameFolder => "same_folder",
             FolderSwitchFailure::NestedFolders => "nested_folders",
+            FolderSwitchFailure::SharedFolder => "shared_folder",
             FolderSwitchFailure::NameCollision { .. } => "name_collision",
             FolderSwitchFailure::TargetUnwritable => "target_unwritable",
             FolderSwitchFailure::SourceUnreadable => "source_unreadable",
@@ -1367,6 +1371,7 @@ fn migration_failure_reason_class(error: &Error) -> &'static str {
             FolderSwitchFailure::JournalWriteFailed => "journal_write_failed",
             FolderSwitchFailure::QuiesceFailed => "quiesce_failed",
             FolderSwitchFailure::SymlinkInTree => "symlink_in_tree",
+            FolderSwitchFailure::DiskFull => "disk_full",
             FolderSwitchFailure::TransferFailedRolledBack => "transfer_failed_rolled_back",
             FolderSwitchFailure::RollbackIncomplete => "rollback_incomplete",
             FolderSwitchFailure::InterruptedMove => "interrupted_move",

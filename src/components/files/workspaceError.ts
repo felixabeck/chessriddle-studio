@@ -20,7 +20,9 @@ export function workspaceErrorMessage(
                 "The file operation failed, and cleanup also failed. Files or folders may remain. Check the collection before trying again.",
         });
     }
-    if (normalizeError(error).nameTaken === true) return t("Common.NameAlreadyUsed");
+    const failure = normalizeError(error);
+    if (failure.nameTaken === true) return t("Common.NameAlreadyUsed");
+    if (failure.databaseDiskFull === true) return t("Common.DiskFull");
     return fallback;
 }
 
@@ -30,7 +32,11 @@ export function workspaceErrorMessage(
  */
 export function filesMutationErrorMessage(error: unknown, fallback: string, t: TFunction): string {
     const failure = normalizeError(error);
-    if (isOperationAndCleanup(error) || failure.nameTaken === true)
+    if (
+        isOperationAndCleanup(error) ||
+        failure.nameTaken === true ||
+        failure.databaseDiskFull === true
+    )
         return workspaceErrorMessage(error, fallback, t);
     if (failure.category === "cancelled") return "";
     // A Library mutation meets this only when it colors a repertoire's chapters.

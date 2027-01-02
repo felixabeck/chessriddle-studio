@@ -4424,6 +4424,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Le déplacement a échoué et le nettoyage n'a pas pu se terminer. ChessRiddle Studio terminera la récupération au prochain démarrage.",
     "Settings.Directories.SwitchError.RootBusy": "Attendez la fin des importations, téléchargements ou mises à jour en cours dans ce dossier.",
     "Settings.Directories.SwitchError.SameFolder": "Le dossier sélectionné est déjà utilisé.",
+    "Settings.Directories.SwitchError.SharedFolder": "Le dossier actuel contient aussi des fichiers de votre Bibliothèque ou d'un autre dossier de Studio. Choisissez « {{option}} » et déplacez vous-même les bases de données.",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio ne peut pas lire le dossier actuel.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Un changement de dossier est déjà en cours.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Les liens symboliques dans ce dossier ne peuvent pas être déplacés.",

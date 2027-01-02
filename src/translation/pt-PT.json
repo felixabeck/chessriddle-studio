@@ -4424,6 +4424,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "Falha ao mover os ficheiros e a limpeza não pôde terminar. O ChessRiddle Studio concluirá a recuperação no próximo arranque.",
     "Settings.Directories.SwitchError.RootBusy": "Aguarde até concluírem as importações, transferências ou atualizações ativas nesta pasta.",
     "Settings.Directories.SwitchError.SameFolder": "A pasta selecionada já está em uso.",
+    "Settings.Directories.SwitchError.SharedFolder": "A pasta atual também contém ficheiros da sua Biblioteca ou de outra pasta do Studio. Escolha «{{option}}» e mova as bases de dados manualmente.",
     "Settings.Directories.SwitchError.SourceUnreadable": "O ChessRiddle Studio não consegue ler a pasta atual.",
     "Settings.Directories.SwitchError.SwitchInProgress": "Já está em curso uma troca de pasta.",
     "Settings.Directories.SwitchError.SymlinkInTree": "Ligações simbólicas dentro desta pasta não podem ser movidas.",

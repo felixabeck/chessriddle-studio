@@ -4092,6 +4092,7 @@
     "Settings.Directories.SwitchError.RollbackIncomplete": "移動檔案失敗且無法完成清理。ChessRiddle Studio 將在下次啟動時完成復原。",
     "Settings.Directories.SwitchError.RootBusy": "請先等待此資料夾中正在進行的匯入、下載或資料庫更新完成。",
     "Settings.Directories.SwitchError.SameFolder": "所選資料夾已在使用中。",
+    "Settings.Directories.SwitchError.SharedFolder": "目前資料夾中還有棋庫或其他 Studio 資料夾的檔案。請選擇「{{option}}」，然後自行移動資料庫。",
     "Settings.Directories.SwitchError.SourceUnreadable": "ChessRiddle Studio 無法讀取目前資料夾。",
     "Settings.Directories.SwitchError.SwitchInProgress": "資料夾切換已在進行中。",
     "Settings.Directories.SwitchError.SymlinkInTree": "無法移動此資料夾內的符號連結。",
